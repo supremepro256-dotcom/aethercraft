@@ -1,0 +1,1437 @@
+// ============================================================================
+// AETHERCRAFT — Console-Grade WebGL2 Rendering Engine
+// Shadow Maps, HDR Post-FX, Bloom, God Rays, Clouds, Viewmodel, Particles & Wildlife
+// ============================================================================
+
+import { B, BLOCKS, ITEMS, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL } from './constants.js';
+import {
+  SHADOW_VERT, SHADOW_FRAG, WORLD_VERT, WORLD_FRAG,
+  SKY_VERT, SKY_FRAG, CLOUD_VERT, CLOUD_FRAG,
+  SOLID_VERT, SOLID_FRAG, VIEWMODEL_VERT, VIEWMODEL_FRAG,
+  BRIGHT_FRAG, BLUR_FRAG, COMPOSITE_FRAG,
+} from './shaders.js';
+
+// ---- Minimal Fast Mat4 Library (column-major Float32Array) ----
+export const M4 = {
+  create: () => new Float32Array(16),
+  identity(out) {
+    out.fill(0);
+    out[0] = out[5] = out[10] = out[15] = 1;
+    return out;
+  },
+  multiply(out, a, b) {
+    const r = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let row = 0; row < 4; row++) {
+        r[c * 4 + row] =
+          a[0 * 4 + row] * b[c * 4 + 0] +
+          a[1 * 4 + row] * b[c * 4 + 1] +
+          a[2 * 4 + row] * b[c * 4 + 2] +
+          a[3 * 4 + row] * b[c * 4 + 3];
+      }
+    }
+    out.set(r);
+    return out;
+  },
+  perspective(out, fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy * 0.5);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) / (near - far);
+    out[11] = -1;
+    out[14] = (2 * far * near) / (near - far);
+    return out;
+  },
+  ortho(out, l, r, b, t, n, f) {
+    out.fill(0);
+    out[0] = 2 / (r - l);
+    out[5] = 2 / (t - b);
+    out[10] = -2 / (f - n);
+    out[12] = -(r + l) / (r - l);
+    out[13] = -(t + b) / (t - b);
+    out[14] = -(f + n) / (f - n);
+    out[15] = 1;
+    return out;
+  },
+  lookAt(out, eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  },
+  invert(out, m) {
+    const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
+    const a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+    const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
+    const a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10;
+    const b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
+    const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
+    const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31;
+    const b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    if (!det) return out;
+    det = 1.0 / det;
+    out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+    out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+    out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+    out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+    out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+    out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+    out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+    out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+    out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+    out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+    out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+    out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+    out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+    out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+    out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+    out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+    return out;
+  },
+  translate(out, m, x, y, z) {
+    const t = M4.identity(M4.create());
+    t[12] = x; t[13] = y; t[14] = z;
+    return M4.multiply(out, m, t);
+  },
+  scale(out, m, x, y, z) {
+    const s = M4.identity(M4.create());
+    s[0] = x; s[5] = y; s[10] = z;
+    return M4.multiply(out, m, s);
+  },
+  rotateY(out, m, rad) {
+    const r = M4.identity(M4.create());
+    const c = Math.cos(rad), s = Math.sin(rad);
+    r[0] = c; r[2] = -s; r[8] = s; r[10] = c;
+    return M4.multiply(out, m, r);
+  },
+  rotateX(out, m, rad) {
+    const r = M4.identity(M4.create());
+    const c = Math.cos(rad), s = Math.sin(rad);
+    r[5] = c; r[6] = s; r[9] = -s; r[10] = c;
+    return M4.multiply(out, m, r);
+  },
+  rotateZ(out, m, rad) {
+    const r = M4.identity(M4.create());
+    const c = Math.cos(rad), s = Math.sin(rad);
+    r[0] = c; r[1] = s; r[4] = -s; r[5] = c;
+    return M4.multiply(out, m, r);
+  },
+};
+
+// Extract 6 view frustum planes from ViewProj matrix for chunk culling
+function extractFrustum(vp) {
+  const planes = [];
+  const row = (i) => [vp[i], vp[4 + i], vp[8 + i], vp[12 + i]];
+  const r0 = row(0), r1 = row(1), r2 = row(2), r3 = row(3);
+  const add = (a, b, s) => {
+    const p = [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2], a[3] + s * b[3]];
+    const inv = 1 / (Math.hypot(p[0], p[1], p[2]) || 1);
+    planes.push([p[0] * inv, p[1] * inv, p[2] * inv, p[3] * inv]);
+  };
+  add(r3, r0, 1); add(r3, r0, -1);
+  add(r3, r1, 1); add(r3, r1, -1);
+  add(r3, r2, 1); add(r3, r2, -1);
+  return planes;
+}
+
+function boxInFrustum(planes, minX, minY, minZ, maxX, maxY, maxZ) {
+  for (let i = 0; i < 6; i++) {
+    const p = planes[i];
+    const px = p[0] >= 0 ? maxX : minX;
+    const py = p[1] >= 0 ? maxY : minY;
+    const pz = p[2] >= 0 ? maxZ : minZ;
+    if (p[0] * px + p[1] * py + p[2] * pz + p[3] < 0) return false;
+  }
+  return true;
+}
+
+// Helper to build a unit cube vertex array for solid colored objects (pos3, norm3, col3)
+function buildColoredCubeVerts(col = [1, 1, 1]) {
+  const verts = [];
+  const faces = [
+    { n: [0, 1, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
+    { n: [0, -1, 0], pts: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
+    { n: [1, 0, 0], pts: [[0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5]] },
+    { n: [-1, 0, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5]] },
+    { n: [0, 0, 1], pts: [[-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5]] },
+    { n: [0, 0, -1], pts: [[0.5, 0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5]] },
+  ];
+  for (const f of faces) {
+    const idx = [0, 1, 2, 0, 2, 3];
+    for (const k of idx) {
+      verts.push(...f.pts[k], ...f.n, ...col);
+    }
+  }
+  return new Float32Array(verts);
+}
+
+// Helper for 3D selection wireframe cube edges
+function buildWireCubeVerts() {
+  const s = 0.504;
+  const c = [
+    [-s, -s, -s], [s, -s, -s], [s, s, -s], [-s, s, -s],
+    [-s, -s, s], [s, -s, s], [s, s, s], [-s, s, s],
+  ];
+  const edges = [
+    [0, 1], [1, 2], [2, 3], [3, 0],
+    [4, 5], [5, 6], [6, 7], [7, 4],
+    [0, 4], [1, 5], [2, 6], [3, 7],
+  ];
+  const out = [];
+  for (const [a, b] of edges) {
+    out.push(...c[a], 0, 1, 0, 1, 1, 1);
+    out.push(...c[b], 0, 1, 0, 1, 1, 1);
+  }
+  return new Float32Array(out);
+}
+
+export class Renderer {
+  constructor(canvas, atlas) {
+    this.canvas = canvas;
+    this.atlas = atlas;
+    const gl = canvas.getContext('webgl2', {
+      antialias: false,
+      alpha: false,
+      depth: true,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) throw new Error('WebGL2 is required to run Aethercraft.');
+    this.gl = gl;
+
+    // Detect hardware GPU vs CPU software rasterizer for ideal out-of-the-box frame pacing
+    let gpuName = '';
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) gpuName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    this.isSoftwareGPU = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render/i.test(gpuName);
+    this.gpuName = gpuName || 'WebGL2 GPU';
+
+    // Optional HDR half-float render target support (use fast RGBA8 on CPU software rasterizers)
+    this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
+
+    // Graphics settings (default Ultra Console on GPU, crisp balanced Console on Software WebGL)
+    this.settings = {
+      quality: 'ultra',
+      shadows: true,
+      shadowSize: this.isSoftwareGPU ? 768 : 1536,
+      bloom: true,
+      godRays: true,
+      renderDistance: this.isSoftwareGPU ? 4 : 6,
+      fov: 72,
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, 1.5),
+    };
+
+    this._shadowDirty = true;
+    this._lastShadowPos = [1e9, 1e9, 1e9];
+    this._lastShadowSunY = 1e9;
+    this._cachedLightVP = M4.identity(M4.create());
+    this._frameCounter = 0;
+
+    // Upload PBR texture arrays
+    const tex = atlas.uploadToGL(gl);
+    this.albedoTex = tex.albedoTex;
+    this.normalTex = tex.normalTex;
+    this.pbrTex = tex.pbrTex;
+
+    // Compile shader programs
+    this.progShadow = this._makeProgram(SHADOW_VERT, SHADOW_FRAG);
+    this.progWorld = this._makeProgram(WORLD_VERT, WORLD_FRAG);
+    this.progSky = this._makeProgram(SKY_VERT, SKY_FRAG);
+    this.progCloud = this._makeProgram(CLOUD_VERT, CLOUD_FRAG);
+    this.progSolid = this._makeProgram(SOLID_VERT, SOLID_FRAG);
+    this.progViewmodel = this._makeProgram(VIEWMODEL_VERT, VIEWMODEL_FRAG);
+    this.progBright = this._makeProgram(SKY_VERT, BRIGHT_FRAG);
+    this.progBlur = this._makeProgram(SKY_VERT, BLUR_FRAG);
+    this.progComposite = this._makeProgram(SKY_VERT, COMPOSITE_FRAG);
+
+    // Geometry buffers
+    this._initScreenQuad();
+    this._initClouds();
+    this._initPrimitives();
+    this._initShadowFBO(this.settings.shadowSize);
+    this.sceneFbo = null;
+    this.width = 1;
+    this.height = 1;
+
+    // Dynamic VFX & Living World
+    this.particles = [];
+    this.entities = [];
+    this.damageFlash = 0;
+
+    // Lighting state updated each frame
+    this.skyState = {
+      sunDir: [0.5, 0.75, 0.4],
+      sunColor: [1.0, 0.96, 0.88],
+      skyZenith: [0.18, 0.48, 0.88],
+      skyHorizon: [0.68, 0.84, 0.98],
+      groundColor: [0.24, 0.26, 0.22],
+      sunIntensity: 1.45,
+      dayFactor: 1.0,
+    };
+
+    this.resize();
+  }
+
+  _compileShader(type, src) {
+    const gl = this.gl;
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(s);
+      console.error('Shader compile failed:', log, src);
+      throw new Error(`Shader error: ${log}`);
+    }
+    return s;
+  }
+
+  _makeProgram(vsSrc, fsSrc) {
+    const gl = this.gl;
+    const p = gl.createProgram();
+    const vs = this._compileShader(gl.VERTEX_SHADER, vsSrc);
+    const fs = this._compileShader(gl.FRAGMENT_SHADER, fsSrc);
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(`Program link error: ${gl.getProgramInfoLog(p)}`);
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    const uniforms = {};
+    const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i++) {
+      const info = gl.getActiveUniform(p, i);
+      uniforms[info.name] = gl.getUniformLocation(p, info.name);
+    }
+    return { program: p, u: uniforms };
+  }
+
+  _initScreenQuad() {
+    const gl = this.gl;
+    this.quadVao = gl.createVertexArray();
+    gl.bindVertexArray(this.quadVao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+  }
+
+  // Generate 3D volumetric-look extruded voxel cloud field!
+  _initClouds() {
+    const gl = this.gl;
+    const verts = [];
+    const pushFace = (pts, n) => {
+      for (const k of [0, 1, 2, 0, 2, 3]) verts.push(...pts[k], ...n);
+    };
+    const pushSlab = (x, y, z, w, h, d) => {
+      const x1 = x + w, y1 = y + h, z1 = z + d;
+      pushFace([[x, y1, z], [x, y1, z1], [x1, y1, z1], [x1, y1, z]], [0, 1, 0]);
+      pushFace([[x, y, z1], [x, y, z], [x1, y, z], [x1, y, z1]], [0, -1, 0]);
+      pushFace([[x1, y1, z1], [x1, y, z1], [x1, y, z], [x1, y1, z]], [1, 0, 0]);
+      pushFace([[x, y1, z], [x, y, z], [x, y, z1], [x, y1, z1]], [-1, 0, 0]);
+      pushFace([[x, y1, z1], [x, y, z1], [x1, y, z1], [x1, y1, z1]], [0, 0, 1]);
+      pushFace([[x1, y1, z], [x1, y, z], [x, y, z], [x, y1, z]], [0, 0, -1]);
+    };
+
+    // Deterministic artistic multi-layer cumulus cloud clusters
+    let s = 4201;
+    const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < 65; i++) {
+      const cx = (rnd() - 0.5) * 440;
+      const cz = (rnd() - 0.5) * 440;
+      const cy = 83 + rnd() * 6;
+      const mainW = 14 + rnd() * 24;
+      const mainD = 12 + rnd() * 20;
+      pushSlab(cx, cy, cz, mainW, 3.2, mainD);
+      // Puff top layer
+      pushSlab(cx + mainW * 0.18, cy + 3.1, cz + mainD * 0.18, mainW * 0.62, 2.2, mainD * 0.62);
+      if (rnd() > 0.4) {
+        pushSlab(cx - mainW * 0.3, cy - 0.4, cz + mainD * 0.25, mainW * 0.55, 2.4, mainD * 0.55);
+      }
+    }
+
+    this.cloudCount = verts.length / 6;
+    this.cloudVao = gl.createVertexArray();
+    gl.bindVertexArray(this.cloudVao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    gl.bindVertexArray(null);
+  }
+
+  _initPrimitives() {
+    const gl = this.gl;
+    // Unit cube for solid colored entities / particles / tools
+    this.cubeVao = gl.createVertexArray();
+    gl.bindVertexArray(this.cubeVao);
+    this.cubeVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.cubeVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, buildColoredCubeVerts([1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+
+    // Dynamic batch buffer for particles & entities (fast single draw!)
+    this.dynVao = gl.createVertexArray();
+    gl.bindVertexArray(this.dynVao);
+    this.dynVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+
+    // Wireframe block selector
+    this.wireVao = gl.createVertexArray();
+    gl.bindVertexArray(this.wireVao);
+    const wvbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, wvbo);
+    gl.bufferData(gl.ARRAY_BUFFER, buildWireCubeVerts(), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+
+    // Viewmodel textured cube buffer (updated dynamically when held block changes)
+    this.vmVao = gl.createVertexArray();
+    gl.bindVertexArray(this.vmVao);
+    this.vmVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vmVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+    this._vmCachedBlock = -1;
+  }
+
+  _initShadowFBO(size) {
+    const gl = this.gl;
+    if (this.shadowFbo) {
+      gl.deleteFramebuffer(this.shadowFbo);
+      gl.deleteTexture(this.shadowTex);
+    }
+    this.shadowSize = size;
+    this.shadowTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    this.shadowFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  _initPostFBOs(w, h) {
+    const gl = this.gl;
+    const del = (fbo, tex, rbo) => {
+      if (fbo) gl.deleteFramebuffer(fbo);
+      if (tex) gl.deleteTexture(tex);
+      if (rbo) gl.deleteRenderbuffer(rbo);
+    };
+    del(this.sceneFbo, this.sceneTex, this.sceneDepthRbo);
+    del(this.bloomFboA, this.bloomTexA, null);
+    del(this.bloomFboB, this.bloomTexB, null);
+
+    const internalFmt = this.useHDR ? gl.RGBA16F : gl.RGBA8;
+    const type = this.useHDR ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+    const makeColorTex = (tw, th) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, tw, th, 0, gl.RGBA, type, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+
+    // Full-res HDR scene target
+    this.sceneTex = makeColorTex(w, h);
+    this.sceneDepthRbo = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, this.sceneDepthRbo);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+
+    this.sceneFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.sceneTex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.sceneDepthRbo);
+
+    // Fallback cleanly if half-float framebuffer isn't complete on an unusual GPU driver
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && this.useHDR) {
+      this.useHDR = false;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this._initPostFBOs(w, h);
+      return;
+    }
+
+    // Quarter-res ping-pong Bloom & Sun Shafts FBOs (4x faster & wider cinematic halo!)
+    this.bloomW = Math.max(2, w >> 2);
+    this.bloomH = Math.max(2, h >> 2);
+
+    this.bloomTexA = makeColorTex(this.bloomW, this.bloomH);
+    this.bloomFboA = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.bloomTexA, 0);
+
+    this.bloomTexB = makeColorTex(this.bloomW, this.bloomH);
+    this.bloomFboB = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboB);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.bloomTexB, 0);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  applyQualityPreset(preset) {
+    this.settings.quality = preset;
+    const sw = this.isSoftwareGPU;
+    if (preset === 'ultra') {
+      this.settings.shadows = true;
+      this.settings.shadowSize = sw ? 768 : 1536;
+      this.settings.bloom = true;
+      this.settings.godRays = true;
+      this.settings.pixelRatio = sw ? 0.72 : Math.min(window.devicePixelRatio || 1, 1.5);
+    } else if (preset === 'high') {
+      this.settings.shadows = true;
+      this.settings.shadowSize = sw ? 512 : 1024;
+      this.settings.bloom = true;
+      this.settings.godRays = false;
+      this.settings.pixelRatio = sw ? 0.65 : Math.min(window.devicePixelRatio || 1, 1.25);
+    } else {
+      this.settings.shadows = false;
+      this.settings.shadowSize = 512;
+      this.settings.bloom = false;
+      this.settings.godRays = false;
+      this.settings.pixelRatio = sw ? 0.6 : 1.0;
+    }
+    this._shadowDirty = true;
+    this._initShadowFBO(this.settings.shadowSize);
+    this.resize();
+  }
+
+  resize() {
+    const dpr = this.settings.pixelRatio;
+    const w = Math.max(2, Math.floor(this.canvas.clientWidth * dpr));
+    const h = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
+    if (w !== this.width || h !== this.height || !this.sceneFbo) {
+      this.width = w;
+      this.height = h;
+      this.canvas.width = w;
+      this.canvas.height = h;
+      this._initPostFBOs(w, h);
+    }
+  }
+
+  // Upload chunk mesh buffers to WebGL2 VAO/VBO
+  uploadChunkMesh(ch, meshData) {
+    const gl = this.gl;
+    const uploadBuf = (vao, vbo, data) => {
+      if (data.length === 0) return { vao, vbo, count: 0 };
+      if (!vao) vao = gl.createVertexArray();
+      if (!vbo) vbo = gl.createBuffer();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const stride = 16 * 4;
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 36);
+      gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 52);
+      gl.bindVertexArray(null);
+      return { vao, vbo, count: data.length / 16 };
+    };
+
+    const op = uploadBuf(ch.opaqueVao, ch.opaqueVbo, meshData.opaqueData);
+    ch.opaqueVao = op.vao; ch.opaqueVbo = op.vbo; ch.opaqueCount = op.count;
+    const wa = uploadBuf(ch.waterVao, ch.waterVbo, meshData.waterData);
+    ch.waterVao = wa.vao; ch.waterVbo = wa.vbo; ch.waterCount = wa.count;
+    this._shadowDirty = true;
+  }
+
+  freeChunk(ch) {
+    const gl = this.gl;
+    if (ch.opaqueVao) gl.deleteVertexArray(ch.opaqueVao);
+    if (ch.opaqueVbo) gl.deleteBuffer(ch.opaqueVbo);
+    if (ch.waterVao) gl.deleteVertexArray(ch.waterVao);
+    if (ch.waterVbo) gl.deleteBuffer(ch.waterVbo);
+    ch.opaqueVao = ch.opaqueVbo = ch.waterVao = ch.waterVbo = null;
+    ch.opaqueCount = ch.waterCount = 0;
+  }
+
+  // ---- Dynamic Particle System ----
+  spawnBlockParticles(wx, wy, wz, blockId, count = 14) {
+    const def = BLOCKS[blockId];
+    const col = this._blockApproxColor(blockId);
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: wx + 0.15 + Math.random() * 0.7,
+        y: wy + 0.15 + Math.random() * 0.7,
+        z: wz + 0.15 + Math.random() * 0.7,
+        vx: (Math.random() - 0.5) * 4.5,
+        vy: 1.8 + Math.random() * 3.8,
+        vz: (Math.random() - 0.5) * 4.5,
+        size: 0.08 + Math.random() * 0.09,
+        color: col,
+        emissive: def && def.light > 8 ? 1.0 : 0.0,
+        gravity: 13.0,
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+      });
+    }
+  }
+
+  spawnExplosionParticles(wx, wy, wz) {
+    for (let i = 0; i < 65; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const el = (Math.random() - 0.25) * Math.PI;
+      const sp = 4 + Math.random() * 11;
+      const hot = Math.random() > 0.35;
+      this.particles.push({
+        x: wx + 0.5, y: wy + 0.5, z: wz + 0.5,
+        vx: Math.cos(a) * Math.cos(el) * sp,
+        vy: Math.sin(el) * sp + 4.5,
+        vz: Math.sin(a) * Math.cos(el) * sp,
+        size: hot ? 0.22 + Math.random() * 0.25 : 0.32 + Math.random() * 0.3,
+        color: hot ? [1.0, 0.55 + Math.random() * 0.4, 0.12] : [0.28, 0.28, 0.32],
+        emissive: hot ? 2.2 : 0.0,
+        gravity: hot ? 4.5 : -1.5,
+        life: 0.6 + Math.random() * 0.9,
+        maxLife: 1.5,
+      });
+    }
+  }
+
+  _blockApproxColor(id) {
+    const map = {
+      [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.STONE]: [0.55, 0.57, 0.60],
+      [B.SAND]: [0.88, 0.80, 0.58], [B.OAK_LOG]: [0.48, 0.34, 0.20], [B.OAK_PLANKS]: [0.68, 0.50, 0.30],
+      [B.SAKURA_LEAVES]: [0.96, 0.64, 0.78], [B.AUTUMN_LEAVES]: [0.88, 0.44, 0.16],
+      [B.SNOW_BLOCK]: [0.94, 0.97, 1.0], [B.AMETHYST_BLOCK]: [0.76, 0.42, 0.98],
+      [B.GOLD_BLOCK]: [0.98, 0.80, 0.24], [B.DIAMOND_ORE]: [0.35, 0.92, 0.95], [B.TNT]: [0.86, 0.22, 0.18],
+    };
+    return map[id] || [0.62, 0.62, 0.66];
+  }
+
+  updateParticlesAndWildlife(dt, playerPos, world, dayFactor) {
+    if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
+
+    const isSubmerged = playerPos[1] < SEA_LEVEL + 0.1;
+
+    // Ambient underwater bubbles & sunlit plankton motes when diving!
+    if (isSubmerged && this.particles.length < 160 && Math.random() < dt * 28) {
+      const px = playerPos[0] + (Math.random() - 0.5) * 18;
+      const py = playerPos[1] + (Math.random() - 0.65) * 8;
+      const pz = playerPos[2] + (Math.random() - 0.5) * 18;
+      if (py < SEA_LEVEL - 0.3) {
+        const isBubble = Math.random() < 0.55;
+        this.particles.push({
+          x: px, y: py, z: pz,
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: isBubble ? (1.1 + Math.random() * 1.1) : (Math.random() - 0.5) * 0.18,
+          vz: (Math.random() - 0.5) * 0.35,
+          size: isBubble ? (0.065 + Math.random() * 0.055) : 0.045,
+          color: isBubble ? [0.76, 0.96, 1.0] : [0.58, 0.92, 0.88],
+          emissive: isBubble ? 0.95 : 0.45,
+          gravity: 0.0,
+          underwaterOnly: true,
+          life: isBubble ? 2.4 : 4.0,
+          maxLife: isBubble ? 2.4 : 4.0,
+        });
+      }
+    }
+
+    // Ambient atmospheric particles (Sakura petals, Alpine snow, Dusk Fireflies)
+    if (!isSubmerged && this.particles.length < 140 && Math.random() < dt * 18) {
+      const px = playerPos[0] + (Math.random() - 0.5) * 28;
+      const pz = playerPos[2] + (Math.random() - 0.5) * 28;
+      const bio = world.getBiomeAt(Math.floor(px), Math.floor(pz));
+      if (bio.id === 3) { // Sakura drifting petals
+        this.particles.push({
+          x: px, y: playerPos[1] + 7 + Math.random() * 8, z: pz,
+          vx: 0.7 + Math.random() * 0.6, vy: -0.65 - Math.random() * 0.4, vz: 0.3 + Math.random() * 0.5,
+          size: 0.08, color: [1.0, 0.74, 0.86], emissive: 0.12, gravity: 0.0, life: 4.5, maxLife: 4.5,
+        });
+      } else if (bio.id === 1) { // Alpine snowflakes
+        this.particles.push({
+          x: px, y: playerPos[1] + 9 + Math.random() * 8, z: pz,
+          vx: (Math.random() - 0.5) * 0.8, vy: -1.4 - Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.8,
+          size: 0.07, color: [0.95, 0.98, 1.0], emissive: 0.1, gravity: 0.0, life: 4.5, maxLife: 4.5,
+        });
+      } else if (dayFactor < 0.42) { // Nocturnal glowing fireflies
+        this.particles.push({
+          x: px, y: playerPos[1] + (Math.random() - 0.3) * 6, z: pz,
+          vx: (Math.random() - 0.5) * 0.9, vy: (Math.random() - 0.5) * 0.5, vz: (Math.random() - 0.5) * 0.9,
+          size: 0.09, color: [0.95, 0.92, 0.36], emissive: 2.6, gravity: 0.0, life: 3.5, maxLife: 3.5,
+        });
+      }
+    }
+
+    // Update particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0 || (p.underwaterOnly && p.y >= SEA_LEVEL - 0.15)) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.gravity > 0 && world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z)) !== B.AIR) {
+        p.vy *= -0.25;
+        p.vx *= 0.65;
+        p.vz *= 0.65;
+      }
+    }
+
+    // Maintain living ambient voxel wildlife (Tropical Reef Fish, Forest Deer/Sheep, Soaring Birds)
+    if (this.entities.length < 22 && Math.random() < dt * 4.0) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = isSubmerged ? (5 + Math.random() * 14) : (14 + Math.random() * 28);
+      const ex = playerPos[0] + Math.cos(ang) * dist;
+      const ez = playerPos[2] + Math.sin(ang) * dist;
+      const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
+      if (col.height <= SEA_LEVEL - 2) {
+        // Schooling colorful Tropical Reef Fish!
+        const fishPalettes = [
+          [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]], // Clownfish orange & white
+          [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]], // Regal Blue Tang & yellow tail
+          [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]], // Golden Butterflyfish
+          [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]], // Coral Turquoise Damselfish
+        ];
+        const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
+        const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
+        this.entities.push({
+          kind: 'fish',
+          x: ex, y: Math.min(SEA_LEVEL - 0.65, fishY), z: ez,
+          yaw: Math.random() * Math.PI * 2,
+          phase: Math.random() * 6.28,
+          speed: 1.6 + Math.random() * 1.3,
+          turn: (Math.random() - 0.5) * 0.9,
+          color: pal[0],
+          accent: pal[1],
+        });
+      } else if (!isSubmerged && Math.random() < 0.36) {
+        this.entities.push({
+          kind: 'bird',
+          x: ex, y: Math.max(SEA_LEVEL + 16, col.height + 14 + Math.random() * 10), z: ez,
+          yaw: Math.random() * Math.PI * 2,
+          phase: Math.random() * 6.28,
+          speed: 4.5 + Math.random() * 2.0,
+          turn: (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.25),
+          color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
+        });
+      } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== 6) {
+        const isDeer = Math.random() > 0.45;
+        this.entities.push({
+          kind: isDeer ? 'deer' : 'sheep',
+          x: ex, y: col.height + 1.0, z: ez,
+          yaw: Math.random() * Math.PI * 2,
+          phase: Math.random() * 6.28,
+          walkTimer: 2 + Math.random() * 4,
+          moving: true,
+          color: isDeer ? [0.64, 0.44, 0.26] : [0.92, 0.90, 0.86],
+        });
+      }
+    }
+
+    // Tick entities
+    for (let i = this.entities.length - 1; i >= 0; i--) {
+      const e = this.entities[i];
+      if (Math.hypot(e.x - playerPos[0], e.z - playerPos[2]) > 82) {
+        this.entities.splice(i, 1);
+        continue;
+      }
+      e.phase += dt * 6.0;
+      if (e.kind === 'fish') {
+        e.yaw += e.turn * dt;
+        if (Math.random() < dt * 0.5) e.turn = (Math.random() - 0.5) * 1.4;
+        const nx = e.x + Math.sin(e.yaw) * e.speed * dt;
+        const nz = e.z + Math.cos(e.yaw) * e.speed * dt;
+        const ny = Math.min(SEA_LEVEL - 0.65, e.y + Math.sin(e.phase * 0.4) * 0.22 * dt);
+        const nb = world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz));
+        if (nb === B.WATER) {
+          e.x = nx; e.y = ny; e.z = nz;
+        } else {
+          e.yaw += Math.PI * 0.75;
+        }
+      } else if (e.kind === 'bird') {
+        e.yaw += e.turn * dt;
+        e.x += Math.sin(e.yaw) * e.speed * dt;
+        e.z += Math.cos(e.yaw) * e.speed * dt;
+        e.y += Math.sin(e.phase * 0.35) * 0.4 * dt;
+      } else {
+        e.walkTimer -= dt;
+        if (e.walkTimer <= 0) {
+          e.moving = !e.moving;
+          e.walkTimer = e.moving ? (2 + Math.random() * 4) : (1.5 + Math.random() * 3);
+          e.yaw += (Math.random() - 0.5) * 2.2;
+        }
+        if (e.moving) {
+          const nx = e.x + Math.sin(e.yaw) * 1.45 * dt;
+          const nz = e.z + Math.cos(e.yaw) * 1.45 * dt;
+          const bHere = world.getBlock(Math.floor(nx), Math.floor(e.y), Math.floor(nz));
+          const bAbove = world.getBlock(Math.floor(nx), Math.floor(e.y + 1), Math.floor(nz));
+          const bBelow = world.getBlock(Math.floor(nx), Math.floor(e.y - 1), Math.floor(nz));
+          if (bHere === B.WATER || bBelow === B.WATER) {
+            e.yaw += Math.PI * 0.7;
+          } else if (bHere !== B.AIR && BLOCKS[bHere]?.solid && (!BLOCKS[bAbove]?.solid)) {
+            e.x = nx; e.z = nz; e.y += 1;
+          } else if (!BLOCKS[bHere]?.solid) {
+            e.x = nx; e.z = nz;
+            if (!BLOCKS[bBelow]?.solid && e.y > SEA_LEVEL) e.y -= 1;
+          } else {
+            e.yaw += 1.5;
+          }
+        }
+      }
+    }
+  }
+
+  // Update dynamic sky colors & sun/moon lighting from normalized timeOfDay [0..1] (0.25 = sunrise, 0.5 = noon, 0.75 = sunset)
+  updateAtmosphere(timeOfDay, biomeFogTint) {
+    const angle = (timeOfDay - 0.25) * Math.PI * 2; // 0 = sunrise east, PI/2 = noon zenith, PI = sunset west
+    const sunY = Math.sin(angle);
+    const sunX = Math.cos(angle);
+    const sunZ = 0.34;
+    const len = Math.hypot(sunX, sunY, sunZ);
+    const sDir = [sunX / len, sunY / len, sunZ / len];
+
+    // Smooth day/night blend
+    const dayFactor = Math.max(0, Math.min(1, (sunY + 0.16) / 0.42));
+    const sunset = Math.max(0, 1.0 - Math.abs(sunY - 0.06) / 0.24);
+
+    // Use moon as active directional caster at night!
+    const isNight = sunY < -0.05;
+    const activeDir = isNight ? [-sDir[0], -sDir[1], -sDir[2]] : sDir;
+
+    const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+    const nightZenith = [0.025, 0.042, 0.095];
+    const dayZenith = [0.14, 0.44, 0.88];
+    const nightHoriz = [0.055, 0.085, 0.16];
+    const dayHoriz = [0.64, 0.82, 0.98];
+    const sunsetHoriz = [1.05, 0.54, 0.28];
+
+    let zenith = lerp3(nightZenith, dayZenith, dayFactor);
+    let horiz = lerp3(nightHoriz, dayHoriz, dayFactor);
+    horiz = lerp3(horiz, sunsetHoriz, sunset * 0.68);
+    if (biomeFogTint) {
+      horiz = [horiz[0] * biomeFogTint[0], horiz[1] * biomeFogTint[1], horiz[2] * biomeFogTint[2]];
+    }
+
+    let sunColor = isNight ? [0.42, 0.56, 0.82] : lerp3([1.28, 0.62, 0.28], [1.06, 0.99, 0.90], Math.min(1, Math.max(0, sunY * 2.2)));
+    const sunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.55 + 0.95 * Math.min(1, Math.max(0, sunY * 2.0)));
+    const groundColor = lerp3([0.04, 0.05, 0.08], [0.28, 0.30, 0.24], dayFactor);
+
+    this.skyState = {
+      sunDir: sDir,
+      lightDir: activeDir,
+      sunColor,
+      skyZenith: zenith,
+      skyHorizon: horiz,
+      groundColor,
+      sunIntensity,
+      dayFactor,
+    };
+  }
+
+  // ---- Main Frame Render Pipeline ----
+  render(world, camera, state) {
+    const gl = this.gl;
+    this.resize();
+
+    const { pos, yaw, pitch, fov, time, timeOfDay, underwater, heldItem, swingProg, walkBob, targetHit, breakProgress, thirdPerson, hideHand } = state;
+    const biomeInfo = world.getBiomeAt(Math.floor(pos[0]), Math.floor(pos[2]));
+    this.updateAtmosphere(timeOfDay, biomeInfo.fogTint);
+    const sky = this.skyState;
+
+    // Camera matrices (supports First-Person and Third-Person Cinematic Orbit!)
+    const forward = [
+      Math.cos(pitch) * Math.sin(yaw),
+      Math.sin(pitch),
+      Math.cos(pitch) * Math.cos(yaw),
+    ];
+    let camPos = [pos[0], pos[1], pos[2]];
+    let lookTarget = [pos[0] + forward[0], pos[1] + forward[1], pos[2] + forward[2]];
+
+    if (thirdPerson) {
+      const dist = 5.2;
+      camPos = [pos[0] - forward[0] * dist, pos[1] - forward[1] * dist + 1.1, pos[2] - forward[2] * dist];
+      lookTarget = [pos[0], pos[1] + 0.3, pos[2]];
+    }
+
+    const aspect = this.width / this.height;
+    const proj = M4.perspective(M4.create(), (fov * Math.PI) / 180, aspect, 0.1, 360.0);
+    const view = M4.lookAt(M4.create(), camPos, lookTarget, [0, 1, 0]);
+    const viewProj = M4.multiply(M4.create(), proj, view);
+    const invViewProj = M4.invert(M4.create(), viewProj);
+    const frustum = extractFrustum(viewProj);
+
+    // Collect visible chunks & sort front-to-back for Early-Z fragment rejection!
+    const visibleChunks = [];
+    const shadowChunks = [];
+    const maxDist = (this.settings.renderDistance + 1.2) * CHUNK_SIZE;
+    const shadowDist = this.isSoftwareGPU ? 42 : 62;
+    for (const ch of world.chunks.values()) {
+      if (!ch.generated) continue;
+      const cx0 = ch.cx * CHUNK_SIZE;
+      const cz0 = ch.cz * CHUNK_SIZE;
+      const dx = (cx0 + 8) - camPos[0];
+      const dz = (cz0 + 8) - camPos[2];
+      const d = Math.hypot(dx, dz);
+      if (d > maxDist) continue;
+      if (d < shadowDist && ch.opaqueCount > 0) shadowChunks.push(ch);
+      if (boxInFrustum(frustum, cx0, 0, cz0, cx0 + CHUNK_SIZE, CHUNK_HEIGHT, cz0 + CHUNK_SIZE)) {
+        ch._sortDist = d;
+        visibleChunks.push(ch);
+      }
+    }
+    visibleChunks.sort((a, b) => a._sortDist - b._sortDist);
+
+    // Build texel-snapped directional shadow matrix centered on player
+    this._frameCounter++;
+    const shadowRange = this.isSoftwareGPU ? 40 : 52;
+    const lightDir = sky.lightDir;
+    const movedShadow = Math.hypot(pos[0] - this._lastShadowPos[0], pos[1] - this._lastShadowPos[1], pos[2] - this._lastShadowPos[2]) > (this.isSoftwareGPU ? 0.65 : 0.25);
+    const sunChanged = Math.abs(lightDir[1] - this._lastShadowSunY) > 0.004;
+    const needShadowRedraw = this.settings.shadows && (this._shadowDirty || movedShadow || sunChanged || (!this.isSoftwareGPU && (this._frameCounter & 1) === 0));
+
+    if (needShadowRedraw) {
+      const snap = (shadowRange * 2) / this.shadowSize;
+      const scx = Math.floor(pos[0] / snap) * snap;
+      const scy = Math.floor(pos[1] / snap) * snap;
+      const scz = Math.floor(pos[2] / snap) * snap;
+      const lightEye = [scx + lightDir[0] * 75, scy + lightDir[1] * 75, scz + lightDir[2] * 75];
+      const lightView = M4.lookAt(M4.create(), lightEye, [scx, scy, scz], [0, 1, 0]);
+      const lightProj = M4.ortho(M4.create(), -shadowRange, shadowRange, -shadowRange, shadowRange, 5.0, 190.0);
+      M4.multiply(this._cachedLightVP, lightProj, lightView);
+      this._lastShadowPos = [pos[0], pos[1], pos[2]];
+      this._lastShadowSunY = lightDir[1];
+      this._shadowDirty = false;
+    }
+    const lightVP = this._cachedLightVP;
+
+    // Bind PBR textures globally on units 0, 1, 2
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.albedoTex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.normalTex);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pbrTex);
+
+    // ==================== PASS 1: SHADOW MAP ====================
+    if (needShadowRedraw) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+      gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+
+      gl.useProgram(this.progShadow.program);
+      gl.uniformMatrix4fv(this.progShadow.u.uLightVP, false, lightVP);
+      gl.uniform1f(this.progShadow.u.uTime, time);
+      gl.uniform1i(this.progShadow.u.uAlbedoTex, 0);
+
+      for (const ch of shadowChunks) {
+        gl.bindVertexArray(ch.opaqueVao);
+        gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
+      }
+      gl.bindVertexArray(null);
+    }
+
+    // ==================== PASS 2: HDR SCENE RENDER ====================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.depthMask(true);
+    gl.clearColor(sky.skyHorizon[0], sky.skyHorizon[1], sky.skyHorizon[2], 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 2A. Atmospheric Sky Dome
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.useProgram(this.progSky.program);
+    gl.uniformMatrix4fv(this.progSky.u.uInvViewProj, false, invViewProj);
+    gl.uniform3fv(this.progSky.u.uSunDir, sky.sunDir);
+    gl.uniform3fv(this.progSky.u.uSunColor, sky.sunColor);
+    gl.uniform3fv(this.progSky.u.uSkyZenith, sky.skyZenith);
+    gl.uniform3fv(this.progSky.u.uSkyHorizon, sky.skyHorizon);
+    gl.uniform1f(this.progSky.u.uDayFactor, sky.dayFactor);
+    gl.uniform1f(this.progSky.u.uTime, time);
+    gl.uniform1f(this.progSky.u.uUnderwater, underwater ? 1.0 : 0.0);
+    gl.bindVertexArray(this.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // 2B. Opaque PBR Voxel Chunks
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    const fogEnd = Math.max(48, (this.settings.renderDistance - 0.35) * CHUNK_SIZE);
+    const fogStart = fogEnd * 0.42;
+
+    // Check if held item emits real-time dynamic hand light!
+    const heldDef = heldItem ? BLOCKS[heldItem.id] : null;
+    const handLightPower = (heldDef && heldDef.light >= 8) ? (heldDef.light / 15) * 1.15 : 0.0;
+
+    gl.useProgram(this.progWorld.program);
+    const wu = this.progWorld.u;
+    gl.uniformMatrix4fv(wu.uViewProj, false, viewProj);
+    gl.uniformMatrix4fv(wu.uLightVP, false, lightVP);
+    gl.uniform1i(wu.uAlbedoTex, 0);
+    gl.uniform1i(wu.uNormalTex, 1);
+    gl.uniform1i(wu.uPbrTex, 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+    gl.uniform1i(wu.uShadowMap, 3);
+    gl.uniform3fv(wu.uCamPos, camPos);
+    gl.uniform3fv(wu.uSunDir, lightDir);
+    gl.uniform3fv(wu.uSunColor, sky.sunColor);
+    gl.uniform3fv(wu.uSkyZenith, sky.skyZenith);
+    gl.uniform3fv(wu.uSkyHorizon, sky.skyHorizon);
+    gl.uniform3fv(wu.uGroundColor, sky.groundColor);
+    gl.uniform1f(wu.uSunIntensity, sky.sunIntensity);
+    gl.uniform1f(wu.uDayFactor, sky.dayFactor);
+    gl.uniform1f(wu.uFogStart, fogStart);
+    gl.uniform1f(wu.uFogEnd, fogEnd);
+    gl.uniform1f(wu.uTime, time);
+    gl.uniform1f(wu.uShadowsEnabled, this.settings.shadows ? 1.0 : 0.0);
+    gl.uniform1f(wu.uShadowTexelSize, 1.0 / this.shadowSize);
+    gl.uniform3fv(wu.uHandLightPos, [pos[0] + forward[0] * 0.6, pos[1] - 0.15, pos[2] + forward[2] * 0.6]);
+    gl.uniform1f(wu.uHandLightPower, handLightPower);
+    gl.uniform1i(wu.uIsWaterPass, 0);
+    gl.uniform1f(wu.uUnderwater, underwater ? 1.0 : 0.0);
+
+    for (const ch of visibleChunks) {
+      if (ch.opaqueCount === 0) continue;
+      gl.bindVertexArray(ch.opaqueVao);
+      gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
+    }
+
+    // 2C. Living Ambient Wildlife, Third-Person Avatar & 3D Particles
+    this._renderDynamicObjects(viewProj, sky, pos, yaw, thirdPerson, time);
+
+    // 2D. 3D Volumetric-Look Drifting Clouds
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(true);
+    gl.useProgram(this.progCloud.program);
+    const cu = this.progCloud.u;
+    gl.uniformMatrix4fv(cu.uViewProj, false, viewProj);
+    const driftX = (time * 1.4) % 440;
+    const cloudSnapX = Math.floor((camPos[0] - driftX) / 440) * 440 + driftX;
+    const cloudSnapZ = Math.floor(camPos[2] / 440) * 440;
+    gl.uniform3fv(cu.uOffset, [cloudSnapX, 0, cloudSnapZ]);
+    gl.uniform3fv(cu.uCamPos, camPos);
+    gl.uniform3fv(cu.uSunDir, sky.sunDir);
+    gl.uniform3fv(cu.uSunColor, sky.sunColor);
+    gl.uniform3fv(cu.uSkyZenith, sky.skyZenith);
+    gl.uniform3fv(cu.uSkyHorizon, sky.skyHorizon);
+    gl.uniform1f(cu.uDayFactor, sky.dayFactor);
+    gl.bindVertexArray(this.cloudVao);
+    gl.drawArrays(gl.TRIANGLES, 0, this.cloudCount);
+
+    // 2E. Animated Reflective Water & Crystal Glass Pass
+    gl.disable(gl.CULL_FACE);
+    gl.depthMask(false);
+    gl.useProgram(this.progWorld.program);
+    gl.uniform1i(wu.uIsWaterPass, 1);
+    for (const ch of visibleChunks) {
+      if (ch.waterCount === 0) continue;
+      gl.bindVertexArray(ch.waterVao);
+      gl.drawArrays(gl.TRIANGLES, 0, ch.waterCount);
+    }
+    gl.depthMask(true);
+
+    // 2F. Targeted Block Selection Outline + Mining Crack Overlay
+    if (targetHit && !hideHand) {
+      this._renderTargetOutline(viewProj, targetHit, breakProgress);
+    }
+
+    // 2G. First-Person 3D Held Block / Sculpted Tool Viewmodel
+    if (!thirdPerson && !hideHand) {
+      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time);
+    }
+
+    gl.disable(gl.BLEND);
+
+    // ==================== PASS 3: BLOOM & VOLUMETRIC GOD RAYS ====================
+    // Project sun direction onto screen space for radial sun shafts
+    const sunWorld = [camPos[0] + sky.sunDir[0] * 200, camPos[1] + sky.sunDir[1] * 200, camPos[2] + sky.sunDir[2] * 200];
+    const sw = viewProj[3] * sunWorld[0] + viewProj[7] * sunWorld[1] + viewProj[11] * sunWorld[2] + viewProj[15];
+    let sunScreenX = 0.5, sunScreenY = 0.5, sunOnScreen = 0.0;
+    if (sw > 0.1 && sky.sunDir[1] > -0.04) {
+      const sx = (viewProj[0] * sunWorld[0] + viewProj[4] * sunWorld[1] + viewProj[8] * sunWorld[2] + viewProj[12]) / sw;
+      const sy = (viewProj[1] * sunWorld[0] + viewProj[5] * sunWorld[1] + viewProj[9] * sunWorld[2] + viewProj[13]) / sw;
+      sunScreenX = sx * 0.5 + 0.5;
+      sunScreenY = sy * 0.5 + 0.5;
+      const dotFwd = forward[0] * sky.sunDir[0] + forward[1] * sky.sunDir[1] + forward[2] * sky.sunDir[2];
+      sunOnScreen = Math.max(0, Math.min(1, (dotFwd - 0.15) * 1.6)) * Math.min(1, (sky.sunDir[1] + 0.04) * 5.0);
+    }
+
+    if (this.settings.bloom) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.bindVertexArray(this.quadVao);
+
+      // Extract bright emissives + radial sun shafts into bloomFboA
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
+      gl.viewport(0, 0, this.bloomW, this.bloomH);
+      gl.useProgram(this.progBright.program);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.sceneTex);
+      gl.uniform1i(this.progBright.u.uSceneTex, 0);
+      gl.uniform2f(this.progBright.u.uSunScreenPos, sunScreenX, sunScreenY);
+      gl.uniform1f(this.progBright.u.uSunOnScreen, sunOnScreen);
+      gl.uniform3fv(this.progBright.u.uSunColor, sky.sunColor);
+      gl.uniform1f(this.progBright.u.uGodRays, this.settings.godRays ? 1.0 : 0.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Horizontal + Vertical separable blur passes
+      gl.useProgram(this.progBlur.program);
+      const blurIters = this.isSoftwareGPU ? 1 : 2;
+      for (let pass = 0; pass < blurIters; pass++) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboB);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.bloomTexA);
+        gl.uniform1i(this.progBlur.u.uTex, 0);
+        gl.uniform2f(this.progBlur.u.uTexelStep, (1.0 + pass * 0.8) / this.bloomW, 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.bloomTexB);
+        gl.uniform1i(this.progBlur.u.uTex, 0);
+        gl.uniform2f(this.progBlur.u.uTexelStep, 0.0, (1.0 + pass * 0.8) / this.bloomH);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+    }
+
+    // ==================== PASS 4: ACES FILMIC COMPOSITE ====================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(this.progComposite.program);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.sceneTex);
+    gl.uniform1i(this.progComposite.u.uSceneTex, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.bloomTexA);
+    gl.uniform1i(this.progComposite.u.uBloomTex, 1);
+    gl.uniform1f(this.progComposite.u.uBloomStrength, this.settings.bloom ? 0.44 : 0.0);
+    gl.uniform1f(this.progComposite.u.uExposure, 1.08);
+    gl.uniform1f(this.progComposite.u.uUnderwater, underwater ? 1.0 : 0.0);
+    gl.uniform1f(this.progComposite.u.uDamageFlash, this.damageFlash);
+    gl.uniform1f(this.progComposite.u.uTime, time);
+
+    gl.bindVertexArray(this.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+  }
+
+  _renderDynamicObjects(viewProj, sky, playerPos, playerYaw, thirdPerson, time) {
+    const gl = this.gl;
+    const verts = [];
+    const emVerts = [];
+
+    const pushBox = (arr, cx, cy, cz, sx, sy, sz, yaw, col) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const xform = (x, y, z) => {
+        const px = x * sx, py = y * sy, pz = z * sz;
+        return [cx + px * c + pz * s, cy + py, cz - px * s + pz * c];
+      };
+      const nform = (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c];
+      const faces = [
+        { n: [0, 1, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
+        { n: [0, -1, 0], pts: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
+        { n: [1, 0, 0], pts: [[0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5]] },
+        { n: [-1, 0, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5]] },
+        { n: [0, 0, 1], pts: [[-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5]] },
+        { n: [0, 0, -1], pts: [[0.5, 0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5]] },
+      ];
+      for (const f of faces) {
+        const rn = nform(...f.n);
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          arr.push(...xform(...f.pts[k]), ...rn, ...col);
+        }
+      }
+    };
+
+    // Particles
+    for (const p of this.particles) {
+      const target = p.emissive > 0.4 ? emVerts : verts;
+      const sc = p.size * Math.min(1, p.life / (p.maxLife * 0.35));
+      pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
+    }
+
+    // Living Wildlife Entities
+    for (const e of this.entities) {
+      if (e.kind === 'fish') {
+        const wag = Math.sin(e.phase * 2.6) * 0.28;
+        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+        // Sculpted fish body, dorsal stripe, and swishing tail fin
+        pushBox(verts, e.x, e.y, e.z, 0.14, 0.22, 0.44, e.yaw, e.color);
+        pushBox(verts, e.x + fx * 0.04, e.y + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, e.accent);
+        pushBox(verts, e.x - fx * 0.28, e.y, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, e.accent);
+      } else if (e.kind === 'bird') {
+        const flap = Math.sin(e.phase * 2.2) * 0.25;
+        pushBox(verts, e.x, e.y, e.z, 0.32, 0.22, 0.55, e.yaw, e.color);
+        const lx = Math.cos(e.yaw) * 0.45, lz = -Math.sin(e.yaw) * 0.45;
+        pushBox(verts, e.x + lx, e.y + flap, e.z + lz, 0.65, 0.08, 0.28, e.yaw, e.color);
+        pushBox(verts, e.x - lx, e.y + flap, e.z - lz, 0.65, 0.08, 0.28, e.yaw, e.color);
+      } else {
+        const legSwing = e.moving ? Math.sin(e.phase) * 0.14 : 0;
+        const headCol = e.kind === 'deer' ? [0.58, 0.38, 0.22] : [0.28, 0.26, 0.26];
+        // Body
+        pushBox(verts, e.x, e.y + 0.68, e.z, 0.56, 0.48, 0.96, e.yaw, e.color);
+        // Head
+        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+        pushBox(verts, e.x + fx * 0.56, e.y + (e.kind === 'deer' ? 1.12 : 0.85), e.z + fz * 0.56, 0.34, 0.34, 0.38, e.yaw, headCol);
+        // Antlers on deer
+        if (e.kind === 'deer') {
+          pushBox(verts, e.x + fx * 0.55, e.y + 1.42, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, [0.82, 0.76, 0.64]);
+        }
+        // 4 Legs
+        const rx = Math.cos(e.yaw) * 0.18, rz = -Math.sin(e.yaw) * 0.18;
+        pushBox(verts, e.x + fx * 0.3 + rx, e.y + 0.24, e.z + fz * 0.3 + rz + legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * 0.3 - rx, e.y + 0.24, e.z + fz * 0.3 - rz - legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x - fx * 0.3 + rx, e.y + 0.24, e.z - fz * 0.3 + rz - legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x - fx * 0.3 - rx, e.y + 0.24, e.z - fz * 0.3 - rz + legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
+      }
+    }
+
+    // Third-person explorer avatar
+    if (thirdPerson) {
+      const fy = playerPos[1] - 1.62;
+      pushBox(verts, playerPos[0], fy + 1.56, playerPos[2], 0.46, 0.46, 0.46, playerYaw, [0.88, 0.72, 0.58]); // Head
+      pushBox(verts, playerPos[0], fy + 1.02, playerPos[2], 0.52, 0.66, 0.30, playerYaw, [0.18, 0.46, 0.58]); // Tunic
+      pushBox(verts, playerPos[0], fy + 0.36, playerPos[2], 0.46, 0.68, 0.26, playerYaw, [0.24, 0.26, 0.32]); // Trousers
+    }
+
+    if (verts.length === 0 && emVerts.length === 0) return;
+
+    const ident = M4.identity(M4.create());
+    gl.useProgram(this.progSolid.program);
+    const su = this.progSolid.u;
+    gl.uniformMatrix4fv(su.uViewProj, false, viewProj);
+    gl.uniformMatrix4fv(su.uModel, false, ident);
+    gl.uniform3fv(su.uSunDir, sky.lightDir);
+    gl.uniform3fv(su.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
+    const amb = 0.28 + 0.42 * sky.dayFactor;
+    gl.uniform3fv(su.uAmbient, [amb, amb * 1.02, amb * 1.08]);
+    gl.uniform1f(su.uAlpha, 1.0);
+    gl.bindVertexArray(this.dynVao);
+
+    if (verts.length > 0) {
+      gl.uniform1f(su.uEmissive, 0.0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / 9);
+    }
+    if (emVerts.length > 0) {
+      gl.uniform1f(su.uEmissive, 1.8);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(emVerts), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, emVerts.length / 9);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  _renderTargetOutline(viewProj, hit, breakProgress) {
+    const gl = this.gl;
+    const model = M4.translate(M4.create(), M4.identity(M4.create()), hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+
+    gl.useProgram(this.progSolid.program);
+    const su = this.progSolid.u;
+    gl.uniformMatrix4fv(su.uViewProj, false, viewProj);
+    gl.uniformMatrix4fv(su.uModel, false, model);
+    gl.uniform3fv(su.uSunDir, [0, 1, 0]);
+    gl.uniform3fv(su.uSunColor, [0, 0, 0]);
+    gl.uniform3fv(su.uAmbient, [0.95, 0.92, 0.85]);
+    gl.uniform1f(su.uEmissive, 0.25);
+    gl.uniform1f(su.uAlpha, 0.72);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(this.wireVao);
+    gl.drawArrays(gl.LINES, 0, 24);
+
+    // Mining fracture pulse overlay
+    if (breakProgress > 0.02) {
+      const mCrack = M4.scale(M4.create(), model, 1.008, 1.008, 1.008);
+      gl.uniformMatrix4fv(su.uModel, false, mCrack);
+      gl.uniform3fv(su.uAmbient, [0.08, 0.06, 0.05]);
+      gl.uniform1f(su.uEmissive, 0.0);
+      gl.uniform1f(su.uAlpha, Math.min(0.62, breakProgress * 0.65));
+      gl.bindVertexArray(this.cubeVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 36);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time) {
+    const gl = this.gl;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+
+    const vmProj = M4.perspective(M4.create(), (56 * Math.PI) / 180, aspect, 0.05, 10.0);
+    const bobX = Math.cos(walkBob) * 0.028;
+    const bobY = Math.abs(Math.sin(walkBob)) * 0.032;
+    const sw = Math.sin(swingProg * Math.PI);
+
+    const def = heldItem ? (BLOCKS[heldItem.id] || ITEMS[heldItem.id]) : null;
+    const amb = 0.35 + 0.45 * sky.dayFactor;
+
+    if (def && def.isBlock) {
+      // Render crisp 3D textured held block!
+      if (this._vmCachedBlock !== def.id) {
+        this._vmCachedBlock = def.id;
+        const verts = [];
+        const addFace = (pts, n, layer) => {
+          const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+          for (const k of [0, 1, 2, 0, 2, 3]) {
+            verts.push(...pts[k], ...n, uvs[k][0], uvs[k][1], layer);
+          }
+        };
+        const s = 0.26;
+        addFace([[-s, s, -s], [-s, s, s], [s, s, s], [s, s, -s]], [0, 1, 0], def.texTop);
+        addFace([[-s, -s, s], [-s, -s, -s], [s, -s, -s], [s, -s, s]], [0, -1, 0], def.texBottom);
+        addFace([[s, s, s], [s, -s, s], [s, -s, -s], [s, s, -s]], [1, 0, 0], def.texSide);
+        addFace([[-s, s, -s], [-s, -s, -s], [-s, -s, s], [-s, s, s]], [-1, 0, 0], def.texSide);
+        addFace([[-s, s, s], [-s, -s, s], [s, -s, s], [s, s, s]], [0, 0, 1], def.texFront ?? def.texSide);
+        addFace([[s, s, -s], [s, -s, -s], [-s, -s, -s], [-s, s, -s]], [0, 0, -1], def.texSide);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vmVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+      }
+
+      let model = M4.identity(M4.create());
+      model = M4.translate(model, model, 0.56 + bobX - sw * 0.24, -0.46 - bobY + sw * 0.12, -1.05 - sw * 0.22);
+      model = M4.rotateY(model, model, -0.58 - sw * 0.45);
+      model = M4.rotateX(model, model, 0.22 + sw * 0.72);
+      if (def.id === B.TORCH || def.id === B.LANTERN) {
+        model = M4.scale(model, model, 0.35, 1.15, 0.35);
+      }
+
+      gl.useProgram(this.progViewmodel.program);
+      const vu = this.progViewmodel.u;
+      gl.uniformMatrix4fv(vu.uProj, false, vmProj);
+      gl.uniformMatrix4fv(vu.uModel, false, model);
+      gl.uniform1i(vu.uAlbedoTex, 0);
+      gl.uniform1i(vu.uPbrTex, 2);
+      gl.uniform3fv(vu.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
+      gl.uniform3fv(vu.uAmbient, [amb, amb, amb * 1.06]);
+      gl.uniform3fv(vu.uTint, def.tintGrass || def.tintFoliage ? [0.48, 0.76, 0.34] : [1, 1, 1]);
+      gl.bindVertexArray(this.vmVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 36);
+      gl.bindVertexArray(null);
+      return;
+    }
+
+    // Render sculpted 3D Tool or Hand!
+    const hexToRgb = (hex) => {
+      const n = parseInt((hex || '#d8dee9').slice(1), 16);
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
+
+    const parts = [];
+    if (def && def.toolType) {
+      const headCol = hexToRgb(def.color).map((v) => v * 0.74);
+      const accentCol = hexToRgb(def.accent).map((v) => v * 0.68);
+      const woodCol = [0.44, 0.27, 0.14];
+      const gripCol = [0.28, 0.17, 0.09];
+      // Handle + dark leather grip wrap + collar
+      parts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: woodCol });
+      parts.push({ pos: [0, -0.18, 0], scale: [0.068, 0.14, 0.068], col: gripCol });
+      parts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
+      if (def.toolType === 'pickaxe') {
+        parts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
+        parts.push({ pos: [-0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
+        parts.push({ pos: [0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
+      } else if (def.toolType === 'axe') {
+        parts.push({ pos: [0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
+        parts.push({ pos: [0.20, 0.19, 0], scale: [0.04, 0.24, 0.045], col: accentCol });
+      } else if (def.toolType === 'shovel') {
+        parts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
+      } else if (def.toolType === 'sword') {
+        parts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
+        parts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
+      }
+    } else {
+      // Bare explorer forearm + tunic cuff + fist
+      parts.push({ pos: [0.02, -0.18, 0.04], scale: [0.16, 0.22, 0.16], col: [0.22, 0.44, 0.56] }); // Sleeve cuff
+      parts.push({ pos: [0.02, 0.04, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45] }); // Forearm & hand
+    }
+
+    let base = M4.identity(M4.create());
+    base = M4.translate(base, base, 0.56 + bobX - sw * 0.28, -0.44 - bobY + sw * 0.14, -0.98 - sw * 0.25);
+    base = M4.rotateY(base, base, -0.42 - sw * 0.35);
+    base = M4.rotateZ(base, base, 0.24 + sw * 0.45);
+    base = M4.rotateX(base, base, -0.25 - sw * 0.85);
+
+    gl.useProgram(this.progSolid.program);
+    const su = this.progSolid.u;
+    gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
+    gl.uniform3fv(su.uSunDir, [0.45, 0.72, 0.52]);
+    gl.uniform1f(su.uEmissive, 0.0);
+    gl.uniform1f(su.uAlpha, 1.0);
+    gl.bindVertexArray(this.cubeVao);
+
+    const vmSunScale = Math.min(0.85, sky.sunIntensity * 0.58);
+    const vmAmbScale = 0.26 + 0.30 * sky.dayFactor;
+    for (const part of parts) {
+      let m = M4.translate(M4.create(), base, ...part.pos);
+      m = M4.scale(m, m, ...part.scale);
+      gl.uniformMatrix4fv(su.uModel, false, m);
+      gl.uniform3fv(su.uSunColor, [
+        sky.sunColor[0] * vmSunScale * part.col[0],
+        sky.sunColor[1] * vmSunScale * part.col[1],
+        sky.sunColor[2] * vmSunScale * part.col[2],
+      ]);
+      gl.uniform3fv(su.uAmbient, [vmAmbScale * part.col[0], vmAmbScale * part.col[1], vmAmbScale * part.col[2]]);
+      gl.drawArrays(gl.TRIANGLES, 0, 36);
+    }
+    gl.bindVertexArray(null);
+  }
+}
