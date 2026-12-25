@@ -249,6 +249,49 @@ html, body {
   display: block;
 }
 
+/* Mob Target Health Bar (cleanly tucked under compass bar) */
+#mob-hp-bar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-4px);
+  width: 224px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 18;
+}
+#mob-hp-bar.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.mob-hp-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f6f8fb;
+  margin-bottom: 4px;
+}
+.mob-hp-top.hostile { color: #ff8e86; }
+.mob-hp-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+#mob-hp-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e0483e, #ff7a6b);
+  transition: width 0.12s ease;
+}
+
 /* Top-Left Mode, Quick Actions & Collapsible Controls */
 #hud-top-left {
   position: absolute;
@@ -926,12 +969,13 @@ html, body {
 // ---------------- constants.js ----------------
 // ============================================================================
 // AETHERCRAFT — Core Block, Item, Tool & World Constants
+// Expanded with Classic Minecraft Blocks, Ores, Mineshaft Props & Combat Gear
 // ============================================================================
 const CHUNK_SIZE = 16;
 const CHUNK_HEIGHT = 96;
 const SEA_LEVEL = 32;
 
-// Block IDs
+// Block IDs (0..127 stored in Uint8Array chunks)
 const B = {
   AIR: 0,
   GRASS: 1,
@@ -1009,6 +1053,49 @@ const B = {
   BAMBOO: 73,
   RED_BRICK_ROOF: 74,
   SANDSTONE_BRICKS: 75,
+  // Classic Minecraft ID List Additions (minecraft-ids.grahamedgecombe.com)
+  LAPIS_ORE: 76,         // ID 21
+  LAPIS_BLOCK: 77,       // ID 22
+  REDSTONE_ORE: 78,      // ID 73
+  REDSTONE_BLOCK: 79,    // ID 152
+  EMERALD_ORE: 80,       // ID 129
+  EMERALD_BLOCK: 81,     // ID 133
+  COAL_BLOCK: 82,        // ID 173
+  QUARTZ_BLOCK: 83,      // ID 155
+  GRANITE: 84,           // ID 1:1
+  DIORITE: 85,           // ID 1:3
+  ANDESITE: 86,          // ID 1:5
+  MOSS_STONE: 87,        // ID 48
+  RAIL: 88,              // ID 66
+  COBWEB: 89,            // ID 30
+  OAK_FENCE: 90,         // ID 85
+  IRON_BARS: 91,         // ID 101
+  SPAWNER: 92,           // ID 52
+  SLIME_BLOCK: 93,       // ID 165 (bouncy!)
+  REDSTONE_LAMP: 94,     // ID 123
+  REDSTONE_LAMP_LIT: 95, // ID 124
+  PUMPKIN: 96,           // ID 86
+  JACK_O_LANTERN: 97,    // ID 91
+  MELON: 98,             // ID 103
+  HAY_BALE: 99,          // ID 170
+  SPONGE: 100,           // ID 19 (absorbs water!)
+  JUKEBOX: 101,          // ID 84 (plays melody!)
+  NOTE_BLOCK: 102,       // ID 25 (plays musical note!)
+  ENCHANT_TABLE: 103,    // ID 116
+  BEACON: 104,           // ID 138
+  NETHERRACK: 105,       // ID 87
+  SOUL_SAND: 106,        // ID 88
+  NETHER_BRICK: 107,     // ID 112
+  END_STONE: 108,        // ID 121
+  PURPUR: 109,           // ID 201
+  WOOL_WHITE: 110,       // ID 35
+  WOOL_RED: 111,         // ID 35:14
+  WOOL_BLUE: 112,        // ID 35:11
+  WOOL_YELLOW: 113,      // ID 35:4
+  WOOL_GREEN: 114,       // ID 35:13
+  WOOL_BLACK: 115,       // ID 35:15
+  BONE_BLOCK: 116,       // ID 216
+  PACKED_ICE: 117,       // ID 174
 };
 
 // Non-block Item IDs (start at 128)
@@ -1044,6 +1131,18 @@ const ITEM = {
   DIAMOND_AXE: 157,
   DIAMOND_SHOVEL: 158,
   DIAMOND_SWORD: 159,
+  // New Classic Mining, Mob Loot & Ore-Finding Items
+  REDSTONE: 160,
+  LAPIS: 161,
+  EMERALD: 162,
+  STRING: 163,
+  BONE: 164,
+  RAW_MEAT: 165,
+  STEAK: 166,
+  MELON_SLICE: 167,
+  RAW_FISH: 168,
+  ORE_SCANNER: 169,      // Sonar pings nearby ore veins!
+  EXCAVATOR_CHARGE: 170, // Carves 3x3x3 mining chamber & collects ores!
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -1133,21 +1232,72 @@ const TEX = {
   BAMBOO: 82,
   RED_BRICK_ROOF: 83,
   SANDSTONE_BRICKS: 84,
+  // New Classic Minecraft Textures (85..131)
+  LAPIS_ORE: 85,
+  LAPIS_BLOCK: 86,
+  REDSTONE_ORE: 87,
+  REDSTONE_BLOCK: 88,
+  EMERALD_ORE: 89,
+  EMERALD_BLOCK: 90,
+  COAL_BLOCK: 91,
+  QUARTZ_BLOCK: 92,
+  GRANITE: 93,
+  DIORITE: 94,
+  ANDESITE: 95,
+  MOSS_STONE: 96,
+  RAIL: 97,
+  COBWEB: 98,
+  IRON_BARS: 99,
+  SPAWNER: 100,
+  SLIME_BLOCK: 101,
+  REDSTONE_LAMP_OFF: 102,
+  REDSTONE_LAMP_ON: 103,
+  PUMPKIN_SIDE: 104,
+  PUMPKIN_TOP: 105,
+  PUMPKIN_FACE: 106,
+  JACK_O_LANTERN: 107,
+  MELON_SIDE: 108,
+  MELON_TOP: 109,
+  HAY_SIDE: 110,
+  HAY_TOP: 111,
+  SPONGE: 112,
+  JUKEBOX_TOP: 113,
+  JUKEBOX_SIDE: 114,
+  NOTE_BLOCK: 115,
+  ENCHANT_TOP: 116,
+  ENCHANT_SIDE: 117,
+  BEACON: 118,
+  NETHERRACK: 119,
+  SOUL_SAND: 120,
+  NETHER_BRICK: 121,
+  END_STONE: 122,
+  PURPUR: 123,
+  WOOL_WHITE: 124,
+  WOOL_RED: 125,
+  WOOL_BLUE: 126,
+  WOOL_YELLOW: 127,
+  WOOL_GREEN: 128,
+  WOOL_BLACK: 129,
+  BONE_SIDE: 130,
+  BONE_TOP: 131,
+  PACKED_ICE: 132,
 };
-const NUM_TEXTURES = 85;
+const NUM_TEXTURES = 133;
 
 // Render types
 const RENDER = {
   SOLID: 0,
-  CUTOUT: 1,      // leaves, glass (alpha cutout)
+  CUTOUT: 1,      // leaves, spawner, iron bars
   WATER: 2,       // translucent water mesh
-  CROSS: 3,       // X-shaped flora (grass, flowers, sapling, mushroom, bamboo)
+  CROSS: 3,       // X-shaped flora & cobwebs
   TORCH: 4,       // thin glowing post
   LANTERN: 5,     // hanging/standing lantern mesh
   DOOR: 6,        // thin panel door
-  LADDER: 7,      // wall-mounted / thin climbable mesh
+  LADDER: 7,      // wall-mounted climbable mesh
   CAMPFIRE: 8,    // crossed logs + glowing embers
-  GLASS: 9,       // translucent tinted/crisp glass
+  GLASS: 9,       // translucent glass / ice / slime
+  RAIL: 10,       // flat floor railway track
+  FENCE: 11,      // wooden post & horizontal rails (Mineshaft supports & fences)
 };
 
 // Material sound groups
@@ -1174,9 +1324,9 @@ function defBlock(id, name, opts = {}) {
     opaque: opts.opaque ?? true,
     render: opts.render ?? RENDER.SOLID,
     hardness: opts.hardness ?? 1.2,
-    tool: opts.tool ?? 'pickaxe', // pickaxe | axe | shovel | sword | any
+    tool: opts.tool ?? 'pickaxe',
     minTier: opts.minTier ?? 0,
-    light: opts.light ?? 0,       // 0..15 block light emission
+    light: opts.light ?? 0,
     drop: opts.drop ?? id,
     dropCount: opts.dropCount ?? 1,
     mat: opts.mat ?? MAT.STONE,
@@ -1185,6 +1335,8 @@ function defBlock(id, name, opts = {}) {
     wind: opts.wind ?? false,
     climbable: opts.climbable ?? false,
     interactive: opts.interactive ?? false,
+    bouncy: opts.bouncy ?? false,
+    slow: opts.slow ?? false,
     texTop: opts.texTop ?? texAll,
     texBottom: opts.texBottom ?? opts.texTop ?? texAll,
     texSide: opts.texSide ?? texAll,
@@ -1224,53 +1376,97 @@ const registerBlocks = [
   defBlock(B.TERRACOTTA, 'Terracotta', { tex: TEX.TERRACOTTA, hardness: 1.4, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.RED_SAND, 'Red Mesa Sand', { tex: TEX.RED_SAND, hardness: 0.55, tool: 'shovel', mat: MAT.SAND, category: 'nature' }),
   defBlock(B.BASALT, 'Volcanic Basalt', { texTop: TEX.BASALT_TOP, texSide: TEX.BASALT_SIDE, texBottom: TEX.BASALT_TOP, hardness: 2.2, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.OBSIDIAN, 'Obsidian', { tex: TEX.OBSIDIAN, hardness: 6.5, tool: 'pickaxe', minTier: 2, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.OBSIDIAN, 'Obsidian', { tex: TEX.OBSIDIAN, hardness: 6.5, tool: 'pickaxe', minTier: 3, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.LAVA, 'Molten Lava', { tex: TEX.LAVA, solid: false, opaque: true, light: 15, hardness: 99, mat: MAT.WATER, category: 'nature' }),
-  defBlock(B.MAGMA, 'Magma Crust', { tex: TEX.MAGMA, light: 9, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
-  defBlock(B.COAL_ORE, 'Coal Ore', { tex: TEX.COAL_ORE, hardness: 2.2, tool: 'pickaxe', drop: ITEM.COAL, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.IRON_ORE, 'Iron Ore', { tex: TEX.IRON_ORE, hardness: 2.8, tool: 'pickaxe', minTier: 1, drop: ITEM.RAW_IRON, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.GOLD_ORE, 'Gold Ore', { tex: TEX.GOLD_ORE, hardness: 3.0, tool: 'pickaxe', minTier: 2, drop: ITEM.RAW_GOLD, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.DIAMOND_ORE, 'Diamond Ore', { tex: TEX.DIAMOND_ORE, hardness: 3.8, tool: 'pickaxe', minTier: 2, drop: ITEM.DIAMOND, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.AMETHYST_ORE, 'Amethyst Crystal Ore', { tex: TEX.AMETHYST_ORE, light: 7, hardness: 2.6, tool: 'pickaxe', drop: ITEM.AMETHYST_SHARD, dropCount: 2, mat: MAT.GLASS, category: 'ores' }),
+  defBlock(B.MAGMA, 'Magma Block', { tex: TEX.MAGMA, light: 9, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
+  defBlock(B.COAL_ORE, 'Coal Ore', { tex: TEX.COAL_ORE, hardness: 2.0, tool: 'pickaxe', minTier: 1, drop: ITEM.COAL, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.IRON_ORE, 'Iron Ore', { tex: TEX.IRON_ORE, hardness: 2.5, tool: 'pickaxe', minTier: 1, drop: ITEM.RAW_IRON, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.GOLD_ORE, 'Gold Ore', { tex: TEX.GOLD_ORE, hardness: 2.8, tool: 'pickaxe', minTier: 2, drop: ITEM.RAW_GOLD, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.DIAMOND_ORE, 'Diamond Ore', { tex: TEX.DIAMOND_ORE, hardness: 3.4, tool: 'pickaxe', minTier: 2, drop: ITEM.DIAMOND, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.AMETHYST_ORE, 'Amethyst Ore', { tex: TEX.AMETHYST_ORE, light: 7, hardness: 2.4, tool: 'pickaxe', minTier: 1, drop: ITEM.AMETHYST_SHARD, dropCount: 2, mat: MAT.GLASS, category: 'ores' }),
   defBlock(B.STONE_BRICKS, 'Stone Bricks', { tex: TEX.STONE_BRICKS, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.MOSSY_BRICKS, 'Mossy Stone Bricks', { tex: TEX.MOSSY_BRICKS, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.CARVED_STONE, 'Carved Runestone', { tex: TEX.CARVED_STONE, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.BRICKS, 'Kiln Bricks', { tex: TEX.BRICKS, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.GLASS, 'Crystal Glass', { tex: TEX.GLASS, opaque: false, render: RENDER.GLASS, hardness: 0.4, tool: 'any', mat: MAT.GLASS, category: 'blocks' }),
-  defBlock(B.CRAFTING_TABLE, 'Workbench', { texTop: TEX.CRAFTING_TOP, texSide: TEX.CRAFTING_SIDE, texBottom: TEX.OAK_PLANKS, hardness: 1.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.FURNACE, 'Smelting Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_FRONT, hardness: 2.4, tool: 'pickaxe', mat: MAT.STONE, interactive: true, category: 'utility' }),
-  defBlock(B.FURNACE_LIT, 'Active Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_LIT, hardness: 2.4, tool: 'pickaxe', drop: B.FURNACE, light: 13, mat: MAT.STONE, interactive: true, category: 'utility' }),
-  defBlock(B.CHEST, 'Storage Chest', { texTop: TEX.CHEST_TOP, texBottom: TEX.CHEST_TOP, texSide: TEX.CHEST_SIDE, texFront: TEX.CHEST_FRONT, hardness: 1.6, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.CARVED_STONE, 'Chiseled Stone', { tex: TEX.CARVED_STONE, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.BRICKS, 'Bricks', { tex: TEX.BRICKS, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.GLASS, 'Glass', { tex: TEX.GLASS, opaque: false, render: RENDER.GLASS, hardness: 0.4, tool: 'any', mat: MAT.GLASS, category: 'blocks' }),
+  defBlock(B.CRAFTING_TABLE, 'Crafting Table', { texTop: TEX.CRAFTING_TOP, texSide: TEX.CRAFTING_SIDE, texBottom: TEX.OAK_PLANKS, hardness: 1.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.FURNACE, 'Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_FRONT, hardness: 2.2, tool: 'pickaxe', mat: MAT.STONE, interactive: true, category: 'utility' }),
+  defBlock(B.FURNACE_LIT, 'Burning Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_LIT, hardness: 2.2, tool: 'pickaxe', drop: B.FURNACE, light: 13, mat: MAT.STONE, interactive: true, category: 'utility' }),
+  defBlock(B.CHEST, 'Chest', { texTop: TEX.CHEST_TOP, texBottom: TEX.CHEST_TOP, texSide: TEX.CHEST_SIDE, texFront: TEX.CHEST_FRONT, hardness: 1.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
   defBlock(B.TORCH, 'Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.1, tool: 'any', mat: MAT.WOOD, category: 'lighting' }),
   defBlock(B.LANTERN, 'Iron Lantern', { tex: TEX.LANTERN, solid: false, opaque: false, render: RENDER.LANTERN, light: 15, hardness: 1.0, tool: 'pickaxe', mat: MAT.METAL, category: 'lighting' }),
-  defBlock(B.GLOWSTONE, 'Solar Glowstone', { tex: TEX.GLOWSTONE, light: 15, hardness: 0.7, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
-  defBlock(B.SEA_LANTERN, 'Prismarine Lantern', { tex: TEX.SEA_LANTERN, light: 15, hardness: 0.9, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
+  defBlock(B.GLOWSTONE, 'Glowstone', { tex: TEX.GLOWSTONE, light: 15, hardness: 0.7, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
+  defBlock(B.SEA_LANTERN, 'Sea Lantern', { tex: TEX.SEA_LANTERN, light: 15, hardness: 0.9, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
   defBlock(B.AMETHYST_BLOCK, 'Aether Crystal', { tex: TEX.AMETHYST_BLOCK, light: 12, hardness: 1.6, tool: 'pickaxe', mat: MAT.GLASS, category: 'lighting' }),
-  defBlock(B.GOLD_BLOCK, 'Gilded Gold Block', { tex: TEX.GOLD_BLOCK, hardness: 2.8, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.IRON_BLOCK, 'Forged Iron Block', { tex: TEX.IRON_BLOCK, hardness: 3.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.DIAMOND_BLOCK, 'Faceted Diamond Block', { tex: TEX.DIAMOND_BLOCK, hardness: 4.0, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.PRISMARINE, 'Prismarine Masonry', { tex: TEX.PRISMARINE, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.BOOKSHELF, 'Scholar Bookshelf', { texTop: TEX.OAK_PLANKS, texBottom: TEX.OAK_PLANKS, texSide: TEX.BOOKSHELF, hardness: 1.2, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
-  defBlock(B.TNT, 'Explosive TNT', { texTop: TEX.TNT_TOP, texBottom: TEX.TNT_TOP, texSide: TEX.TNT_SIDE, hardness: 0.25, tool: 'any', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.DOOR_CLOSED, 'Timber Door', { tex: TEX.DOOR, solid: true, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.DOOR_OPEN, 'Timber Door (Open)', { tex: TEX.DOOR, solid: false, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', drop: B.DOOR_CLOSED, mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.LADDER, 'Oak Ladder', { tex: TEX.LADDER, solid: false, opaque: false, render: RENDER.LADDER, climbable: true, hardness: 0.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.GOLD_BLOCK, 'Gold Block', { tex: TEX.GOLD_BLOCK, hardness: 2.8, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.IRON_BLOCK, 'Iron Block', { tex: TEX.IRON_BLOCK, hardness: 3.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.DIAMOND_BLOCK, 'Diamond Block', { tex: TEX.DIAMOND_BLOCK, hardness: 4.0, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.PRISMARINE, 'Prismarine', { tex: TEX.PRISMARINE, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.BOOKSHELF, 'Bookshelf', { texTop: TEX.OAK_PLANKS, texBottom: TEX.OAK_PLANKS, texSide: TEX.BOOKSHELF, hardness: 1.2, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.TNT, 'TNT', { texTop: TEX.TNT_TOP, texBottom: TEX.TNT_TOP, texSide: TEX.TNT_SIDE, hardness: 0.25, tool: 'any', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.DOOR_CLOSED, 'Oak Door', { tex: TEX.DOOR, solid: true, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.DOOR_OPEN, 'Oak Door (Open)', { tex: TEX.DOOR, solid: false, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', drop: B.DOOR_CLOSED, mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.LADDER, 'Ladder', { tex: TEX.LADDER, solid: false, opaque: false, render: RENDER.LADDER, climbable: true, hardness: 0.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.CAMPFIRE, 'Campfire', { tex: TEX.CAMPFIRE, solid: false, opaque: false, render: RENDER.CAMPFIRE, light: 14, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, category: 'lighting' }),
-  defBlock(B.CACTUS, 'Saguaro Cactus', { texTop: TEX.CACTUS_TOP, texBottom: TEX.CACTUS_TOP, texSide: TEX.CACTUS_SIDE, hardness: 0.45, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
-  defBlock(B.TALL_GRASS, 'Wild Grass', { tex: TEX.TALL_GRASS, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, tintGrass: true, wind: true, category: 'nature' }),
-  defBlock(B.FLOWER_RED, 'Crimson Poppy', { tex: TEX.FLOWER_RED, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.FLOWER_YELLOW, 'Golden Dandelion', { tex: TEX.FLOWER_YELLOW, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.FLOWER_BLUE, 'Azure Orchid', { tex: TEX.FLOWER_BLUE, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.MUSHROOM_GLOW, 'Luminous Shroom', { tex: TEX.MUSHROOM_GLOW, solid: false, opaque: false, render: RENDER.CROSS, light: 10, hardness: 0.08, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'lighting' }),
+  defBlock(B.CACTUS, 'Cactus', { texTop: TEX.CACTUS_TOP, texBottom: TEX.CACTUS_TOP, texSide: TEX.CACTUS_SIDE, hardness: 0.45, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.TALL_GRASS, 'Tall Grass', { tex: TEX.TALL_GRASS, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, tintGrass: true, wind: true, category: 'nature' }),
+  defBlock(B.FLOWER_RED, 'Poppy', { tex: TEX.FLOWER_RED, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.FLOWER_YELLOW, 'Dandelion', { tex: TEX.FLOWER_YELLOW, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.FLOWER_BLUE, 'Blue Orchid', { tex: TEX.FLOWER_BLUE, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.MUSHROOM_GLOW, 'Glow Mushroom', { tex: TEX.MUSHROOM_GLOW, solid: false, opaque: false, render: RENDER.CROSS, light: 10, hardness: 0.08, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'lighting' }),
   defBlock(B.SAPLING, 'Oak Sapling', { tex: TEX.SAPLING, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.08, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
   defBlock(B.ROOF_SHINGLES, 'Slate Shingles', { tex: TEX.ROOF_SHINGLES, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.TIMBER_FRAME, 'Timber Frame', { tex: TEX.TIMBER_FRAME, hardness: 1.4, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
   defBlock(B.MARBLE, 'Polished Marble', { tex: TEX.MARBLE, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.COPPER_BLOCK, 'Riveted Copper', { tex: TEX.COPPER_BLOCK, hardness: 2.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.CORAL_BLOCK, 'Reef Coral', { tex: TEX.CORAL_BLOCK, hardness: 0.7, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
-  defBlock(B.BAMBOO, 'Bamboo Stalk', { tex: TEX.BAMBOO, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.35, tool: 'axe', mat: MAT.WOOD, wind: true, category: 'nature' }),
+  defBlock(B.COPPER_BLOCK, 'Copper Block', { tex: TEX.COPPER_BLOCK, hardness: 2.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.CORAL_BLOCK, 'Coral Block', { tex: TEX.CORAL_BLOCK, hardness: 0.7, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
+  defBlock(B.BAMBOO, 'Bamboo / Kelp', { tex: TEX.BAMBOO, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.35, tool: 'axe', mat: MAT.WOOD, wind: true, category: 'nature' }),
   defBlock(B.RED_BRICK_ROOF, 'Pagoda Tiles', { tex: TEX.RED_BRICK_ROOF, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.SANDSTONE_BRICKS, 'Sandstone Bricks', { tex: TEX.SANDSTONE_BRICKS, hardness: 1.5, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+
+  // ---- CLASSIC MINECRAFT BLOCKS FROM minecraft-ids.grahamedgecombe.com ----
+  defBlock(B.LAPIS_ORE, 'Lapis Lazuli Ore', { tex: TEX.LAPIS_ORE, hardness: 2.5, tool: 'pickaxe', minTier: 1, drop: ITEM.LAPIS, dropCount: 4, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.LAPIS_BLOCK, 'Lapis Lazuli Block', { tex: TEX.LAPIS_BLOCK, hardness: 2.4, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.REDSTONE_ORE, 'Redstone Ore', { tex: TEX.REDSTONE_ORE, light: 7, hardness: 2.6, tool: 'pickaxe', minTier: 2, drop: ITEM.REDSTONE, dropCount: 4, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.REDSTONE_BLOCK, 'Redstone Block', { tex: TEX.REDSTONE_BLOCK, light: 8, hardness: 2.6, tool: 'pickaxe', mat: MAT.METAL, category: 'lighting' }),
+  defBlock(B.EMERALD_ORE, 'Emerald Ore', { tex: TEX.EMERALD_ORE, light: 5, hardness: 3.2, tool: 'pickaxe', minTier: 2, drop: ITEM.EMERALD, dropCount: 1, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.EMERALD_BLOCK, 'Emerald Block', { tex: TEX.EMERALD_BLOCK, hardness: 3.4, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.COAL_BLOCK, 'Block of Coal', { tex: TEX.COAL_BLOCK, hardness: 2.2, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.QUARTZ_BLOCK, 'Quartz Block', { tex: TEX.QUARTZ_BLOCK, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.GRANITE, 'Granite', { tex: TEX.GRANITE, hardness: 1.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.DIORITE, 'Diorite', { tex: TEX.DIORITE, hardness: 1.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.ANDESITE, 'Andesite', { tex: TEX.ANDESITE, hardness: 1.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.MOSS_STONE, 'Moss Stone', { tex: TEX.MOSS_STONE, hardness: 2.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.RAIL, 'Rail', { tex: TEX.RAIL, solid: false, opaque: false, render: RENDER.RAIL, hardness: 0.6, tool: 'pickaxe', mat: MAT.METAL, category: 'utility' }),
+  defBlock(B.COBWEB, 'Cobweb', { tex: TEX.COBWEB, solid: false, opaque: false, render: RENDER.CROSS, slow: true, hardness: 0.9, tool: 'sword', drop: ITEM.STRING, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.OAK_FENCE, 'Oak Fence', { tex: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.FENCE, hardness: 1.2, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.IRON_BARS, 'Iron Bars', { tex: TEX.IRON_BARS, solid: true, opaque: false, render: RENDER.CUTOUT, hardness: 2.4, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.SPAWNER, 'Monster Spawner', { tex: TEX.SPAWNER, solid: true, opaque: false, render: RENDER.CUTOUT, light: 9, hardness: 3.2, tool: 'pickaxe', drop: ITEM.EMERALD, dropCount: 2, mat: MAT.METAL, category: 'utility' }),
+  defBlock(B.SLIME_BLOCK, 'Slime Block', { tex: TEX.SLIME_BLOCK, opaque: false, render: RENDER.GLASS, bouncy: true, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, category: 'utility' }),
+  defBlock(B.REDSTONE_LAMP, 'Redstone Lamp', { tex: TEX.REDSTONE_LAMP_OFF, hardness: 0.9, tool: 'any', mat: MAT.GLASS, interactive: true, category: 'lighting' }),
+  defBlock(B.REDSTONE_LAMP_LIT, 'Redstone Lamp (Lit)', { tex: TEX.REDSTONE_LAMP_ON, light: 15, hardness: 0.9, tool: 'any', drop: B.REDSTONE_LAMP, mat: MAT.GLASS, interactive: true, category: 'lighting' }),
+  defBlock(B.PUMPKIN, 'Pumpkin', { texTop: TEX.PUMPKIN_TOP, texBottom: TEX.PUMPKIN_TOP, texSide: TEX.PUMPKIN_SIDE, texFront: TEX.PUMPKIN_FACE, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.JACK_O_LANTERN, "Jack o'Lantern", { texTop: TEX.PUMPKIN_TOP, texBottom: TEX.PUMPKIN_TOP, texSide: TEX.PUMPKIN_SIDE, texFront: TEX.JACK_O_LANTERN, light: 15, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.MELON, 'Melon Block', { texTop: TEX.MELON_TOP, texBottom: TEX.MELON_TOP, texSide: TEX.MELON_SIDE, hardness: 0.7, tool: 'axe', drop: ITEM.MELON_SLICE, dropCount: 4, mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.HAY_BALE, 'Hay Bale', { texTop: TEX.HAY_TOP, texBottom: TEX.HAY_TOP, texSide: TEX.HAY_SIDE, hardness: 0.55, tool: 'any', mat: MAT.GRASS, category: 'blocks' }),
+  defBlock(B.SPONGE, 'Sponge', { tex: TEX.SPONGE, hardness: 0.6, tool: 'any', mat: MAT.GRASS, interactive: true, category: 'utility' }),
+  defBlock(B.JUKEBOX, 'Jukebox', { texTop: TEX.JUKEBOX_TOP, texBottom: TEX.JUKEBOX_SIDE, texSide: TEX.JUKEBOX_SIDE, hardness: 1.6, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.NOTE_BLOCK, 'Note Block', { tex: TEX.NOTE_BLOCK, hardness: 1.0, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.ENCHANT_TABLE, 'Enchantment Table', { texTop: TEX.ENCHANT_TOP, texBottom: TEX.OBSIDIAN, texSide: TEX.ENCHANT_SIDE, light: 9, hardness: 3.5, tool: 'pickaxe', mat: MAT.STONE, category: 'utility' }),
+  defBlock(B.BEACON, 'Beacon', { tex: TEX.BEACON, light: 15, hardness: 2.2, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
+  defBlock(B.NETHERRACK, 'Netherrack', { tex: TEX.NETHERRACK, hardness: 0.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.SOUL_SAND, 'Soul Sand', { tex: TEX.SOUL_SAND, slow: true, hardness: 0.6, tool: 'shovel', mat: MAT.SAND, category: 'blocks' }),
+  defBlock(B.NETHER_BRICK, 'Nether Brick', { tex: TEX.NETHER_BRICK, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.END_STONE, 'End Stone', { tex: TEX.END_STONE, hardness: 2.4, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.PURPUR, 'Purpur Block', { tex: TEX.PURPUR, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.WOOL_WHITE, 'White Wool', { tex: TEX.WOOL_WHITE, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_RED, 'Red Wool', { tex: TEX.WOOL_RED, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_BLUE, 'Blue Wool', { tex: TEX.WOOL_BLUE, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_YELLOW, 'Yellow Wool', { tex: TEX.WOOL_YELLOW, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_GREEN, 'Green Wool', { tex: TEX.WOOL_GREEN, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_BLACK, 'Black Wool', { tex: TEX.WOOL_BLACK, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.BONE_BLOCK, 'Bone Block', { texTop: TEX.BONE_TOP, texBottom: TEX.BONE_TOP, texSide: TEX.BONE_SIDE, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.PACKED_ICE, 'Packed Ice', { tex: TEX.PACKED_ICE, hardness: 0.9, tool: 'pickaxe', mat: MAT.GLASS, category: 'blocks' }),
 ];
 
 for (const b of registerBlocks) {
@@ -1284,10 +1480,12 @@ function defItem(id, name, opts = {}) {
     id,
     name,
     isBlock: false,
-    stackSize: opts.toolType ? 1 : (opts.stackSize ?? 64),
-    toolType: opts.toolType ?? null, // pickaxe | axe | shovel | sword
-    tier: opts.tier ?? 0,            // 0=hand, 1=wood, 2=stone, 3=iron, 4=gold, 5=diamond
+    stackSize: opts.toolType || opts.special === 'scanner' ? 1 : (opts.stackSize ?? 64),
+    toolType: opts.toolType ?? null,
+    special: opts.special ?? null, // 'scanner' | 'excavator'
+    tier: opts.tier ?? 0,
     speed: opts.speed ?? 1.0,
+    damage: opts.damage ?? 2,
     maxDurability: opts.durability ?? 0,
     food: opts.food ?? 0,
     heal: opts.heal ?? 0,
@@ -1300,23 +1498,34 @@ function defItem(id, name, opts = {}) {
 }
 
 defItem(ITEM.STICK, 'Wooden Stick', { icon: 'stick', color: '#a87948', fuel: 0.5 });
-defItem(ITEM.COAL, 'Coal Lump', { icon: 'coal', color: '#2b2d34', accent: '#4d5260', fuel: 8 });
+defItem(ITEM.COAL, 'Coal', { icon: 'coal', color: '#2b2d34', accent: '#4d5260', fuel: 8 });
 defItem(ITEM.RAW_IRON, 'Raw Iron', { icon: 'ore', color: '#c9a68b', accent: '#8e6c54' });
 defItem(ITEM.IRON_INGOT, 'Iron Ingot', { icon: 'ingot', color: '#dfe6ee', accent: '#97a3b0' });
 defItem(ITEM.RAW_GOLD, 'Raw Gold', { icon: 'ore', color: '#f4c542', accent: '#b87d1a' });
 defItem(ITEM.GOLD_INGOT, 'Gold Ingot', { icon: 'ingot', color: '#ffd95a', accent: '#c78c18' });
-defItem(ITEM.DIAMOND, 'Cut Diamond', { icon: 'diamond', color: '#5ff5f0', accent: '#1eb7cc' });
-defItem(ITEM.AMETHYST_SHARD, 'Aether Shard', { icon: 'crystal', color: '#d784ff', accent: '#8c44d8' });
-defItem(ITEM.APPLE, 'Wild Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, heal: 2, category: 'food' });
-defItem(ITEM.BREAD, 'Artisan Loaf', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 6, heal: 4, category: 'food' });
-defItem(ITEM.GUNPOWDER, 'Blasting Powder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
+defItem(ITEM.DIAMOND, 'Diamond', { icon: 'diamond', color: '#5ff5f0', accent: '#1eb7cc' });
+defItem(ITEM.AMETHYST_SHARD, 'Amethyst Shard', { icon: 'crystal', color: '#d784ff', accent: '#8c44d8' });
+defItem(ITEM.REDSTONE, 'Redstone Dust', { icon: 'powder', color: '#f03434', accent: '#991414' });
+defItem(ITEM.LAPIS, 'Lapis Lazuli', { icon: 'gem', color: '#2a5be0', accent: '#16358c' });
+defItem(ITEM.EMERALD, 'Emerald', { icon: 'diamond', color: '#39e66f', accent: '#128a3d' });
+defItem(ITEM.STRING, 'Cobweb String', { icon: 'string', color: '#e6ebf0', accent: '#aeb8c2' });
+defItem(ITEM.BONE, 'Bone', { icon: 'bone', color: '#f2efe6', accent: '#beb8a8' });
+defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, heal: 2, category: 'food' });
+defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 6, heal: 4, category: 'food' });
+defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, heal: 1, category: 'food' });
+defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, heal: 6, category: 'food' });
+defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 3, heal: 2, category: 'food' });
+defItem(ITEM.RAW_FISH, 'Fresh Reef Fish', { icon: 'fish', color: '#45b8e8', accent: '#f5a638', food: 3, heal: 2, category: 'food' });
+defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
+defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 64, category: 'tools' });
+defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special: 'excavator', color: '#ff8a2b', accent: '#d6362b', stackSize: 16, category: 'tools' });
 
 const toolTiers = [
-  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD], tier: 1, speed: 2.2, dur: 70, color: '#b5844e', accent: '#7a5229' },
-  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD], tier: 2, speed: 4.0, dur: 150, color: '#9aa0a8', accent: '#62676f' },
-  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD], tier: 3, speed: 6.5, dur: 280, color: '#e4ebf2', accent: '#8d99a6' },
-  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD], tier: 2, speed: 9.5, dur: 90, color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD], tier: 4, speed: 10.0, dur: 1200, color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD], tier: 1, speed: 2.2, dur: 70, dmg: [3, 4, 2, 5], color: '#b5844e', accent: '#7a5229' },
+  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD], tier: 2, speed: 4.0, dur: 150, dmg: [4, 5, 3, 6], color: '#9aa0a8', accent: '#62676f' },
+  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD], tier: 3, speed: 6.5, dur: 280, dmg: [5, 6, 4, 7], color: '#e4ebf2', accent: '#8d99a6' },
+  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD], tier: 2, speed: 9.5, dur: 90, dmg: [4, 5, 3, 6], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD], tier: 4, speed: 10.0, dur: 1200, dmg: [6, 8, 5, 9], color: '#5ff5f0', accent: '#1ba3b8' },
 ];
 const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword'];
 const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword'];
@@ -1327,6 +1536,7 @@ for (const t of toolTiers) {
       toolType: toolKinds[i],
       tier: t.tier,
       speed: t.speed,
+      damage: t.dmg[i],
       durability: t.dur,
       icon: toolKinds[i],
       color: t.color,
@@ -1351,9 +1561,10 @@ function getBlockLight(id) {
   return b ? b.light : 0;
 }
 function isFuel(id) {
+  if (id === B.COAL_BLOCK) return 40;
   if (id === ITEM.COAL) return 8;
   if (id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG || id === B.JUNGLE_LOG) return 2;
-  if (id === B.OAK_PLANKS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF) return 1.5;
+  if (id === B.OAK_PLANKS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE) return 1.5;
   if (id === ITEM.STICK) return 0.5;
   return 0;
 }
@@ -2606,6 +2817,524 @@ function makeTile(layerId) {
       }
       break;
     }
+
+    // ---- CLASSIC MINECRAFT BLOCK TEXTURES (85..132) ----
+    case TEX.LAPIS_ORE:
+      genOre([24, 62, 178], [72, 134, 255], 1101, 0.08, 0.72);
+      break;
+    case TEX.LAPIS_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 4, 1107, 3);
+          const n2 = fbmTile(x, y, 8, 1117, 2);
+          const goldFleck = thash(x >> 1, y >> 1, 1123) > 0.92;
+          const border = x === 0 || y === 0 || x === N - 1 || y === N - 1;
+          let c = goldFleck ? [220, 195, 110] : mixColor([20, 52, 152], [68, 124, 232], n1 * 0.6 + n2 * 0.4);
+          if (border) c = mixColor(c, [12, 26, 86], 0.42);
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.35 : 0.6 + n1 * 0.2, 0.36, 0.62, 0, border ? 0.8 : 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_ORE:
+      genOre([175, 22, 22], [255, 68, 52], 1129, 0.62, 0.68);
+      break;
+    case TEX.REDSTONE_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+          const n = fbmTile(x, y, 8, 1139, 3);
+          const facet = ((x ^ y) & 4) ? 0.14 : -0.06;
+          const c = border
+            ? [125, 14, 14]
+            : mixColor([182, 18, 18], [255, 76, 56], Math.min(1, Math.max(0, n + facet)));
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.4 : 0.72 + n * 0.2, 0.26, 0.75, border ? 0.2 : 0.55, 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.EMERALD_ORE:
+      genOre([18, 148, 66], [88, 255, 138], 1151, 0.32, 0.86);
+      break;
+    case TEX.EMERALD_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = Math.abs(x - 15.5);
+          const dy = Math.abs(y - 15.5);
+          const frame = Math.max(dx, dy);
+          const ring = Math.abs(frame - 10) < 1.8 || Math.abs(frame - 5) < 1.5;
+          const border = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+          const n = fbmTile(x, y, 8, 1163, 2);
+          let c = mixColor([22, 178, 76], [96, 252, 148], 1 - frame / 18 + n * 0.2);
+          if (border) c = [14, 96, 42];
+          else if (ring) c = [148, 255, 184];
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.35 : ring ? 0.9 : 0.65, 0.18, 0.92, ring ? 0.15 : 0.05, border ? 0.78 : 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.COAL_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1171, 3);
+          const chunk = thash(x >> 2, y >> 2, 1181);
+          const v = 22 + n1 * 28 + chunk * 16;
+          set(x, y, v, v + 2, v + 5, 255, 0.3 + n1 * 0.45, 0.86, 0.24, 0, 0.72 + n1 * 0.25);
+        }
+      }
+      break;
+    }
+    case TEX.QUARTZ_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x === 0 || y === 0 || x === N - 1 || y === N - 1;
+          const n = fbmTile(x, y, 4, 1187, 2);
+          const c = border ? [208, 200, 188] : mixColor([234, 228, 218], [248, 245, 240], n);
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.42 : 0.72 + n * 0.08, 0.3, 0.56, 0, border ? 0.86 : 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.GRANITE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1193, 3);
+          const fleck = thash(x, y, 1201);
+          let c = mixColor([136, 88, 72], [182, 124, 102], n1);
+          if (fleck > 0.82) c = [212, 198, 188];
+          else if (fleck < 0.14) c = [84, 52, 44];
+          set(x, y, c[0], c[1], c[2], 255, 0.42 + n1 * 0.36, 0.76, 0.18, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.DIORITE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1213, 3);
+          const fleck = thash(x, y, 1217);
+          let c = mixColor([178, 180, 184], [228, 230, 234], n1);
+          if (fleck < 0.22) c = [92, 95, 102];
+          else if (fleck > 0.85) c = [245, 246, 248];
+          set(x, y, c[0], c[1], c[2], 255, 0.45 + n1 * 0.35, 0.74, 0.2, 0, 0.95);
+        }
+      }
+      break;
+    }
+    case TEX.ANDESITE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const st = genStoneBase(x, y, 1223, [136, 140, 144], 38);
+          const speck = thash(x, y, 1229) > 0.82 ? 18 : 0;
+          set(x, y, st.r + speck, st.g + speck, st.b + speck, 255, st.h, 0.82, 0.14, 0, 0.93);
+        }
+      }
+      break;
+    }
+    case TEX.MOSS_STONE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const st = genStoneBase(x, y, 1231, [118, 122, 126], 42);
+          const mortar = (x % 8 === 0 && ((y >> 3) & 1) === 0) || (y % 8 === 0);
+          const moss = fbmTile(x, y, 4, 1237, 3);
+          if (moss > 0.54) {
+            const mc = mixColor([54, 104, 42], [102, 152, 58], (moss - 0.54) * 2.1);
+            set(x, y, mc[0], mc[1], mc[2], 255, 0.65, 0.88, 0.06, 0, 0.9);
+          } else {
+            const shade = mortar ? 0.62 : 1.0;
+            set(x, y, st.r * shade, st.g * shade, st.b * shade, 255, mortar ? 0.22 : st.h, 0.88, 0.08, 0, mortar ? 0.68 : 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.RAIL: {
+      // Alpha-cutout steel rails + wooden crossties
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const isRail = (x >= 4 && x <= 7) || (x >= 24 && x <= 27);
+          const isTie = (y % 8 >= 2 && y % 8 <= 5) && x >= 2 && x <= 29;
+          if (isRail) {
+            const shine = (x === 5 || x === 25) ? 235 : (x === 6 || x === 26) ? 185 : 112;
+            set(x, y, shine, shine + 4, shine + 10, 255, 0.9, 0.28, 0.85, 0, 1.0);
+          } else if (isTie) {
+            const g = fbmTile(x, y, 8, 1249, 2);
+            const c = mixColor([98, 66, 36], [142, 98, 56], g);
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.86, 0.08, 0, 0.9);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.1, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.COBWEB: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const cx = x - 15.5, cy = y - 15.5;
+          const dist = Math.hypot(cx, cy);
+          const ang = Math.atan2(cy, cx);
+          const spoke = Math.abs(Math.sin(ang * 4)) < 0.11;
+          const ring = Math.abs((dist % 5.5) - 2.75) < 0.65 && dist > 2.2 && dist < 16.5;
+          const diag = Math.abs(Math.abs(cx) - Math.abs(cy)) < 1.1;
+          if (spoke || ring || diag) {
+            const n = thash(x, y, 1259);
+            const v = 224 + n * 28;
+            set(x, y, v, v, v + 4, 232, 0.65, 0.88, 0.08, 0, 0.96);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.2, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.IRON_BARS: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const vBar = (x >= 3 && x <= 5) || (x >= 14 && x <= 17) || (x >= 26 && x <= 28);
+          const hBar = (y >= 4 && y <= 6) || (y >= 25 && y <= 27);
+          if (vBar || hBar) {
+            const hi = (x === 4 || x === 15 || x === 27 || y === 5 || y === 26);
+            const v = hi ? 158 : 78;
+            set(x, y, v, v + 4, v + 10, 255, hi ? 0.85 : 0.6, 0.36, 0.78, 0, 0.92);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.1, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SPAWNER: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 3 || y < 3 || x >= N - 3 || y >= N - 3;
+          const grid = ((x % 7 <= 1) || (y % 7 <= 1));
+          const cx = x - 15.5, cy = y - 15.5;
+          const dist = Math.hypot(cx, cy);
+          if (border || grid) {
+            const hi = x === 1 || y === 1 || (x % 7 === 0) || (y % 7 === 0);
+            const c = hi ? [68, 92, 112] : [30, 40, 52];
+            set(x, y, c[0], c[1], c[2], 255, 0.82, 0.42, 0.68, 0, 0.85);
+          } else if (dist < 6.5) {
+            const glow = 1 - dist / 6.5;
+            const c = mixColor([225, 86, 18], [255, 224, 96], glow);
+            set(x, y, c[0], c[1], c[2], 245, 0.5, 0.3, 0.2, 0.85 * glow, 1.0);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.1, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SLIME_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const inner = x >= 6 && x < 26 && y >= 6 && y < 26;
+          const n = fbmTile(x, y, 8, 1277, 2);
+          const eye = (y >= 11 && y <= 13 && ((x >= 10 && x <= 12) || (x >= 19 && x <= 21)));
+          const c = eye ? [42, 92, 34] : inner ? mixColor([98, 212, 76], [148, 245, 118], n) : mixColor([118, 225, 92], [166, 248, 142], n);
+          set(x, y, c[0], c[1], c[2], inner ? 215 : 158, inner ? 0.72 : 0.48, 0.18, 0.65, 0.08, 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_LAMP_OFF:
+    case TEX.REDSTONE_LAMP_ON: {
+      const lit = layerId === TEX.REDSTONE_LAMP_ON;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const frame = x < 3 || y < 3 || x >= N - 3 || y >= N - 3 || Math.abs(x - 15.5) < 1.5 || Math.abs(y - 15.5) < 1.5;
+          const n = fbmTile(x, y, 8, 1283, 2);
+          if (frame) {
+            const c = lit ? [124, 72, 34] : [72, 46, 32];
+            set(x, y, c[0], c[1], c[2], 255, 0.8, 0.62, 0.35, 0, 0.82);
+          } else if (lit) {
+            const d = Math.hypot((x - 15.5) / 14, (y - 15.5) / 14);
+            const c = mixColor([255, 242, 178], [248, 168, 62], Math.min(1, d * 0.8 + n * 0.2));
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.25, 0.4, 0.96, 1.0);
+          } else {
+            const c = mixColor([112, 74, 48], [148, 102, 66], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.5, 0.52, 0.3, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PUMPKIN_SIDE:
+    case TEX.PUMPKIN_FACE:
+    case TEX.JACK_O_LANTERN: {
+      const hasFace = layerId !== TEX.PUMPKIN_SIDE;
+      const lit = layerId === TEX.JACK_O_LANTERN;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const rib = Math.sin((x / N) * Math.PI * 8) * 0.5 + 0.5;
+          const n = fbmTile(x, y, 8, 1289, 2);
+          let carved = false;
+          if (hasFace) {
+            const leftEye = x >= 6 && x <= 11 && y >= 8 && y <= 13 && (y >= 10 || Math.abs(x - 8.5) < 1.8);
+            const rightEye = x >= 20 && x <= 25 && y >= 8 && y <= 13 && (y >= 10 || Math.abs(x - 22.5) < 1.8);
+            const nose = x >= 14 && x <= 17 && y >= 14 && y <= 17;
+            const mouth = y >= 20 && y <= 25 && x >= 6 && x <= 25 &&
+              !((y === 20 || y === 21) && ((x >= 10 && x <= 12) || (x >= 19 && x <= 21))) &&
+              !((y === 24 || y === 25) && (x >= 14 && x <= 17));
+            carved = leftEye || rightEye || nose || mouth;
+          }
+          if (carved) {
+            if (lit) {
+              set(x, y, 255, 224, 92, 255, 0.2, 0.3, 0.2, 1.0, 1.0);
+            } else {
+              set(x, y, 42, 22, 8, 255, 0.15, 0.92, 0.04, 0, 0.55);
+            }
+          } else {
+            const c = mixColor([186, 86, 18], [238, 134, 28], rib * 0.65 + n * 0.35);
+            set(x, y, c[0], c[1], c[2], 255, 0.4 + rib * 0.4, 0.72, 0.15, 0, 0.84 + rib * 0.16);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PUMPKIN_TOP: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = x - 15.5, dy = y - 15.5;
+          const dist = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const rib = Math.sin(ang * 8) * 0.5 + 0.5;
+          if (dist < 4.2) {
+            set(x, y, 92, 118, 48, 255, 0.9, 0.85, 0.06, 0, 0.9);
+          } else {
+            const c = mixColor([178, 84, 18], [232, 128, 26], rib);
+            set(x, y, c[0], c[1], c[2], 255, 0.4 + rib * 0.35, 0.74, 0.14, 0, 0.88);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.MELON_SIDE:
+    case TEX.MELON_TOP: {
+      const isTop = layerId === TEX.MELON_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1297, 2);
+          const stripe = isTop
+            ? Math.sin(Math.atan2(y - 15.5, x - 15.5) * 8) * 0.5 + 0.5
+            : Math.sin((x / N) * Math.PI * 8 + n * 2.2) * 0.5 + 0.5;
+          const c = stripe > 0.58 ? mixColor([48, 108, 28], [68, 134, 38], n) : mixColor([118, 178, 52], [156, 204, 72], n);
+          set(x, y, c[0], c[1], c[2], 255, 0.48 + stripe * 0.25, 0.64, 0.22, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.HAY_SIDE:
+    case TEX.HAY_TOP: {
+      const isTop = layerId === TEX.HAY_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const band = !isTop && ((y >= 7 && y <= 9) || (y >= 22 && y <= 24));
+          const n = fbmTile(isTop ? x : x * 2, isTop ? y : y * 0.5, 8, 1301, 2);
+          if (band) {
+            set(x, y, 168 + n * 24, 42 + n * 12, 34 + n * 10, 255, 0.82, 0.78, 0.1, 0, 0.88);
+          } else {
+            const c = mixColor([178, 146, 48], [228, 198, 78], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.42 + n * 0.35, 0.86, 0.08, 0, 0.9);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SPONGE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1307, 3);
+          const pore = fbmTile(x, y, 8, 1319, 2) < 0.34;
+          const c = pore ? [146, 128, 34] : mixColor([204, 192, 58], [238, 224, 92], n);
+          set(x, y, c[0], c[1], c[2], 255, pore ? 0.15 : 0.72, 0.92, 0.04, 0, pore ? 0.65 : 0.98);
+        }
+      }
+      break;
+    }
+    case TEX.JUKEBOX_TOP:
+    case TEX.JUKEBOX_SIDE:
+    case TEX.NOTE_BLOCK: {
+      const isJukeTop = layerId === TEX.JUKEBOX_TOP;
+      const isNote = layerId === TEX.NOTE_BLOCK;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const frame = x < 3 || y < 3 || x >= N - 3 || y >= N - 3;
+          const slot = isJukeTop && y >= 14 && y <= 17 && x >= 8 && x <= 23;
+          const diamond = !isNote && !isJukeTop && Math.abs(x - 15.5) + Math.abs(y - 15.5) < 4.5;
+          const n = fbmTile(x, y, 8, 1327, 2);
+          if (slot) {
+            set(x, y, 18, 16, 20, 255, 0.1, 0.9, 0.1, 0, 0.5);
+          } else if (diamond) {
+            set(x, y, 92, 240, 232, 255, 0.85, 0.2, 0.9, 0.25, 1.0);
+          } else {
+            const base = isNote ? [118, 72, 48] : [108, 62, 40];
+            const hi = frame ? 0.72 : 1.0;
+            const c = mixColor(base, [154, 96, 62], n);
+            set(x, y, c[0] * hi, c[1] * hi, c[2] * hi, 255, frame ? 0.78 : 0.52, 0.76, 0.16, 0, frame ? 0.82 : 0.96);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.ENCHANT_TOP:
+    case TEX.ENCHANT_SIDE: {
+      const isTop = layerId === TEX.ENCHANT_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1361, 3);
+          if (isTop) {
+            const cloth = x >= 4 && x < 28 && y >= 4 && y < 28;
+            const diamondCorner = (x < 6 || x >= 26) && (y < 6 || y >= 26);
+            if (diamondCorner) {
+              set(x, y, 88, 242, 236, 255, 0.88, 0.2, 0.9, 0.35, 1.0);
+            } else if (cloth) {
+              const rune = ((x + y) % 7 === 0) && x > 8 && x < 24 && y > 8 && y < 24;
+              const c = rune ? [252, 212, 92] : mixColor([142, 22, 34], [186, 36, 48], n);
+              set(x, y, c[0], c[1], c[2], 255, 0.75, 0.65, 0.2, rune ? 0.45 : 0, 0.98);
+            } else {
+              set(x, y, 24 + n * 24, 18 + n * 18, 38 + n * 30, 255, 0.5, 0.42, 0.55, 0, 0.9);
+            }
+          } else {
+            const clothTrim = y < 8;
+            const diamond = y >= 5 && y <= 10 && (x < 5 || x >= 27);
+            if (diamond) {
+              set(x, y, 88, 242, 236, 255, 0.85, 0.2, 0.9, 0.35, 1.0);
+            } else if (clothTrim) {
+              set(x, y, 168 + n * 24, 28 + n * 10, 42 + n * 10, 255, 0.76, 0.68, 0.18, 0, 0.95);
+            } else {
+              set(x, y, 22 + n * 22, 16 + n * 18, 36 + n * 32, 255, 0.48 + n * 0.2, 0.38, 0.55, 0, 0.88);
+            }
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BEACON: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+          const base = y >= 25 && x >= 4 && x < 28;
+          const d = Math.hypot(x - 15.5, y - 14.5);
+          if (border) {
+            set(x, y, 168, 232, 240, 255, 0.8, 0.2, 0.85, 0.15, 0.95);
+          } else if (base) {
+            set(x, y, 36, 28, 52, 255, 0.7, 0.35, 0.6, 0, 0.9);
+          } else if (d < 8.5) {
+            const glow = 1 - d / 8.5;
+            const c = mixColor([68, 224, 236], [238, 255, 255], glow);
+            set(x, y, c[0], c[1], c[2], 255, 0.9, 0.12, 0.95, 0.98, 1.0);
+          } else {
+            set(x, y, 118, 212, 224, 255, 0.5, 0.2, 0.75, 0.28, 0.98);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.NETHERRACK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1367, 3);
+          const n2 = fbmTile(x, y, 16, 1373, 2);
+          const c = mixColor([88, 30, 30], [148, 58, 54], n1 * 0.65 + n2 * 0.35);
+          set(x, y, c[0], c[1], c[2], 255, 0.32 + n1 * 0.48, 0.9, 0.08, 0, 0.85);
+        }
+      }
+      break;
+    }
+    case TEX.SOUL_SAND: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1381, 3);
+          const face = ((x % 16 >= 4 && x % 16 <= 6) || (x % 16 >= 10 && x % 16 <= 12)) && (y % 16 >= 5 && y % 16 <= 8);
+          const mouth = (x % 16 >= 6 && x % 16 <= 10) && (y % 16 >= 10 && y % 16 <= 13);
+          const c = (face || mouth) ? [46, 34, 26] : mixColor([72, 54, 42], [104, 80, 64], n);
+          set(x, y, c[0], c[1], c[2], 255, (face || mouth) ? 0.2 : 0.55 + n * 0.2, 0.94, 0.05, 0, (face || mouth) ? 0.62 : 0.92);
+        }
+      }
+      break;
+    }
+    case TEX.NETHER_BRICK:
+      genBrickPattern([[54, 24, 30], [46, 20, 26], [64, 30, 36]], [26, 12, 16], 1399, false, 0.78, 0.16);
+      break;
+    case TEX.END_STONE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1409, 3);
+          const pit = fbmTile(x, y, 8, 1423, 2) < 0.33;
+          const c = pit ? [184, 180, 128] : mixColor([218, 218, 158], [242, 244, 192], n1);
+          set(x, y, c[0], c[1], c[2], 255, pit ? 0.28 : 0.65 + n1 * 0.2, 0.84, 0.1, 0, pit ? 0.8 : 0.98);
+        }
+      }
+      break;
+    }
+    case TEX.PURPUR: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const tileEdge = (x % 16 === 0) || (y % 16 === 0);
+          const n = fbmTile(x, y, 8, 1427, 2);
+          const c = tileEdge ? [118, 78, 124] : mixColor([154, 108, 158], [186, 138, 192], n);
+          set(x, y, c[0], c[1], c[2], 255, tileEdge ? 0.3 : 0.68 + n * 0.12, 0.58, 0.24, 0, tileEdge ? 0.76 : 0.98);
+        }
+      }
+      break;
+    }
+    case TEX.WOOL_WHITE:
+    case TEX.WOOL_RED:
+    case TEX.WOOL_BLUE:
+    case TEX.WOOL_YELLOW:
+    case TEX.WOOL_GREEN:
+    case TEX.WOOL_BLACK: {
+      const woolPal = {
+        [TEX.WOOL_WHITE]: [[216, 218, 222], [245, 246, 248]],
+        [TEX.WOOL_RED]: [[158, 32, 32], [204, 52, 48]],
+        [TEX.WOOL_BLUE]: [[34, 62, 162], [62, 98, 208]],
+        [TEX.WOOL_YELLOW]: [[212, 174, 34], [248, 216, 68]],
+        [TEX.WOOL_GREEN]: [[48, 118, 42], [78, 158, 64]],
+        [TEX.WOOL_BLACK]: [[24, 26, 30], [46, 48, 56]],
+      }[layerId];
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const weave = (((x >> 1) + (y >> 1)) & 1) ? 0.14 : -0.06;
+          const n = fbmTile(x, y, 8, 1433 + layerId, 3);
+          const c = mixColor(woolPal[0], woolPal[1], Math.min(1, Math.max(0, n + weave)));
+          set(x, y, c[0], c[1], c[2], 255, 0.5 + n * 0.25, 0.95, 0.03, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.BONE_SIDE:
+    case TEX.BONE_TOP: {
+      const isTop = layerId === TEX.BONE_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1451, 2);
+          if (isTop) {
+            const d = Math.hypot(x - 15.5, y - 15.5);
+            const ring = Math.abs(d - 10) < 1.5 || Math.abs(d - 5) < 1.5;
+            const c = ring ? [184, 178, 158] : mixColor([220, 216, 198], [242, 238, 224], n);
+            set(x, y, c[0], c[1], c[2], 255, ring ? 0.38 : 0.65, 0.72, 0.16, 0, ring ? 0.8 : 0.98);
+          } else {
+            const groove = (x % 8 === 0);
+            const c = groove ? [186, 180, 162] : mixColor([222, 218, 200], [244, 240, 226], n);
+            set(x, y, c[0], c[1], c[2], 255, groove ? 0.35 : 0.7, 0.7, 0.18, 0, groove ? 0.8 : 0.98);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PACKED_ICE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 4, 1459, 3);
+          const streak = Math.abs(((x + y) % 16) - 8) < 1.4;
+          const c = streak ? [196, 228, 252] : mixColor([126, 174, 224], [166, 206, 244], n);
+          set(x, y, c[0], c[1], c[2], 255, 0.62 + n * 0.12, 0.14, 0.82, 0, 0.98);
+        }
+      }
+      break;
+    }
     default: {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -2723,7 +3452,19 @@ class TextureAtlas {
         ctx.fillRect(20, 20, 8, 12);
         ctx.strokeStyle = '#3b424d'; ctx.lineWidth = 2.5;
         ctx.strokeRect(16, 18, 16, 16);
-      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.DOOR) {
+      } else if (b.render === RENDER.FENCE) {
+        // Classic wooden fence icon (2 vertical posts + 2 horizontal bars)
+        ctx.fillStyle = '#7d542c';
+        ctx.fillRect(10, 10, 8, 30);
+        ctx.fillRect(30, 10, 8, 30);
+        ctx.fillRect(6, 16, 36, 5);
+        ctx.fillRect(6, 28, 36, 5);
+        ctx.fillStyle = '#b4804a';
+        ctx.fillRect(11, 11, 5, 28);
+        ctx.fillRect(31, 11, 5, 28);
+        ctx.fillRect(7, 17, 34, 3);
+        ctx.fillRect(7, 29, 34, 3);
+      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.DOOR || b.render === RENDER.RAIL || b.id === B.IRON_BARS) {
         ctx.save();
         if (b.tintGrass) ctx.filter = 'sepia(1) saturate(2.5) hue-rotate(55deg) brightness(0.95)';
         ctx.drawImage(this.tileCanvases[b.texSide], 6, 6, 36, 36);
@@ -2935,6 +3676,105 @@ class TextureAtlas {
         ctx.beginPath();
         ctx.moveTo(26, 10); ctx.lineTo(31, 22); ctx.lineTo(23, 35); ctx.lineTo(17, 24);
         ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'gem': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.ellipse(24, 25, 13, 10, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.ellipse(22, 23, 9, 6.5, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#a6c8ff';
+        ctx.beginPath(); ctx.arc(19, 20, 2.5, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'powder': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.arc(24, 29, 12, Math.PI, 0); ctx.lineTo(38, 33); ctx.lineTo(10, 33); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(24, 27, 9, Math.PI, 0); ctx.lineTo(35, 31); ctx.lineTo(13, 31); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ff9c9c';
+        ctx.beginPath(); ctx.arc(21, 22, 2, 0, Math.PI * 2); ctx.arc(28, 25, 1.8, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'string': {
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(10, 36); ctx.bezierCurveTo(16, 12, 32, 34, 38, 12); ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(10, 36); ctx.bezierCurveTo(16, 12, 32, 34, 38, 12); ctx.stroke();
+        break;
+      }
+      case 'bone': {
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(14, 34); ctx.lineTo(34, 14); ctx.stroke();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(12, 32, 4.5, 0, Math.PI * 2); ctx.arc(16, 36, 4.5, 0, Math.PI * 2);
+        ctx.arc(32, 12, 4.5, 0, Math.PI * 2); ctx.arc(36, 16, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.moveTo(14, 34); ctx.lineTo(34, 14); ctx.stroke();
+        break;
+      }
+      case 'meat': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.ellipse(24, 25, 15, 11, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.ellipse(24, 25, 12.5, 8.5, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff3e8';
+        ctx.beginPath(); ctx.ellipse(19, 22, 3.2, 2.2, -0.3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'melon': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.arc(24, 28, 16, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(24, 28, 12.5, Math.PI * 1.07, Math.PI * 1.93); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#221a1a';
+        ctx.beginPath(); ctx.arc(19, 23, 1.4, 0, Math.PI * 2); ctx.arc(24, 20, 1.4, 0, Math.PI * 2); ctx.arc(29, 23, 1.4, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'fish': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.moveTo(14, 24); ctx.lineTo(6, 16); ctx.lineTo(8, 24); ctx.lineTo(6, 32); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.ellipse(25, 24, 13, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(32, 22, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111820'; ctx.beginPath(); ctx.arc(32.5, 22, 1.1, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'scanner': {
+        // Handheld glowing cyan Ore Sonar Detector
+        ctx.fillStyle = '#263242';
+        ctx.beginPath(); ctx.roundRect(12, 12, 24, 28, 6); ctx.fill();
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 2.5;
+        ctx.strokeRect(13, 13, 22, 26);
+        // Antenna
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(29, 12); ctx.lineTo(34, 5); ctx.stroke();
+        ctx.fillStyle = '#ff4d4d'; ctx.beginPath(); ctx.arc(34, 5, 2.5, 0, Math.PI * 2); ctx.fill();
+        // Radar dish screen
+        ctx.fillStyle = '#07222b';
+        ctx.beginPath(); ctx.arc(24, 24, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(24, 24, 5, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(24, 24); ctx.lineTo(29, 19); ctx.stroke();
+        ctx.fillStyle = '#9fffff'; ctx.beginPath(); ctx.arc(27, 21, 1.8, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'charge': {
+        // Quarry Mining Blasting Charge (3 sticks of dynamite + brass detonator)
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(11, 16, 8, 22); ctx.fillRect(20, 14, 8, 24); ctx.fillRect(29, 16, 8, 22);
+        ctx.fillStyle = '#333b48';
+        ctx.fillRect(10, 21, 28, 4); ctx.fillRect(10, 30, 28, 4);
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(24, 14); ctx.quadraticCurveTo(26, 7, 33, 9); ctx.stroke();
+        ctx.fillStyle = it.color; ctx.beginPath(); ctx.arc(34, 9, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff5b8'; ctx.beginPath(); ctx.arc(34, 9, 1.6, 0, Math.PI * 2); ctx.fill();
         break;
       }
       case 'apple': {
@@ -3203,6 +4043,7 @@ class TerrainSampler {
 const STRUCT_TYPE = {
   CABIN: 'Woodland Outpost',
   WATCHTOWER: 'Ancient Watchtower',
+  MINESHAFT: 'Abandoned Mineshaft',
   PYRAMID: 'Sun Temple Pyramid',
   PAGODA: 'Sakura Shrine Pagoda',
   WAYSTONE: 'Aether Waystone Ruins',
@@ -3234,9 +4075,22 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
   addItem(ITEM.APPLE, 3 + ((rand() * 5) | 0));
   addItem(ITEM.BREAD, 2 + ((rand() * 4) | 0));
 
-  if (type === STRUCT_TYPE.CABIN) {
+  if (type === STRUCT_TYPE.MINESHAFT) {
+    addItem(ITEM.ORE_SCANNER, 1);
+    addItem(ITEM.EXCAVATOR_CHARGE, 4 + ((rand() * 4) | 0));
+    addItem(pick([ITEM.IRON_PICKAXE, ITEM.STONE_PICKAXE]), 1);
+    addItem(ITEM.IRON_SWORD, 1);
+    addItem(B.RAIL, 16 + ((rand() * 16) | 0));
+    addItem(ITEM.REDSTONE, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.LAPIS, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
+    if (rand() > 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
+  } else if (type === STRUCT_TYPE.CABIN) {
     addItem(ITEM.STONE_PICKAXE, 1);
     addItem(ITEM.STONE_AXE, 1);
+    addItem(ITEM.ORE_SCANNER, 1);
     addItem(B.OAK_PLANKS, 24);
     addItem(ITEM.COAL, 12);
     addItem(B.LANTERN, 4);
@@ -3244,11 +4098,13 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.IRON_SWORD, 1);
     addItem(ITEM.IRON_PICKAXE, 1);
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.EXCAVATOR_CHARGE, 3);
     addItem(B.TNT, 3);
     addItem(B.LANTERN, 4);
   } else if (type === STRUCT_TYPE.PYRAMID) {
     addItem(ITEM.GOLD_INGOT, 8 + ((rand() * 8) | 0));
     addItem(ITEM.DIAMOND, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.EMERALD, 3 + ((rand() * 3) | 0));
     addItem(ITEM.GOLD_PICKAXE, 1);
     addItem(B.TNT, 4);
     addItem(B.GLOWSTONE, 6);
@@ -3261,10 +4117,12 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
   } else if (type === STRUCT_TYPE.SUNKEN_RUIN) {
     addItem(B.SEA_LANTERN, 6);
     addItem(B.PRISMARINE, 24);
+    addItem(B.SPONGE, 4);
     addItem(ITEM.DIAMOND, 3);
     addItem(ITEM.GOLD_INGOT, 8);
   } else if (type === STRUCT_TYPE.CRYSTAL_VAULT) {
     addItem(ITEM.DIAMOND_PICKAXE, 1);
+    addItem(ITEM.ORE_SCANNER, 1);
     addItem(ITEM.DIAMOND, 4 + ((rand() * 4) | 0));
     addItem(ITEM.AMETHYST_SHARD, 12);
     addItem(B.GLOWSTONE, 8);
@@ -3288,7 +4146,7 @@ class StructureManager {
     const key = `${rx},${rz}`;
     if (this.regionCache.has(key)) return this.regionCache.get(key);
 
-    // Special curated landmark in region (0, 0) near spawn so players immediately see a striking explorer's outpost & watchtower!
+    // Special curated landmarks near spawn: Watchtower, Explorer Cabin, and Abandoned Mineshaft!
     if (rx === 0 && rz === 0) {
       const wx = 26;
       const wz = -22;
@@ -3319,45 +4177,66 @@ class StructureManager {
       this.regionCache.set(key, st);
       return st;
     }
+    if (rx === -1 && rz === -1) {
+      // Guaranteed Abandoned Mineshaft right near spawn (surface minehead + deep branching tunnels!)
+      const wx = -14;
+      const wz = -34;
+      const col = this.sampler.sampleColumn(wx, wz);
+      const st = {
+        rx, rz,
+        x: wx,
+        y: Math.max(SEA_LEVEL + 2, col.height),
+        z: wz,
+        type: STRUCT_TYPE.MINESHAFT,
+        radius: 24,
+      };
+      this.regionCache.set(key, st);
+      return st;
+    }
 
     const rChance = hashCoords(this.seed, rx, rz, 777);
-    if (rChance > 0.78) {
+    if (rChance > 0.80) {
       this.regionCache.set(key, null);
       return null;
     }
 
-    const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (REGION_CHUNKS * CHUNK_SIZE - 26)) + 13;
-    const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (REGION_CHUNKS * CHUNK_SIZE - 26)) + 13;
+    const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (REGION_CHUNKS * CHUNK_SIZE - 44)) + 22;
+    const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (REGION_CHUNKS * CHUNK_SIZE - 44)) + 22;
     const wx = rx * REGION_CHUNKS * CHUNK_SIZE + ox;
     const wz = rz * REGION_CHUNKS * CHUNK_SIZE + oz;
     const col = this.sampler.sampleColumn(wx, wz);
 
     let type = STRUCT_TYPE.WAYSTONE;
     let y = col.height;
+    let radius = 12;
 
     if (col.height <= SEA_LEVEL - 3) {
       type = STRUCT_TYPE.SUNKEN_RUIN;
       y = Math.max(12, col.height);
     } else if (col.biomeId === BIOME.DESERT) {
-      type = STRUCT_TYPE.PYRAMID;
+      type = rChance < 0.28 ? STRUCT_TYPE.MINESHAFT : STRUCT_TYPE.PYRAMID;
+      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
     } else if (col.biomeId === BIOME.SAKURA) {
       type = STRUCT_TYPE.PAGODA;
     } else if (col.biomeId === BIOME.ALPINE) {
-      type = rChance < 0.36 ? STRUCT_TYPE.WATCHTOWER : STRUCT_TYPE.BRIDGE;
+      type = rChance < 0.30 ? STRUCT_TYPE.MINESHAFT : (rChance < 0.56 ? STRUCT_TYPE.WATCHTOWER : STRUCT_TYPE.BRIDGE);
+      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
     } else if (col.biomeId === BIOME.VOLCANIC) {
-      type = STRUCT_TYPE.WAYSTONE;
+      type = rChance < 0.40 ? STRUCT_TYPE.MINESHAFT : STRUCT_TYPE.WAYSTONE;
+      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
     } else {
       const pickVal = hashCoords(this.seed, rx, rz, 303);
-      if (pickVal < 0.30) type = STRUCT_TYPE.WATCHTOWER;
-      else if (pickVal < 0.60) type = STRUCT_TYPE.CABIN;
-      else if (pickVal < 0.84) type = STRUCT_TYPE.WAYSTONE;
+      if (pickVal < 0.26) { type = STRUCT_TYPE.MINESHAFT; radius = 24; }
+      else if (pickVal < 0.48) type = STRUCT_TYPE.WATCHTOWER;
+      else if (pickVal < 0.70) type = STRUCT_TYPE.CABIN;
+      else if (pickVal < 0.88) type = STRUCT_TYPE.WAYSTONE;
       else {
         type = STRUCT_TYPE.CRYSTAL_VAULT;
         y = 14 + Math.floor(hashCoords(this.seed, rx, rz, 404) * 10);
       }
     }
 
-    const st = { rx, rz, x: wx, y, z: wz, type, radius: 12 };
+    const st = { rx, rz, x: wx, y, z: wz, type, radius };
     this.regionCache.set(key, st);
     return st;
   }
@@ -3738,6 +4617,232 @@ class StructureManager {
       }
       setB(sx, sy, sz, B.DIAMOND_ORE);
       placeChest(sx, sy + 1, sz, type);
+      return;
+    }
+
+    if (type === STRUCT_TYPE.MINESHAFT) {
+      // 1. Visible Surface Minehead Gantry + Supply Station + Vertical Ladder Shaft down to y=18!
+      const baseY = 18;
+      for (let dx = -4; dx <= 4; dx++) {
+        for (let dz = -4; dz <= 4; dz++) {
+          fillFoundation(sx + dx, sy, sz + dz, B.COBBLESTONE);
+          const edge = Math.abs(dx) === 4 || Math.abs(dz) === 4;
+          setB(sx + dx, sy, sz + dz, edge ? B.STONE_BRICKS : B.COBBLESTONE);
+          for (let y = 1; y <= 6; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
+        }
+      }
+      // Corner timber A-frame gantry pillars & overhead minehead pulley roof
+      for (const [px, pz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+        for (let y = 1; y <= 5; y++) setB(sx + px, sy + y, sz + pz, B.OAK_LOG);
+      }
+      for (let dx = -3; dx <= 3; dx++) {
+        setB(sx + dx, sy + 5, sz - 3, B.OAK_PLANKS);
+        setB(sx + dx, sy + 5, sz + 3, B.OAK_PLANKS);
+        for (let dz = -3; dz <= 3; dz++) {
+          if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
+            setB(sx + dx, sy + 6, sz + dz, B.ROOF_SHINGLES);
+          } else if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) {
+            setB(sx + dx, sy + 6, sz + dz, B.OAK_PLANKS);
+          }
+        }
+      }
+      // Safety fences around minehead rim + surface supply station (Chest with Ore Scanner!)
+      for (let dx = -3; dx <= 3; dx++) {
+        if (dx !== 0) setB(sx + dx, sy + 1, sz + 3, B.OAK_FENCE);
+        setB(sx + dx, sy + 1, sz - 3, B.OAK_FENCE);
+      }
+      setB(sx - 2, sy + 1, sz - 2, B.CRAFTING_TABLE);
+      setB(sx - 1, sy + 1, sz - 2, B.FURNACE_LIT);
+      placeChest(sx + 2, sy + 1, sz - 2, type);
+      setB(sx - 2, sy + 4, sz + 3, B.LANTERN);
+      setB(sx + 2, sy + 4, sz + 3, B.LANTERN);
+      setB(sx, sy + 5, sz, B.LANTERN);
+      // Surface iron rail lead-in
+      for (let dz = 1; dz <= 4; dz++) setB(sx + 1, sy + 1, sz + dz, B.RAIL);
+
+      // 2. Vertical 2x1 Timber-Lined Ladder Shaft descending straight from surface (sy) to underground hub (baseY=18)
+      for (let y = baseY; y <= sy; y++) {
+        for (let dx = -1; dx <= 2; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const isShaft = (dx === 0 || dx === 1) && dz === 0;
+            if (isShaft) {
+              setB(sx + dx, y, sz + dz, B.AIR);
+            } else if (y > baseY + 3 && y < sy) {
+              const corner = (dx === -1 || dx === 2) && (dz === -1 || dz === 1);
+              setB(sx + dx, y, sz + dz, corner ? B.OAK_LOG : B.COBBLESTONE);
+            }
+          }
+        }
+        // Solid timber column at (sx, y, sz - 1) so the ladder mounts cleanly all the way down
+        setB(sx, y, sz - 1, B.OAK_LOG);
+        setB(sx, y, sz, B.LADDER);
+        if ((y - baseY) % 5 === 2 && y < sy - 1) {
+          setB(sx + 1, y, sz, B.TORCH);
+        }
+      }
+
+      // 3. Underground Central Mining Hub (y = 17..22)
+      for (let y = baseY - 1; y <= baseY + 4; y++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          for (let dz = -4; dz <= 4; dz++) {
+            const onWall = Math.abs(dx) === 4 || Math.abs(dz) === 4;
+            if (y === baseY - 1) {
+              setB(sx + dx, y, sz + dz, (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) ? B.OAK_PLANKS : B.COBBLESTONE);
+            } else if (y === baseY + 4) {
+              // Keep vertical shaft open at (0,0) & (1,0)
+              if ((dx === 0 || dx === 1) && dz === 0) continue;
+              setB(sx + dx, y, sz + dz, (dx === 0 || dz === 0) ? B.OAK_LOG : B.STONE);
+            } else if (onWall) {
+              // Leave 3x3 doorways open into the 4 cardinal mineshaft tunnels
+              const inDoor = (Math.abs(dx) <= 1 || Math.abs(dz) <= 1) && y >= baseY && y <= baseY + 2;
+              if (inDoor) {
+                setB(sx + dx, y, sz + dz, B.AIR);
+              } else {
+                const corner = Math.abs(dx) === 4 && Math.abs(dz) === 4;
+                setB(sx + dx, y, sz + dz, corner ? B.OAK_LOG : B.STONE);
+              }
+            } else {
+              // Preserve ladder shaft column
+              if (dx === 0 && dz === -1) setB(sx + dx, y, sz + dz, B.OAK_LOG);
+              else if (dx === 0 && dz === 0) setB(sx + dx, y, sz + dz, B.LADDER);
+              else setB(sx + dx, y, sz + dz, B.AIR);
+            }
+          }
+        }
+      }
+      // Hub furniture & lighting
+      setB(sx - 3, baseY, sz - 3, B.CRAFTING_TABLE);
+      setB(sx - 2, baseY, sz - 3, B.FURNACE_LIT);
+      placeChest(sx + 3, baseY, sz - 3, type);
+      setB(sx - 3, baseY + 3, sz - 3, B.LANTERN);
+      setB(sx + 3, baseY + 3, sz - 3, B.LANTERN);
+      setB(sx - 3, baseY + 3, sz + 3, B.LANTERN);
+      setB(sx + 3, baseY + 3, sz + 3, B.LANTERN);
+      setB(sx + 3, baseY, sz + 3, B.REDSTONE_LAMP_LIT);
+
+      // 4. Four Branching Abandoned Mineshaft Tunnels with Oak Fence Arches, Iron Rails, Cobwebs & Exposed Ore Veins!
+      const orePalette = [
+        B.COAL_ORE, B.IRON_ORE, B.IRON_ORE, B.LAPIS_ORE, B.REDSTONE_ORE,
+        B.GOLD_ORE, B.EMERALD_ORE, B.DIAMOND_ORE, B.AMETHYST_ORE,
+      ];
+      const dirs = [
+        { dx: 1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault' },
+        { dx: -1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault' },
+        { dx: 0, dz: 1, px: 1, pz: 0, len: 18, endKind: 'quarry' },
+        { dx: 0, dz: -1, px: 1, pz: 0, len: 19, endKind: 'spawner' },
+      ];
+
+      for (let di = 0; di < dirs.length; di++) {
+        const dir = dirs[di];
+        for (let step = 4; step <= dir.len; step++) {
+          const cx = sx + dir.dx * step;
+          const cz = sz + dir.dz * step;
+
+          // Carve 3-wide x 3-tall tunnel + oak plank walkway + studded ore walls
+          for (let side = -2; side <= 2; side++) {
+            const tx = cx + dir.px * side;
+            const tz = cz + dir.pz * side;
+            const isWall = Math.abs(side) === 2;
+            if (isWall) {
+              for (let y = baseY; y <= baseY + 2; y++) {
+                const h = hashCoords(this.seed, tx + y * 7, tz - y * 3, 911 + di);
+                if (h > 0.78) {
+                  const oreId = orePalette[((h * 97) | 0) % orePalette.length];
+                  setB(tx, y, tz, oreId);
+                }
+              }
+            } else {
+              // Plank floor & stone ceiling
+              setB(tx, baseY - 1, tz, Math.abs(side) === 0 || step % 2 === 0 ? B.OAK_PLANKS : B.COBBLESTONE);
+              setB(tx, baseY, tz, B.AIR);
+              setB(tx, baseY + 1, tz, B.AIR);
+              setB(tx, baseY + 2, tz, B.AIR);
+              const ceilH = hashCoords(this.seed, tx, tz, 937 + di);
+              if (ceilH > 0.86) {
+                setB(tx, baseY + 3, tz, orePalette[((ceilH * 83) | 0) % orePalette.length]);
+              }
+            }
+          }
+
+          // Continuous steel railway down center of tunnel
+          if (step <= dir.len - 2) {
+            setB(cx, baseY, cz, B.RAIL);
+          }
+
+          // Classic Mineshaft Wooden Support Arches every 4 blocks (Oak Fence posts + Oak Plank beam + hanging Lantern / floor Torch)
+          if (step % 4 === 2 && step < dir.len - 1) {
+            setB(cx - dir.px, baseY, cz - dir.pz, B.OAK_FENCE);
+            setB(cx - dir.px, baseY + 1, cz - dir.pz, B.OAK_FENCE);
+            setB(cx + dir.px, baseY, cz + dir.pz, B.OAK_FENCE);
+            setB(cx + dir.px, baseY + 1, cz + dir.pz, B.OAK_FENCE);
+            setB(cx - dir.px, baseY + 2, cz - dir.pz, B.OAK_PLANKS);
+            setB(cx, baseY + 2, cz, B.OAK_PLANKS);
+            setB(cx + dir.px, baseY + 2, cz + dir.pz, B.OAK_PLANKS);
+            if (step % 8 === 2) {
+              setB(cx, baseY + 1, cz, B.LANTERN);
+            }
+          } else if (step % 8 === 6 && step < dir.len - 1) {
+            setB(cx + dir.px, baseY, cz + dir.pz, B.TORCH);
+          }
+
+          // Atmospheric Cobwebs in upper tunnel corners
+          if (step % 4 === 0 && step >= 8 && step < dir.len - 1) {
+            const sideSign = ((step >> 2) & 1) ? 1 : -1;
+            setB(cx + dir.px * sideSign, baseY + 2, cz + dir.pz * sideSign, B.COBWEB);
+          }
+        }
+
+        // Specialized Chamber at the end of each Mineshaft branch!
+        const ex = sx + dir.dx * dir.len;
+        const ez = sz + dir.dz * dir.len;
+        if (dir.endKind === 'spawner') {
+          // Monster Spawner & Moss Stone Treasure Dungeon Alcove
+          for (let ox = -2; ox <= 2; ox++) {
+            for (let oz = -2; oz <= 2; oz++) {
+              const bx = ex + ox, bz = ez + oz;
+              const wall = Math.abs(ox) === 2 || Math.abs(oz) === 2;
+              setB(bx, baseY - 1, bz, (ox + oz) % 2 === 0 ? B.MOSS_STONE : B.COBBLESTONE);
+              for (let y = baseY; y <= baseY + 3; y++) {
+                if (wall && !(ox === 0 && oz === 2 && y <= baseY + 2)) {
+                  const isOre = y === baseY + 1 && Math.abs(ox) === 1 && oz === -2;
+                  setB(bx, y, bz, isOre ? B.DIAMOND_ORE : ((ox + oz + y) % 3 === 0 ? B.MOSS_STONE : B.STONE_BRICKS));
+                } else {
+                  setB(bx, y, bz, B.AIR);
+                }
+              }
+            }
+          }
+          setB(ex, baseY, ez, B.SPAWNER);
+          setB(ex - 1, baseY + 2, ez - 1, B.COBWEB);
+          setB(ex + 1, baseY + 2, ez - 1, B.COBWEB);
+          setB(ex - 1, baseY, ez + 2, B.IRON_BARS);
+          setB(ex + 1, baseY, ez + 2, B.IRON_BARS);
+          placeChest(ex, baseY, ez - 1, type);
+          setB(ex, baseY + 3, ez, B.LANTERN);
+        } else if (dir.endKind === 'oreVault') {
+          // Rich Exposed Multi-Ore Face + Miner's Supply Chest
+          const bx = ex + dir.dx;
+          const bz = ez + dir.dz;
+          setB(bx, baseY, bz, B.DIAMOND_ORE);
+          setB(bx, baseY + 1, bz, B.EMERALD_ORE);
+          setB(bx + dir.px, baseY, bz + dir.pz, B.REDSTONE_ORE);
+          setB(bx - dir.px, baseY, bz - dir.pz, B.LAPIS_ORE);
+          setB(bx + dir.px, baseY + 1, bz + dir.pz, B.GOLD_ORE);
+          setB(bx - dir.px, baseY + 1, bz - dir.pz, B.IRON_ORE);
+          placeChest(ex - dir.dx, baseY, ez - dir.dz, type);
+          setB(ex, baseY + 2, ez, B.LANTERN);
+        } else if (dir.endKind === 'quarry') {
+          // Bouncy Slime Cushion + Illuminated Redstone Lamp Excavation Bay
+          setB(ex, baseY - 1, ez, B.SLIME_BLOCK);
+          setB(ex + dir.px, baseY - 1, ez + dir.pz, B.SLIME_BLOCK);
+          setB(ex - dir.px, baseY - 1, ez - dir.pz, B.SLIME_BLOCK);
+          setB(ex, baseY + 2, ez, B.REDSTONE_LAMP_LIT);
+          setB(ex + dir.dx, baseY, ez + dir.dz, B.AMETHYST_ORE);
+          setB(ex + dir.dx, baseY + 1, ez + dir.dz, B.EMERALD_ORE);
+          setB(ex + dir.px, baseY, ez + dir.pz, B.REDSTONE_ORE);
+        }
+      }
+      return;
     }
   }
 }
@@ -3937,17 +5042,26 @@ class World {
               blk = col.info.subBlock;
             }
           } else {
-            // Deep stone + ore veins
+            // Deep stone strata + rich multi-tier classic ore veins + rock pockets
             if (y <= 5 && hashCoords(this.seed, wx + y * 3, wz, 19) > 0.88) {
               blk = B.OBSIDIAN;
             } else {
               const oreV = nOre.noise3D(wx * 0.14, y * 0.14, wz * 0.14);
-              if (y < 16 && oreV > 0.62) blk = B.DIAMOND_ORE;
-              else if (y < 24 && oreV < -0.58) blk = B.AMETHYST_ORE;
-              else if (y < 28 && oreV > 0.56) blk = B.GOLD_ORE;
-              else if (y < 46 && oreV > 0.50) blk = B.IRON_ORE;
-              else if (y < 62 && oreV < -0.48) blk = B.COAL_ORE;
+              const oreV2 = nOre.noise3D(wx * 0.16 + 47.3, y * 0.16 - 21.7, wz * 0.16 + 13.9);
+              const rockV = nOre.noise3D(wx * 0.055 - 31.2, y * 0.075 + 11.4, wz * 0.055 + 64.1);
+              if (y < 16 && oreV > 0.60) blk = B.DIAMOND_ORE;
+              else if (y < 26 && oreV < -0.57) blk = B.AMETHYST_ORE;
+              else if (y < 30 && oreV2 > (col.biomeId === BIOME.ALPINE || col.biomeId === BIOME.HIGHLANDS ? 0.54 : 0.61)) blk = B.EMERALD_ORE;
+              else if (y < 28 && oreV2 < -0.51) blk = B.REDSTONE_ORE;
+              else if (y < 38 && oreV > 0.54 && oreV2 > 0.12) blk = B.LAPIS_ORE;
+              else if (y < 30 && oreV > 0.53) blk = B.GOLD_ORE;
+              else if (y < 50 && oreV > 0.45) blk = B.IRON_ORE;
+              else if (y < 64 && oreV < -0.44) blk = B.COAL_ORE;
               else if (col.biomeId === BIOME.VOLCANIC && y > 18) blk = B.BASALT;
+              else if (y < 48 && rockV > 0.54) blk = B.GRANITE;
+              else if (y < 44 && rockV < -0.54) blk = B.DIORITE;
+              else if (y < 52 && rockV > 0.28 && rockV < 0.37) blk = B.ANDESITE;
+              else if (y < 36 && oreV2 > 0.34 && oreV2 < 0.43) blk = B.GRAVEL;
             }
           }
 
@@ -3988,7 +5102,7 @@ class World {
           }
         }
 
-        // Surface flora (tall grass, flowers, glowing mushrooms, bamboo)
+        // Surface flora (tall grass, flowers, glowing mushrooms, bamboo, pumpkins & melons)
         if (surfY > SEA_LEVEL + 1 && surfY < CHUNK_HEIGHT - 3) {
           const top = blocks[bIdx(lx, surfY, lz)];
           const fHash = hashCoords(this.seed, wx, wz, 411);
@@ -3998,6 +5112,8 @@ class World {
               for (let k = 1; k <= bh && surfY + k < CHUNK_HEIGHT - 2; k++) {
                 blocks[bIdx(lx, surfY + k, lz)] = B.BAMBOO;
               }
+            } else if (fHash > 0.997) {
+              blocks[bIdx(lx, surfY + 1, lz)] = col.biomeId === BIOME.JUNGLE ? B.MELON : B.PUMPKIN;
             } else if (fHash > 0.80 && fHash <= 0.92) {
               blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
             } else if (fHash > 0.955) {
@@ -4567,6 +5683,56 @@ class World {
             }
             pushQuad(opaque, p0, p1, p2, p3, n, uvs, def.texSide, ones, sk, bl, 0, white);
             pushQuad(opaque, p3, p2, p1, p0, [-n[0], -n[1], -n[2]], uvs, def.texSide, ones, sk, bl, 0, white);
+            continue;
+          }
+
+          if (def.render === RENDER.RAIL) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
+            // Orient rails along X if neighboring rails lie East/West (and not North/South)
+            const hasX = getB(wx - 1, y, wz) === B.RAIL || getB(wx + 1, y, wz) === B.RAIL;
+            const hasZ = getB(wx, y, wz - 1) === B.RAIL || getB(wx, y, wz + 1) === B.RAIL;
+            const rotX = hasX && !hasZ;
+            const uvs = rotX
+              ? [[0, 1], [1, 1], [1, 0], [0, 0]]
+              : [[0, 0], [0, 1], [1, 1], [1, 0]];
+            const ry = y + 0.045;
+            const p0 = [wx, ry, wz], p1 = [wx, ry, wz + 1], p2 = [wx + 1, ry, wz + 1], p3 = [wx + 1, ry, wz];
+            pushQuad(opaque, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, p3, p2, p1, p0, [0, -1, 0], uvs, def.texSide, ones, sk, bl, 0, white);
+            continue;
+          }
+
+          if (def.render === RENDER.FENCE) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const tex = def.texSide;
+            // Central wooden fence post
+            pushBox(opaque, wx + 0.37, y, wz + 0.37, wx + 0.63, y + 1.0, wz + 0.63, tex, sky, blk, 0, white);
+            const connects = (nx, nz) => {
+              const nid = getB(nx, y, nz);
+              const nd = BLOCKS[nid];
+              return nid === B.OAK_FENCE || (nd && nd.opaque);
+            };
+            if (connects(wx + 1, wz)) {
+              pushBox(opaque, wx + 0.63, y + 0.70, wz + 0.44, wx + 1.0, y + 0.88, wz + 0.56, tex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.63, y + 0.28, wz + 0.44, wx + 1.0, y + 0.46, wz + 0.56, tex, sky, blk, 0, white);
+            }
+            if (connects(wx - 1, wz)) {
+              pushBox(opaque, wx, y + 0.70, wz + 0.44, wx + 0.37, y + 0.88, wz + 0.56, tex, sky, blk, 0, white);
+              pushBox(opaque, wx, y + 0.28, wz + 0.44, wx + 0.37, y + 0.46, wz + 0.56, tex, sky, blk, 0, white);
+            }
+            if (connects(wx, wz + 1)) {
+              pushBox(opaque, wx + 0.44, y + 0.70, wz + 0.63, wx + 0.56, y + 0.88, wz + 1.0, tex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.44, y + 0.28, wz + 0.63, wx + 0.56, y + 0.46, wz + 1.0, tex, sky, blk, 0, white);
+            }
+            if (connects(wx, wz - 1)) {
+              pushBox(opaque, wx + 0.44, y + 0.70, wz, wx + 0.56, y + 0.88, wz + 0.37, tex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.44, y + 0.28, wz, wx + 0.56, y + 0.46, wz + 0.37, tex, sky, blk, 0, white);
+            }
             continue;
           }
 
@@ -6133,6 +7299,51 @@ class Renderer {
     }
   }
 
+  spawnHitParticles(wx, wy, wz, color = [0.98, 0.3, 0.25], count = 10) {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: wx + (Math.random() - 0.5) * 0.45,
+        y: wy + (Math.random() - 0.5) * 0.45,
+        z: wz + (Math.random() - 0.5) * 0.45,
+        vx: (Math.random() - 0.5) * 5.2,
+        vy: 1.5 + Math.random() * 3.8,
+        vz: (Math.random() - 0.5) * 5.2,
+        size: 0.09 + Math.random() * 0.08,
+        color,
+        emissive: 0.9,
+        gravity: 9.5,
+        life: 0.4 + Math.random() * 0.35,
+        maxLife: 0.75,
+      });
+    }
+  }
+
+  spawnSonarTrail(fromPos, toPos, color = [0.22, 0.96, 1.0]) {
+    const dx = toPos[0] - fromPos[0];
+    const dy = toPos[1] - fromPos[1];
+    const dz = toPos[2] - fromPos[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const ux = dx / len, uy = dy / len, uz = dz / len;
+    const steps = 16;
+    for (let i = 1; i <= steps; i++) {
+      const dist = Math.min(len, 1.0 + i * 0.65);
+      this.particles.push({
+        x: fromPos[0] + ux * dist + (Math.random() - 0.5) * 0.14,
+        y: fromPos[1] - 0.15 + uy * dist + (Math.random() - 0.5) * 0.14,
+        z: fromPos[2] + uz * dist + (Math.random() - 0.5) * 0.14,
+        vx: ux * 2.2,
+        vy: uy * 2.2,
+        vz: uz * 2.2,
+        size: 0.11 + (i === steps ? 0.07 : 0),
+        color,
+        emissive: 2.4,
+        gravity: 0.0,
+        life: 1.6 + i * 0.06,
+        maxLife: 2.2,
+      });
+    }
+  }
+
   _blockApproxColor(id) {
     const map = {
       [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.STONE]: [0.55, 0.57, 0.60],
@@ -6140,14 +7351,53 @@ class Renderer {
       [B.SAKURA_LEAVES]: [0.96, 0.64, 0.78], [B.AUTUMN_LEAVES]: [0.88, 0.44, 0.16],
       [B.SNOW_BLOCK]: [0.94, 0.97, 1.0], [B.AMETHYST_BLOCK]: [0.76, 0.42, 0.98],
       [B.GOLD_BLOCK]: [0.98, 0.80, 0.24], [B.DIAMOND_ORE]: [0.35, 0.92, 0.95], [B.TNT]: [0.86, 0.22, 0.18],
+      [B.LAPIS_ORE]: [0.22, 0.48, 0.95], [B.REDSTONE_ORE]: [0.95, 0.22, 0.20], [B.EMERALD_ORE]: [0.20, 0.88, 0.42],
+      [B.SLIME_BLOCK]: [0.48, 0.90, 0.38], [B.PUMPKIN]: [0.90, 0.50, 0.12], [B.MELON]: [0.55, 0.80, 0.28],
+      [B.NETHERRACK]: [0.58, 0.22, 0.20], [B.END_STONE]: [0.88, 0.86, 0.62], [B.PURPUR]: [0.70, 0.48, 0.74],
     };
     return map[id] || [0.62, 0.62, 0.66];
   }
 
-  updateParticlesAndWildlife(dt, playerPos, world, dayFactor) {
+  _makeMob(kind, x, y, z, extra = {}) {
+    const specs = {
+      deer:     { name: 'Forest Deer',       hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
+      sheep:    { name: 'Highland Sheep',    hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
+      cow:      { name: 'Meadow Cow',        hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
+      pig:      { name: 'Wild Pig',          hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
+      bird:     { name: 'Sky Gull',          hp: 4,  hostile: false, radius: 0.52, height: 0.55, color: [0.92, 0.94, 0.98] },
+      fish:     { name: 'Tropical Reef Fish',hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
+      zombie:   { name: 'Cave Zombie',       hp: 18, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
+      spider:   { name: 'Cave Spider',       hp: 12, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
+      skeleton: { name: 'Mine Skeleton',     hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+    };
+    const sp = specs[kind] || specs.sheep;
+    return {
+      kind,
+      name: sp.name,
+      hp: sp.hp,
+      maxHp: sp.hp,
+      hostile: sp.hostile,
+      radius: sp.radius,
+      height: sp.height,
+      x, y, z,
+      vx: 0, vy: 0, vz: 0,
+      yaw: Math.random() * Math.PI * 2,
+      phase: Math.random() * 6.28,
+      walkTimer: 2 + Math.random() * 4,
+      moving: true,
+      hurtTimer: 0,
+      fleeTimer: 0,
+      attackCooldown: 0,
+      color: sp.color,
+      ...extra,
+    };
+  }
+
+  updateParticlesAndWildlife(dt, playerPos, world, dayFactor, player = null) {
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
 
-    const isSubmerged = playerPos[1] < SEA_LEVEL + 0.1;
+    const isSubmerged = playerPos[1] < SEA_LEVEL + 0.1 && world.getBlock(Math.floor(playerPos[0]), Math.floor(playerPos[1]), Math.floor(playerPos[2])) === B.WATER;
+    const isUnderground = !isSubmerged && playerPos[1] < 29;
 
     // Ambient underwater bubbles & sunlit plankton motes when diving!
     if (isSubmerged && this.particles.length < 160 && Math.random() < dt * 28) {
@@ -6173,7 +7423,7 @@ class Renderer {
     }
 
     // Ambient atmospheric particles (Sakura petals, Alpine snow, Dusk Fireflies)
-    if (!isSubmerged && this.particles.length < 140 && Math.random() < dt * 18) {
+    if (!isSubmerged && !isUnderground && this.particles.length < 140 && Math.random() < dt * 18) {
       const px = playerPos[0] + (Math.random() - 0.5) * 28;
       const pz = playerPos[2] + (Math.random() - 0.5) * 28;
       const bio = world.getBiomeAt(Math.floor(px), Math.floor(pz));
@@ -6217,73 +7467,108 @@ class Renderer {
       }
     }
 
-    // Maintain living ambient voxel wildlife (Tropical Reef Fish, Forest Deer/Sheep, Soaring Birds)
-    if (this.entities.length < 22 && Math.random() < dt * 4.0) {
+    // Maintain living voxel wildlife & hostile cave/mineshaft/night mobs!
+    if (this.entities.length < 26 && Math.random() < dt * 5.0) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = isSubmerged ? (5 + Math.random() * 14) : (14 + Math.random() * 28);
+      const dist = isSubmerged ? (5 + Math.random() * 14) : isUnderground ? (7 + Math.random() * 14) : (8 + Math.random() * 24);
       const ex = playerPos[0] + Math.cos(ang) * dist;
       const ez = playerPos[2] + Math.sin(ang) * dist;
-      const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
-      if (col.height <= SEA_LEVEL - 2) {
-        // Schooling colorful Tropical Reef Fish!
-        const fishPalettes = [
-          [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]], // Clownfish orange & white
-          [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]], // Regal Blue Tang & yellow tail
-          [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]], // Golden Butterflyfish
-          [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]], // Coral Turquoise Damselfish
-        ];
-        const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
-        const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
-        this.entities.push({
-          kind: 'fish',
-          x: ex, y: Math.min(SEA_LEVEL - 0.65, fishY), z: ez,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6.28,
-          speed: 1.6 + Math.random() * 1.3,
-          turn: (Math.random() - 0.5) * 0.9,
-          color: pal[0],
-          accent: pal[1],
-        });
-      } else if (!isSubmerged && Math.random() < 0.36) {
-        this.entities.push({
-          kind: 'bird',
-          x: ex, y: Math.max(SEA_LEVEL + 16, col.height + 14 + Math.random() * 10), z: ez,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6.28,
-          speed: 4.5 + Math.random() * 2.0,
-          turn: (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.25),
-          color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
-        });
-      } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== 6) {
-        const isDeer = Math.random() > 0.45;
-        this.entities.push({
-          kind: isDeer ? 'deer' : 'sheep',
-          x: ex, y: col.height + 1.0, z: ez,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6.28,
-          walkTimer: 2 + Math.random() * 4,
-          moving: true,
-          color: isDeer ? [0.64, 0.44, 0.26] : [0.92, 0.90, 0.86],
-        });
+
+      if (isUnderground) {
+        // Spawn hostile Cave Zombies, Cave Spiders & Mine Skeletons in open mineshaft/cave floors!
+        const bx = Math.floor(ex), bz = Math.floor(ez);
+        for (let dy = -3; dy <= 3; dy++) {
+          const sy = Math.floor(playerPos[1] - 1.5) + dy;
+          if (sy < 3 || sy > 28) continue;
+          const bFloor = world.getBlock(bx, sy - 1, bz);
+          const bFeet = world.getBlock(bx, sy, bz);
+          const bHead = world.getBlock(bx, sy + 1, bz);
+          if (BLOCKS[bFloor]?.solid && !BLOCKS[bFeet]?.solid && !BLOCKS[bHead]?.solid && bFeet !== B.WATER && bFeet !== B.LAVA) {
+            const hKind = Math.random() < 0.42 ? 'zombie' : (Math.random() < 0.55 ? 'spider' : 'skeleton');
+            this.entities.push(this._makeMob(hKind, bx + 0.5, sy, bz + 0.5));
+            break;
+          }
+        }
+      } else {
+        const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
+        if (col.height <= SEA_LEVEL - 2) {
+          const fishPalettes = [
+            [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]],
+            [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]],
+            [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]],
+            [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]],
+          ];
+          const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
+          const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
+          this.entities.push(this._makeMob('fish', ex, Math.min(SEA_LEVEL - 0.65, fishY), ez, {
+            speed: 1.6 + Math.random() * 1.3,
+            turn: (Math.random() - 0.5) * 0.9,
+            color: pal[0],
+            accent: pal[1],
+          }));
+        } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.52 && col.height > SEA_LEVEL + 1) {
+          // Hostile nocturnal mobs outdoors at night!
+          const hKind = Math.random() < 0.45 ? 'zombie' : (Math.random() < 0.55 ? 'skeleton' : 'spider');
+          this.entities.push(this._makeMob(hKind, ex, col.height + 1.0, ez));
+        } else if (!isSubmerged && Math.random() < 0.22) {
+          this.entities.push(this._makeMob('bird', ex, Math.max(SEA_LEVEL + 15, col.height + 13 + Math.random() * 10), ez, {
+            speed: 4.5 + Math.random() * 2.0,
+            turn: (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.25),
+            color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
+          }));
+        } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== 6) {
+          const r = Math.random();
+          const kind = r < 0.28 ? 'deer' : r < 0.56 ? 'sheep' : r < 0.80 ? 'cow' : 'pig';
+          this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
+        }
       }
     }
 
-    // Tick entities
+    // Tick entity AI, knockback physics & melee combat
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
-      if (Math.hypot(e.x - playerPos[0], e.z - playerPos[2]) > 82) {
+      const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
+      if (distPlayer > 82 || e.hp <= 0) {
         this.entities.splice(i, 1);
         continue;
       }
-      e.phase += dt * 6.0;
+      e.phase += dt * (e.fleeTimer > 0 ? 11.0 : 6.0);
+      if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
+      if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - dt);
+      if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+
+      // Apply knockback & gravity velocity
+      const hasKnock = Math.abs(e.vx) > 0.08 || Math.abs(e.vz) > 0.08 || Math.abs(e.vy) > 0.08;
+      if (hasKnock) {
+        const kx = e.x + e.vx * dt;
+        const kz = e.z + e.vz * dt;
+        if (!BLOCKS[world.getBlock(Math.floor(kx), Math.floor(e.y + 0.3), Math.floor(e.z))]?.solid) e.x = kx;
+        if (!BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.3), Math.floor(kz))]?.solid) e.z = kz;
+        e.vx *= Math.max(0, 1 - dt * 5.2);
+        e.vz *= Math.max(0, 1 - dt * 5.2);
+        if (e.kind !== 'bird' && e.kind !== 'fish') {
+          e.vy -= 18.0 * dt;
+          const ky = e.y + e.vy * dt;
+          if (e.vy < 0 && BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(ky), Math.floor(e.z))]?.solid) {
+            e.y = Math.floor(ky) + 1.0;
+            e.vy = 0;
+          } else {
+            e.y = Math.max(2, ky);
+          }
+        } else {
+          e.y += e.vy * dt;
+          e.vy *= Math.max(0, 1 - dt * 4.0);
+        }
+      }
+
       if (e.kind === 'fish') {
         e.yaw += e.turn * dt;
         if (Math.random() < dt * 0.5) e.turn = (Math.random() - 0.5) * 1.4;
-        const nx = e.x + Math.sin(e.yaw) * e.speed * dt;
-        const nz = e.z + Math.cos(e.yaw) * e.speed * dt;
+        const sp = e.fleeTimer > 0 ? e.speed * 2.2 : e.speed;
+        const nx = e.x + Math.sin(e.yaw) * sp * dt;
+        const nz = e.z + Math.cos(e.yaw) * sp * dt;
         const ny = Math.min(SEA_LEVEL - 0.65, e.y + Math.sin(e.phase * 0.4) * 0.22 * dt);
-        const nb = world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz));
-        if (nb === B.WATER) {
+        if (world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)) === B.WATER) {
           e.x = nx; e.y = ny; e.z = nz;
         } else {
           e.yaw += Math.PI * 0.75;
@@ -6294,25 +7579,45 @@ class Renderer {
         e.z += Math.cos(e.yaw) * e.speed * dt;
         e.y += Math.sin(e.phase * 0.35) * 0.4 * dt;
       } else {
-        e.walkTimer -= dt;
-        if (e.walkTimer <= 0) {
-          e.moving = !e.moving;
-          e.walkTimer = e.moving ? (2 + Math.random() * 4) : (1.5 + Math.random() * 3);
-          e.yaw += (Math.random() - 0.5) * 2.2;
+        let moveSpeed = 1.45;
+        const dyP = Math.abs((playerPos[1] - 1.5) - e.y);
+
+        if (e.hostile && distPlayer < 16 && dyP < 5) {
+          // Chase player & strike if in melee reach (Survival mode)
+          e.yaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+          e.moving = distPlayer > 1.35;
+          moveSpeed = e.kind === 'spider' ? 3.1 : 2.35;
+          if (player && !player.creative && distPlayer < 1.85 && dyP < 1.8 && e.attackCooldown <= 0) {
+            e.attackCooldown = 1.25;
+            player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+          }
+        } else if (e.fleeTimer > 0) {
+          // Flee away from player when struck!
+          e.yaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
+          e.moving = true;
+          moveSpeed = 3.8;
+        } else {
+          e.walkTimer -= dt;
+          if (e.walkTimer <= 0) {
+            e.moving = !e.moving;
+            e.walkTimer = e.moving ? (2 + Math.random() * 4) : (1.5 + Math.random() * 3);
+            e.yaw += (Math.random() - 0.5) * 2.2;
+          }
         }
-        if (e.moving) {
-          const nx = e.x + Math.sin(e.yaw) * 1.45 * dt;
-          const nz = e.z + Math.cos(e.yaw) * 1.45 * dt;
+
+        if (e.moving && Math.abs(e.vx) < 1.0 && Math.abs(e.vz) < 1.0) {
+          const nx = e.x + Math.sin(e.yaw) * moveSpeed * dt;
+          const nz = e.z + Math.cos(e.yaw) * moveSpeed * dt;
           const bHere = world.getBlock(Math.floor(nx), Math.floor(e.y), Math.floor(nz));
           const bAbove = world.getBlock(Math.floor(nx), Math.floor(e.y + 1), Math.floor(nz));
           const bBelow = world.getBlock(Math.floor(nx), Math.floor(e.y - 1), Math.floor(nz));
-          if (bHere === B.WATER || bBelow === B.WATER) {
+          if (bHere === B.WATER || bBelow === B.WATER || bHere === B.LAVA || bBelow === B.LAVA) {
             e.yaw += Math.PI * 0.7;
           } else if (bHere !== B.AIR && BLOCKS[bHere]?.solid && (!BLOCKS[bAbove]?.solid)) {
             e.x = nx; e.z = nz; e.y += 1;
           } else if (!BLOCKS[bHere]?.solid) {
             e.x = nx; e.z = nz;
-            if (!BLOCKS[bBelow]?.solid && e.y > SEA_LEVEL) e.y -= 1;
+            if (!BLOCKS[bBelow]?.solid && e.y > 2) e.y -= 1;
           } else {
             e.yaw += 1.5;
           }
@@ -6690,39 +7995,89 @@ class Renderer {
       pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
     }
 
-    // Living Wildlife Entities
+    // Living Wildlife & Hostile Mob Entities (with red combat hit-flash!)
     for (const e of this.entities) {
+      const hurt = e.hurtTimer > 0;
+      const tint = (c) => hurt ? [1.0, 0.24, 0.20] : c;
+      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+      const rx = Math.cos(e.yaw), rz = -Math.sin(e.yaw);
+
       if (e.kind === 'fish') {
         const wag = Math.sin(e.phase * 2.6) * 0.28;
-        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-        // Sculpted fish body, dorsal stripe, and swishing tail fin
-        pushBox(verts, e.x, e.y, e.z, 0.14, 0.22, 0.44, e.yaw, e.color);
-        pushBox(verts, e.x + fx * 0.04, e.y + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, e.accent);
-        pushBox(verts, e.x - fx * 0.28, e.y, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, e.accent);
+        pushBox(verts, e.x, e.y, e.z, 0.14, 0.22, 0.44, e.yaw, tint(e.color));
+        pushBox(verts, e.x + fx * 0.04, e.y + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, tint(e.accent || e.color));
+        pushBox(verts, e.x - fx * 0.28, e.y, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, tint(e.accent || e.color));
       } else if (e.kind === 'bird') {
         const flap = Math.sin(e.phase * 2.2) * 0.25;
-        pushBox(verts, e.x, e.y, e.z, 0.32, 0.22, 0.55, e.yaw, e.color);
-        const lx = Math.cos(e.yaw) * 0.45, lz = -Math.sin(e.yaw) * 0.45;
-        pushBox(verts, e.x + lx, e.y + flap, e.z + lz, 0.65, 0.08, 0.28, e.yaw, e.color);
-        pushBox(verts, e.x - lx, e.y + flap, e.z - lz, 0.65, 0.08, 0.28, e.yaw, e.color);
+        pushBox(verts, e.x, e.y, e.z, 0.32, 0.22, 0.55, e.yaw, tint(e.color));
+        pushBox(verts, e.x + rx * 0.45, e.y + flap, e.z + rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+        pushBox(verts, e.x - rx * 0.45, e.y + flap, e.z - rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+      } else if (e.kind === 'zombie') {
+        const swing = e.moving ? Math.sin(e.phase) * 0.16 : 0;
+        const skin = tint([0.34, 0.62, 0.32]);
+        const shirt = tint([0.16, 0.52, 0.58]);
+        const pants = tint([0.24, 0.24, 0.46]);
+        // Head + outstretched arms + torso + legs
+        pushBox(verts, e.x, e.y + 1.56, e.z, 0.46, 0.46, 0.46, e.yaw, skin);
+        pushBox(verts, e.x, e.y + 1.00, e.z, 0.50, 0.66, 0.28, e.yaw, shirt);
+        pushBox(verts, e.x + fx * 0.36 + rx * 0.34, e.y + 1.18, e.z + fz * 0.36 + rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
+        pushBox(verts, e.x + fx * 0.36 - rx * 0.34, e.y + 1.18, e.z + fz * 0.36 - rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
+        pushBox(verts, e.x + rx * 0.13 + fx * swing, e.y + 0.34, e.z + rz * 0.13 + fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+        pushBox(verts, e.x - rx * 0.13 - fx * swing, e.y + 0.34, e.z - rz * 0.13 - fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+      } else if (e.kind === 'skeleton') {
+        const swing = e.moving ? Math.sin(e.phase) * 0.16 : 0;
+        const bone = tint([0.88, 0.87, 0.82]);
+        const rib = tint([0.62, 0.62, 0.58]);
+        pushBox(verts, e.x, e.y + 1.56, e.z, 0.44, 0.44, 0.44, e.yaw, bone);
+        pushBox(verts, e.x, e.y + 1.02, e.z, 0.42, 0.62, 0.22, e.yaw, rib);
+        pushBox(verts, e.x + fx * 0.28 + rx * 0.30, e.y + 1.16, e.z + fz * 0.28 + rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
+        pushBox(verts, e.x + fx * 0.28 - rx * 0.30, e.y + 1.16, e.z + fz * 0.28 - rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
+        pushBox(verts, e.x + rx * 0.12 + fx * swing, e.y + 0.34, e.z + rz * 0.12 + fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+        pushBox(verts, e.x - rx * 0.12 - fx * swing, e.y + 0.34, e.z - rz * 0.12 - fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+      } else if (e.kind === 'spider') {
+        const bodyCol = tint([0.18, 0.17, 0.22]);
+        const legCol = tint([0.12, 0.11, 0.16]);
+        // Wide thorax + rear abdomen + glowing crimson eyes + 8 skittering legs
+        pushBox(verts, e.x + fx * 0.22, e.y + 0.42, e.z + fz * 0.22, 0.46, 0.36, 0.48, e.yaw, bodyCol);
+        pushBox(verts, e.x - fx * 0.36, e.y + 0.48, e.z - fz * 0.36, 0.64, 0.46, 0.64, e.yaw, bodyCol);
+        pushBox(emVerts, e.x + fx * 0.46 + rx * 0.12, e.y + 0.46, e.z + fz * 0.46 + rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
+        pushBox(emVerts, e.x + fx * 0.46 - rx * 0.12, e.y + 0.46, e.z + fz * 0.46 - rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
+        for (let li = -1; li <= 1; li++) {
+          const sk = Math.sin(e.phase * 1.6 + li * 1.4) * 0.08;
+          pushBox(verts, e.x + fx * (li * 0.25) + rx * 0.56, e.y + 0.26 + sk, e.z + fz * (li * 0.25) + rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+          pushBox(verts, e.x + fx * (li * 0.25) - rx * 0.56, e.y + 0.26 - sk, e.z + fz * (li * 0.25) - rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+        }
       } else {
         const legSwing = e.moving ? Math.sin(e.phase) * 0.14 : 0;
-        const headCol = e.kind === 'deer' ? [0.58, 0.38, 0.22] : [0.28, 0.26, 0.26];
+        const isPig = e.kind === 'pig';
+        const isCow = e.kind === 'cow';
+        const headCol = tint(e.kind === 'deer' ? [0.58, 0.38, 0.22] : isCow ? [0.30, 0.20, 0.14] : isPig ? [0.96, 0.66, 0.68] : [0.28, 0.26, 0.26]);
+        const bodyY = isPig ? 0.54 : 0.68;
         // Body
-        pushBox(verts, e.x, e.y + 0.68, e.z, 0.56, 0.48, 0.96, e.yaw, e.color);
+        pushBox(verts, e.x, e.y + bodyY, e.z, isCow ? 0.64 : 0.56, isPig ? 0.44 : 0.48, isPig ? 0.86 : 0.96, e.yaw, tint(e.color));
+        // Cow white coat patches
+        if (isCow) {
+          pushBox(verts, e.x + rx * 0.08, e.y + 0.72, e.z + rz * 0.08, 0.66, 0.24, 0.36, e.yaw, tint([0.92, 0.92, 0.90]));
+        }
         // Head
-        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-        pushBox(verts, e.x + fx * 0.56, e.y + (e.kind === 'deer' ? 1.12 : 0.85), e.z + fz * 0.56, 0.34, 0.34, 0.38, e.yaw, headCol);
-        // Antlers on deer
-        if (e.kind === 'deer') {
-          pushBox(verts, e.x + fx * 0.55, e.y + 1.42, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, [0.82, 0.76, 0.64]);
+        pushBox(verts, e.x + fx * 0.54, e.y + (e.kind === 'deer' ? 1.12 : isPig ? 0.68 : 0.88), e.z + fz * 0.54, 0.34, 0.34, 0.38, e.yaw, headCol);
+        // Pig snout / Cow horns / Deer antlers
+        if (isPig) {
+          pushBox(verts, e.x + fx * 0.75, e.y + 0.62, e.z + fz * 0.75, 0.20, 0.15, 0.12, e.yaw, tint([0.88, 0.50, 0.54]));
+        } else if (isCow) {
+          pushBox(verts, e.x + fx * 0.54 + rx * 0.20, e.y + 1.08, e.z + fz * 0.54 + rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
+          pushBox(verts, e.x + fx * 0.54 - rx * 0.20, e.y + 1.08, e.z + fz * 0.54 - rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
+        } else if (e.kind === 'deer') {
+          pushBox(verts, e.x + fx * 0.55, e.y + 1.42, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, tint([0.82, 0.76, 0.64]));
         }
         // 4 Legs
-        const rx = Math.cos(e.yaw) * 0.18, rz = -Math.sin(e.yaw) * 0.18;
-        pushBox(verts, e.x + fx * 0.3 + rx, e.y + 0.24, e.z + fz * 0.3 + rz + legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x + fx * 0.3 - rx, e.y + 0.24, e.z + fz * 0.3 - rz - legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x - fx * 0.3 + rx, e.y + 0.24, e.z - fz * 0.3 + rz - legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x - fx * 0.3 - rx, e.y + 0.24, e.z - fz * 0.3 - rz + legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
+        const lx = rx * 0.18, lz = rz * 0.18;
+        const legH = isPig ? 0.34 : 0.48;
+        const legY = legH * 0.5;
+        pushBox(verts, e.x + fx * 0.28 + lx, e.y + legY, e.z + fz * 0.28 + lz + legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * 0.28 - lx, e.y + legY, e.z + fz * 0.28 - lz - legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x - fx * 0.28 + lx, e.y + legY, e.z - fz * 0.28 + lz - legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x - fx * 0.28 - lx, e.y + legY, e.z - fz * 0.28 - lz + legSwing, 0.14, legH, 0.14, e.yaw, headCol);
       }
     }
 
@@ -6855,14 +8210,29 @@ class Renderer {
       return;
     }
 
-    // Render sculpted 3D Tool or Hand!
+    // Render sculpted 3D Tool, Ore Sonar Detector, Quarry Charge, or Hand!
     const hexToRgb = (hex) => {
       const n = parseInt((hex || '#d8dee9').slice(1), 16);
       return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
     };
 
     const parts = [];
-    if (def && def.toolType) {
+    if (def && def.special === 'scanner') {
+      // Sculpted handheld Ore Sonar Detector with vivid cyan radar display & glowing ruby antenna!
+      parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.30, 0.10], col: [0.14, 0.20, 0.28] });
+      parts.push({ pos: [0, 0.03, 0.05], scale: [0.16, 0.16, 0.025], col: [0.05, 0.78, 0.92], em: 0.55 });
+      parts.push({ pos: [0, 0.03, 0.065], scale: [0.04, 0.04, 0.015], col: [0.95, 0.82, 0.22], em: 0.65 });
+      parts.push({ pos: [0.09, 0.22, 0], scale: [0.03, 0.18, 0.03], col: [0.68, 0.74, 0.80] });
+      parts.push({ pos: [0.09, 0.32, 0], scale: [0.055, 0.055, 0.055], col: [0.96, 0.16, 0.14], em: 0.45 });
+    } else if (def && def.special === 'excavator') {
+      // Bundled Quarry Mining Charge with glowing spark fuse!
+      parts.push({ pos: [-0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+      parts.push({ pos: [0.0, 0.02, 0], scale: [0.08, 0.34, 0.08], col: [0.88, 0.24, 0.20] });
+      parts.push({ pos: [0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+      parts.push({ pos: [0.0, 0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+      parts.push({ pos: [0.0, -0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+      parts.push({ pos: [0.03, 0.22, 0], scale: [0.055, 0.055, 0.055], col: [1.0, 0.72, 0.16], em: 1.8 });
+    } else if (def && def.toolType) {
       const headCol = hexToRgb(def.color).map((v) => v * 0.74);
       const accentCol = hexToRgb(def.accent).map((v) => v * 0.68);
       const woodCol = [0.44, 0.27, 0.14];
@@ -6900,7 +8270,6 @@ class Renderer {
     const su = this.progSolid.u;
     gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
     gl.uniform3fv(su.uSunDir, [0.45, 0.72, 0.52]);
-    gl.uniform1f(su.uEmissive, 0.0);
     gl.uniform1f(su.uAlpha, 1.0);
     gl.bindVertexArray(this.cubeVao);
 
@@ -6910,6 +8279,7 @@ class Renderer {
       let m = M4.translate(M4.create(), base, ...part.pos);
       m = M4.scale(m, m, ...part.scale);
       gl.uniformMatrix4fv(su.uModel, false, m);
+      gl.uniform1f(su.uEmissive, part.em || 0.0);
       gl.uniform3fv(su.uSunColor, [
         sky.sunColor[0] * vmSunScale * part.col[0],
         sky.sunColor[1] * vmSunScale * part.col[1],
@@ -6934,10 +8304,16 @@ const SMELTING_RECIPES = {
   [ITEM.RAW_GOLD]: { id: ITEM.GOLD_INGOT, count: 1 },
   [B.IRON_ORE]: { id: ITEM.IRON_INGOT, count: 1 },
   [B.GOLD_ORE]: { id: ITEM.GOLD_INGOT, count: 1 },
+  [B.LAPIS_ORE]: { id: ITEM.LAPIS, count: 4 },
+  [B.REDSTONE_ORE]: { id: ITEM.REDSTONE, count: 4 },
+  [B.EMERALD_ORE]: { id: ITEM.EMERALD, count: 1 },
+  [ITEM.RAW_MEAT]: { id: ITEM.STEAK, count: 1 },
+  [ITEM.RAW_FISH]: { id: ITEM.STEAK, count: 1 },
   [B.SAND]: { id: B.GLASS, count: 1 },
   [B.RED_SAND]: { id: B.GLASS, count: 1 },
   [B.COBBLESTONE]: { id: B.STONE, count: 1 },
   [B.CLAY]: { id: B.TERRACOTTA, count: 1 },
+  [B.NETHERRACK]: { id: B.NETHER_BRICK, count: 1 },
   [B.OAK_LOG]: { id: ITEM.COAL, count: 1 },
   [B.SPRUCE_LOG]: { id: ITEM.COAL, count: 1 },
   [B.BIRCH_LOG]: { id: ITEM.COAL, count: 1 },
@@ -6961,6 +8337,15 @@ const RECIPES = [
   { name: 'Storage Chest', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, null, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CHEST, count: 1 } },
   { name: 'Timber Door', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
   { name: 'Oak Ladder', category: 'essentials', gridSize: 3, pattern: [[ITEM.STICK, null, ITEM.STICK], [ITEM.STICK, ITEM.STICK, ITEM.STICK], [ITEM.STICK, null, ITEM.STICK]], out: { id: B.LADDER, count: 4 } },
+  { name: 'Oak Fence', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS]], out: { id: B.OAK_FENCE, count: 4 } },
+  { name: 'Mineshaft Rail', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.STICK, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT]], out: { id: B.RAIL, count: 16 } },
+  { name: 'Iron Bars', category: 'building', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BARS, count: 16 } },
+
+  // ---- ORE-FINDING & EXCAVATION TOOLS ----
+  { name: 'Ore Sonar Detector', category: 'tools', gridSize: 3, pattern: [[null, ITEM.IRON_INGOT, null], [ITEM.IRON_INGOT, ITEM.REDSTONE, ITEM.IRON_INGOT], [null, ITEM.COAL, null]], out: { id: ITEM.ORE_SCANNER, count: 1 } },
+  { name: 'Ore Sonar Detector (Gold)', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.IRON_INGOT, count: 2 }, { id: ITEM.GOLD_INGOT, count: 1 }, { id: ITEM.COAL, count: 1 }], out: { id: ITEM.ORE_SCANNER, count: 1 } },
+  { name: 'Quarry Mining Charge', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.COAL, count: 2 }, { id: B.SAND, count: 2 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 3 } },
+  { name: 'Quarry Charge (Gunpowder)', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.GUNPOWDER, count: 1 }, { id: B.SAND, count: 1 }, { id: ITEM.REDSTONE, count: 1 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 4 } },
 
   // ---- TOOLS & GEAR (All 5 Tiers!) ----
   ...buildToolRecipes('Wood', B.OAK_PLANKS, [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD]),
@@ -6973,12 +8358,30 @@ const RECIPES = [
   { name: 'Iron Lantern', category: 'lighting', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, B.TORCH, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.LANTERN, count: 2 } },
   { name: 'Campfire', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.STICK, null], [ITEM.STICK, ITEM.COAL, ITEM.STICK], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG]], out: { id: B.CAMPFIRE, count: 1 } },
   { name: 'Solar Glowstone', category: 'lighting', gridSize: 2, pattern: [[B.TORCH, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, B.TORCH]], out: { id: B.GLOWSTONE, count: 2 } },
+  { name: 'Redstone Lamp', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.REDSTONE, null], [ITEM.REDSTONE, B.GLOWSTONE, ITEM.REDSTONE], [null, ITEM.REDSTONE, null]], out: { id: B.REDSTONE_LAMP, count: 2 } },
+  { name: "Jack o'Lantern", category: 'lighting', gridSize: 2, pattern: [[B.PUMPKIN], [B.TORCH]], out: { id: B.JACK_O_LANTERN, count: 1 } },
   { name: 'Aether Crystal Block', category: 'lighting', gridSize: 2, pattern: [[ITEM.AMETHYST_SHARD, ITEM.AMETHYST_SHARD], [ITEM.AMETHYST_SHARD, ITEM.AMETHYST_SHARD]], out: { id: B.AMETHYST_BLOCK, count: 1 } },
   { name: 'Prismarine Lantern', category: 'lighting', gridSize: 2, pattern: [[B.GLASS, ITEM.AMETHYST_SHARD], [ITEM.AMETHYST_SHARD, B.GLASS]], out: { id: B.SEA_LANTERN, count: 2 } },
+  { name: 'Beacon', category: 'lighting', gridSize: 3, pattern: [[B.GLASS, B.GLASS, B.GLASS], [B.GLASS, ITEM.DIAMOND, B.GLASS], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.BEACON, count: 1 } },
 
-  // ---- ARCHITECTURAL BUILDING BLOCKS ----
+  // ---- CLASSIC MINECRAFT UTILITY & SPECIAL BLOCKS ----
+  { name: 'Enchantment Table', category: 'essentials', gridSize: 3, pattern: [[null, B.BOOKSHELF, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
+  { name: 'Jukebox', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.JUKEBOX, count: 1 } },
+  { name: 'Note Block', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.REDSTONE, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.NOTE_BLOCK, count: 1 } },
+  { name: 'Bouncy Slime Block', category: 'essentials', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 2 }, { id: ITEM.EMERALD, count: 1 }], out: { id: B.SLIME_BLOCK, count: 2 } },
+  { name: 'Absorbent Sponge', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_YELLOW, count: 1 }, { id: B.SAND, count: 2 }], out: { id: B.SPONGE, count: 2 } },
+  { name: 'Hay Bale', category: 'building', gridSize: 2, pattern: [[B.TALL_GRASS, B.TALL_GRASS], [B.TALL_GRASS, B.TALL_GRASS]], out: { id: B.HAY_BALE, count: 2 } },
+  { name: 'White Wool (String)', category: 'building', gridSize: 2, pattern: [[ITEM.STRING, ITEM.STRING], [ITEM.STRING, ITEM.STRING]], out: { id: B.WOOL_WHITE, count: 1 } },
+  { name: 'Red Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.FLOWER_RED, count: 1 }], out: { id: B.WOOL_RED, count: 1 } },
+  { name: 'Yellow Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.FLOWER_YELLOW, count: 1 }], out: { id: B.WOOL_YELLOW, count: 1 } },
+  { name: 'Blue Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.LAPIS, count: 1 }], out: { id: B.WOOL_BLUE, count: 1 } },
+  { name: 'Green Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.CACTUS, count: 1 }], out: { id: B.WOOL_GREEN, count: 1 } },
+  { name: 'Black Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.COAL, count: 1 }], out: { id: B.WOOL_BLACK, count: 1 } },
+
+  // ---- ARCHITECTURAL & MINERAL BUILDING BLOCKS ----
   { name: 'Stone Bricks', category: 'building', gridSize: 2, pattern: [[B.STONE, B.STONE], [B.STONE, B.STONE]], out: { id: B.STONE_BRICKS, count: 4 } },
   { name: 'Stone Bricks (from Cobble)', category: 'building', gridSize: 2, pattern: [[B.COBBLESTONE, B.COBBLESTONE], [B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.STONE_BRICKS, count: 4 } },
+  { name: 'Moss Stone', category: 'building', gridSize: 2, shapeless: [{ id: B.COBBLESTONE, count: 1 }, { id: B.TALL_GRASS, count: 1 }], out: { id: B.MOSS_STONE, count: 2 } },
   { name: 'Carved Runestone', category: 'building', gridSize: 2, pattern: [[B.STONE_BRICKS, ITEM.AMETHYST_SHARD], [B.STONE_BRICKS, B.STONE_BRICKS]], out: { id: B.CARVED_STONE, count: 4 } },
   { name: 'Mossy Stone Bricks', category: 'building', gridSize: 2, shapeless: [{ id: B.STONE_BRICKS, count: 1 }, { id: B.TALL_GRASS, count: 1 }], out: { id: B.MOSSY_BRICKS, count: 2 } },
   { name: 'Timber Frame Wall', category: 'building', gridSize: 2, pattern: [[B.OAK_LOG, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_LOG]], out: { id: B.TIMBER_FRAME, count: 4 } },
@@ -6988,7 +8391,14 @@ const RECIPES = [
   { name: 'Sandstone', category: 'building', gridSize: 2, pattern: [[B.SAND, B.SAND], [B.SAND, B.SAND]], out: { id: B.SANDSTONE, count: 2 } },
   { name: 'Sandstone Bricks', category: 'building', gridSize: 2, pattern: [[B.SANDSTONE, B.SANDSTONE], [B.SANDSTONE, B.SANDSTONE]], out: { id: B.SANDSTONE_BRICKS, count: 4 } },
   { name: 'Polished Marble', category: 'building', gridSize: 2, pattern: [[B.STONE, B.SAND], [B.SAND, B.STONE]], out: { id: B.MARBLE, count: 4 } },
+  { name: 'Quartz Block', category: 'building', gridSize: 2, pattern: [[B.DIORITE, B.DIORITE], [B.DIORITE, B.DIORITE]], out: { id: B.QUARTZ_BLOCK, count: 4 } },
+  { name: 'Bone Block', category: 'building', gridSize: 2, pattern: [[ITEM.BONE, ITEM.BONE], [ITEM.BONE, ITEM.BONE]], out: { id: B.BONE_BLOCK, count: 2 } },
+  { name: 'Packed Ice', category: 'building', gridSize: 2, pattern: [[B.ICE, B.ICE], [B.ICE, B.ICE]], out: { id: B.PACKED_ICE, count: 2 } },
   { name: 'Scholar Bookshelf', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
+  { name: 'Block of Coal', category: 'building', gridSize: 2, pattern: [[ITEM.COAL, ITEM.COAL], [ITEM.COAL, ITEM.COAL]], out: { id: B.COAL_BLOCK, count: 1 } },
+  { name: 'Lapis Lazuli Block', category: 'building', gridSize: 2, pattern: [[ITEM.LAPIS, ITEM.LAPIS], [ITEM.LAPIS, ITEM.LAPIS]], out: { id: B.LAPIS_BLOCK, count: 1 } },
+  { name: 'Redstone Block', category: 'building', gridSize: 2, pattern: [[ITEM.REDSTONE, ITEM.REDSTONE], [ITEM.REDSTONE, ITEM.REDSTONE]], out: { id: B.REDSTONE_BLOCK, count: 1 } },
+  { name: 'Emerald Block', category: 'building', gridSize: 2, pattern: [[ITEM.EMERALD, ITEM.EMERALD], [ITEM.EMERALD, ITEM.EMERALD]], out: { id: B.EMERALD_BLOCK, count: 1 } },
   { name: 'Forged Iron Block', category: 'building', gridSize: 2, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BLOCK, count: 1 } },
   { name: 'Gilded Gold Block', category: 'building', gridSize: 2, pattern: [[ITEM.GOLD_INGOT, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, ITEM.GOLD_INGOT]], out: { id: B.GOLD_BLOCK, count: 1 } },
   { name: 'Diamond Block', category: 'building', gridSize: 2, pattern: [[ITEM.DIAMOND, ITEM.DIAMOND], [ITEM.DIAMOND, ITEM.DIAMOND]], out: { id: B.DIAMOND_BLOCK, count: 1 } },
@@ -7110,14 +8520,14 @@ class Inventory {
 
   _seedCreativeKit() {
     this.slots[0] = this._makeItem(ITEM.DIAMOND_PICKAXE, 1);
-    this.slots[1] = this._makeItem(B.OAK_PLANKS, 64);
-    this.slots[2] = this._makeItem(B.STONE_BRICKS, 64);
-    this.slots[3] = this._makeItem(B.TIMBER_FRAME, 64);
-    this.slots[4] = this._makeItem(B.GLASS, 64);
-    this.slots[5] = this._makeItem(B.LANTERN, 64);
-    this.slots[6] = this._makeItem(B.TORCH, 64);
-    this.slots[7] = this._makeItem(B.MARBLE, 64);
-    this.slots[8] = this._makeItem(B.TNT, 64);
+    this.slots[1] = this._makeItem(ITEM.DIAMOND_SWORD, 1);
+    this.slots[2] = this._makeItem(ITEM.ORE_SCANNER, 1);
+    this.slots[3] = this._makeItem(ITEM.EXCAVATOR_CHARGE, 16);
+    this.slots[4] = this._makeItem(B.OAK_PLANKS, 64);
+    this.slots[5] = this._makeItem(B.RAIL, 64);
+    this.slots[6] = this._makeItem(B.SLIME_BLOCK, 64);
+    this.slots[7] = this._makeItem(B.REDSTONE_LAMP, 64);
+    this.slots[8] = this._makeItem(B.JACK_O_LANTERN, 64);
   }
 
   _makeItem(id, count = 1) {
@@ -7428,6 +8838,57 @@ class SoundEngine {
     this._playTone({ freq: 175, freqEnd: 78, dur: 0.18, type: 'sawtooth', gain: 0.18 });
   }
 
+  playAttack() {
+    const j = 0.9 + Math.random() * 0.2;
+    this._playNoise({ dur: 0.08, freq: 1900 * j, pitchEnd: 520, q: 1.4, gain: 0.19 });
+    this._playTone({ freq: 290 * j, freqEnd: 115, dur: 0.09, type: 'triangle', gain: 0.2 });
+  }
+
+  playMobHurt(hostile = false) {
+    const j = 0.88 + Math.random() * 0.24;
+    if (hostile) {
+      this._playTone({ freq: 145 * j, freqEnd: 72, dur: 0.17, type: 'sawtooth', gain: 0.16 });
+      this._playNoise({ dur: 0.10, freq: 620 * j, q: 1.8, gain: 0.14 });
+    } else {
+      this._playTone({ freq: 340 * j, freqEnd: 185, dur: 0.15, type: 'triangle', gain: 0.15 });
+    }
+  }
+
+  playMobDefeat() {
+    this._playTone({ freq: 440, freqEnd: 660, dur: 0.12, type: 'sine', gain: 0.15 });
+    setTimeout(() => this._playTone({ freq: 659.25, freqEnd: 880, dur: 0.18, type: 'triangle', gain: 0.14 }), 70);
+  }
+
+  playSonarPing(found = true) {
+    if (found) {
+      this._playTone({ freq: 987.77, freqEnd: 1480, dur: 0.22, type: 'sine', gain: 0.16 });
+      setTimeout(() => this._playTone({ freq: 1480, dur: 0.36, type: 'sine', gain: 0.12 }), 110);
+    } else {
+      this._playTone({ freq: 280, freqEnd: 180, dur: 0.22, type: 'sine', gain: 0.12 });
+    }
+  }
+
+  playBounce() {
+    this._playTone({ freq: 140, freqEnd: 460, dur: 0.22, type: 'sine', gain: 0.22 });
+  }
+
+  playNote(pitchIdx = 0) {
+    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
+    const freq = scale[((pitchIdx % scale.length) + scale.length) % scale.length];
+    this._playTone({ freq, dur: 0.38, type: 'triangle', gain: 0.2, attack: 0.008 });
+    this._playTone({ freq: freq * 2, dur: 0.22, type: 'sine', gain: 0.07, attack: 0.008 });
+  }
+
+  playJukeboxMelody() {
+    const notes = [523.25, 659.25, 783.99, 659.25, 880.0, 783.99, 659.25, 587.33, 523.25];
+    notes.forEach((f, i) => {
+      setTimeout(() => {
+        this._playTone({ freq: f, dur: 0.28, type: 'triangle', gain: 0.14, attack: 0.01 });
+        this._playTone({ freq: f * 0.5, dur: 0.26, type: 'sine', gain: 0.07, attack: 0.02 });
+      }, i * 165);
+    });
+  }
+
   playDiscovery() {
     const notes = [392.0, 493.88, 587.33, 783.99];
     notes.forEach((f, i) => {
@@ -7458,12 +8919,23 @@ class SoundEngine {
 
 // ---------------- player.js ----------------
 // ============================================================================
-// AETHERCRAFT — Player Physics, DDA Voxel Raycast, Building, Breaking & TNT
+// AETHERCRAFT — Player Physics, DDA Voxel Raycast, Mob Combat, Ore Sonar & TNT
 // ============================================================================
 
 const EYE_HEIGHT = 1.62;
 const PLAYER_H = 1.80;
 const PLAYER_R = 0.30;
+
+const ORE_PRIORITY = {
+  [B.DIAMOND_ORE]: { name: 'Diamond Ore', rank: 8, col: [0.35, 0.96, 1.0] },
+  [B.EMERALD_ORE]: { name: 'Emerald Ore', rank: 7, col: [0.22, 0.95, 0.45] },
+  [B.AMETHYST_ORE]: { name: 'Amethyst Ore', rank: 6, col: [0.84, 0.48, 1.0] },
+  [B.GOLD_ORE]: { name: 'Gold Ore', rank: 5, col: [1.0, 0.84, 0.25] },
+  [B.REDSTONE_ORE]: { name: 'Redstone Ore', rank: 4, col: [1.0, 0.28, 0.25] },
+  [B.LAPIS_ORE]: { name: 'Lapis Ore', rank: 3, col: [0.25, 0.56, 1.0] },
+  [B.IRON_ORE]: { name: 'Iron Ore', rank: 2, col: [0.85, 0.72, 0.58] },
+  [B.COAL_ORE]: { name: 'Coal Ore', rank: 1, col: [0.45, 0.48, 0.54] },
+};
 class Player {
   constructor(world, inventory, audio, renderer) {
     this.world = world;
@@ -7503,8 +8975,13 @@ class Player {
     this.hungerTimer = 0;
     this.regenTimer = 0;
 
-    // Mining & animation state
+    // Mining, combat & animation state
     this.targetHit = null;
+    this.targetEntity = null;
+    this.lastHitEntity = null;
+    this.lastHitEntityTimer = 0;
+    this.attackCooldown = 0;
+    this.notePitch = 0;
     this.miningPos = null;
     this.breakProgress = 0;
     this.hitSoundTimer = 0;
@@ -7577,6 +9054,121 @@ class Player {
     return null;
   }
 
+  // Raycast against living mob hitboxes for crisp melee combat!
+  raycastEntity(maxDist = 4.8) {
+    const ents = this.renderer?.entities;
+    if (!ents || ents.length === 0) return null;
+    const [ox, oy, oz] = this.getEyePos();
+    const [dx, dy, dz] = this.getForward();
+    const wallLimit = this.targetHit ? Math.min(maxDist, this.targetHit.dist + 0.45) : maxDist;
+
+    let best = null;
+    let bestDist = wallLimit;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!e || e.hp <= 0) continue;
+      const h = e.height || 1.1;
+      const r = (e.radius || 0.65) + 0.22;
+      const cx = e.x;
+      const cy = e.y + (e.kind === 'fish' || e.kind === 'bird' ? 0.0 : h * 0.52);
+      const cz = e.z;
+
+      const tx = cx - ox;
+      const ty = cy - oy;
+      const tz = cz - oz;
+      const proj = tx * dx + ty * dy + tz * dz;
+      if (proj < 0.1 || proj > bestDist) continue;
+
+      const px = ox + dx * proj - cx;
+      const py = oy + dy * proj - cy;
+      const pz = oz + dz * proj - cz;
+      const horiz2 = px * px + pz * pz;
+      if (horiz2 <= r * r && Math.abs(py) <= h * 0.68 + 0.25) {
+        best = e;
+        bestDist = proj;
+      }
+    }
+    return best;
+  }
+
+  // Strike targeted mob with weapon damage scaling, critical hit bonus, knockback & loot drops!
+  attackEntity(entity) {
+    if (!entity || entity.hp <= 0 || this.attackCooldown > 0) return false;
+    this.attackCooldown = 0.34;
+    this.triggerSwing();
+
+    const held = this.inv.getHeld();
+    const tool = held ? ITEMS[held.id] : null;
+    let dmg = tool?.damage ?? 2;
+    const isCrit = !this.onGround && this.vy < -0.5 && !this.inWater && !this.flying;
+    if (isCrit) dmg = Math.ceil(dmg * 1.4);
+
+    entity.hp = Math.max(0, entity.hp - dmg);
+    entity.hurtTimer = 0.30;
+    if (!entity.hostile) entity.fleeTimer = 4.5;
+
+    // Knockback away from player + upward pop
+    const kx = entity.x - this.x;
+    const kz = entity.z - this.z;
+    const kl = Math.hypot(kx, kz) || 1;
+    entity.vx = (kx / kl) * 7.2;
+    entity.vz = (kz / kl) * 7.2;
+    entity.vy = entity.kind === 'fish' || entity.kind === 'bird' ? 1.8 : 4.6;
+
+    const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
+    this.renderer.spawnHitParticles(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.96, 0.26, 0.22], isCrit ? 14 : 9);
+    this.audio.playAttack();
+    this.audio.playMobHurt(entity.hostile);
+
+    this.lastHitEntity = entity;
+    this.lastHitEntityTimer = 3.5;
+
+    if (!this.creative && tool && tool.maxDurability) {
+      this.inv.damageHeldTool(1);
+      if (this.onInventoryChanged) this.onInventoryChanged();
+    }
+
+    if (entity.hp <= 0) {
+      const idx = this.renderer.entities.indexOf(entity);
+      if (idx >= 0) this.renderer.entities.splice(idx, 1);
+      this.renderer.spawnHitParticles(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], 18);
+      this.audio.playMobDefeat();
+
+      // Grant authentic mob loot drops!
+      const drops = [];
+      if (entity.kind === 'sheep') {
+        drops.push([B.WOOL_WHITE, 2], [ITEM.RAW_MEAT, 1]);
+      } else if (entity.kind === 'cow' || entity.kind === 'deer' || entity.kind === 'pig') {
+        drops.push([ITEM.RAW_MEAT, 2]);
+      } else if (entity.kind === 'fish') {
+        drops.push([ITEM.RAW_FISH, 1]);
+      } else if (entity.kind === 'bird') {
+        drops.push([ITEM.STRING, 1]);
+      } else if (entity.kind === 'zombie') {
+        drops.push([ITEM.COAL, 2], [Math.random() < 0.55 ? ITEM.RAW_IRON : ITEM.GUNPOWDER, 1]);
+      } else if (entity.kind === 'spider') {
+        drops.push([ITEM.STRING, 2], [ITEM.REDSTONE, 2]);
+      } else if (entity.kind === 'skeleton') {
+        drops.push([ITEM.BONE, 2], [Math.random() < 0.4 ? ITEM.RAW_GOLD : ITEM.COAL, 1]);
+      }
+      const dropLabels = [];
+      for (const [did, cnt] of drops) {
+        this.inv.add(did, cnt);
+        const d = getDef(did);
+        if (d) dropLabels.push(`${cnt}× ${d.name}`);
+      }
+      if (this.onInventoryChanged) this.onInventoryChanged();
+      if (this.onToast) {
+        const suffix = dropLabels.length ? ` · +${dropLabels.join(', ')}` : '';
+        this.onToast(`Defeated ${entity.name}${suffix}`);
+      }
+      if (this.targetEntity === entity) this.targetEntity = null;
+    } else if (isCrit && this.onToast) {
+      this.onToast(`Critical Hit! -${dmg} HP (${entity.name})`);
+    }
+    return true;
+  }
+
   _collidesAt(px, py, pz) {
     const minX = Math.floor(px - PLAYER_R);
     const maxX = Math.floor(px + PLAYER_R);
@@ -7611,6 +9203,11 @@ class Player {
   update(dt, input, uiOpen) {
     const clampedDt = Math.min(dt, 0.05);
     if (this.placeCooldown > 0) this.placeCooldown -= clampedDt;
+    if (this.attackCooldown > 0) this.attackCooldown -= clampedDt;
+    if (this.lastHitEntityTimer > 0) {
+      this.lastHitEntityTimer -= clampedDt;
+      if (this.lastHitEntityTimer <= 0) this.lastHitEntity = null;
+    }
 
     // Tick primed TNT explosions
     this._tickTnt(clampedDt);
@@ -7642,10 +9239,13 @@ class Player {
     const hy = Math.floor(this.y + EYE_HEIGHT);
     const feetBlock = this.world.getBlock(Math.floor(this.x), fy, Math.floor(this.z));
     const headBlock = this.world.getBlock(Math.floor(this.x), hy, Math.floor(this.z));
+    const underBlock = this.world.getBlock(Math.floor(this.x), Math.floor(this.y - 0.12), Math.floor(this.z));
     const isWet = (id, y) => id === B.WATER || (y <= SEA_LEVEL && (id === B.TALL_GRASS || id === B.BAMBOO));
     this.inWater = isWet(feetBlock, fy) || isWet(headBlock, hy);
     this.headUnderwater = isWet(headBlock, hy);
     this.onLadder = BLOCKS[feetBlock]?.climbable || BLOCKS[headBlock]?.climbable;
+    const inCobweb = feetBlock === B.COBWEB || headBlock === B.COBWEB;
+    const onSoulSand = underBlock === B.SOUL_SAND;
 
     // Keyboard look support (Arrow keys for accessibility / non-pointer-lock fallback)
     if (!uiOpen) {
@@ -7665,7 +9265,7 @@ class Player {
       if (input.keys.KeyA) moveR -= 1;
     }
 
-    this.sprinting = !uiOpen && input.keys.ShiftLeft && moveF > 0 && !this.crouching && (this.creative || this.hunger > 4);
+    this.sprinting = !uiOpen && input.keys.ShiftLeft && moveF > 0 && !this.crouching && !inCobweb && (this.creative || this.hunger > 4);
     this.crouching = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft);
 
     const targetFovOff = this.sprinting ? 7.5 : (this.flying ? 4.0 : 0.0);
@@ -7680,7 +9280,9 @@ class Player {
     if (wishLen > 0) { wishX /= wishLen; wishZ /= wishLen; }
 
     const baseSpeed = this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.6 : 4.9));
-    const speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
+    let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
+    if (!this.flying && inCobweb) speed *= 0.34;
+    else if (!this.flying && onSoulSand) speed *= 0.66;
 
     const accel = this.onGround || this.flying ? 16.0 : 6.0;
     this.vx += (wishX * speed - this.vx) * Math.min(1, accel * clampedDt);
@@ -7694,6 +9296,9 @@ class Player {
       this.fallStartY = this.y;
     } else if (this.onLadder) {
       this.vy = (!uiOpen && (input.keys.Space || input.keys.KeyW)) ? 4.5 : (!uiOpen && input.keys.ShiftLeft ? -3.5 : -0.6);
+      this.fallStartY = this.y;
+    } else if (inCobweb) {
+      this.vy = (!uiOpen && input.keys.Space) ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.inWater) {
       this.vy -= 8.0 * clampedDt;
@@ -7714,9 +9319,6 @@ class Player {
     const nx = this.x + this.vx * clampedDt;
     if (!this._collidesAt(nx, this.y, this.z)) {
       this.x = nx;
-    } else if (this.onGround && !this.crouching && !this._collidesAt(nx, this.y + 0.55, this.z) && !this._collidesAt(nx, this.y + 1.05, this.z)) {
-      // Optional smooth auto-step only for low obstacles; keep crisp Minecraft jump feel for full blocks
-      this.vx = 0;
     } else {
       this.vx = 0;
     }
@@ -7729,6 +9331,7 @@ class Player {
     }
 
     const wasGround = this.onGround;
+    const prevVy = this.vy;
     const ny = this.y + this.vy * clampedDt;
     if (!this._collidesAt(this.x, ny, this.z)) {
       this.y = ny;
@@ -7736,22 +9339,31 @@ class Player {
       if (this.vy > 0) this.fallStartY = Math.max(this.fallStartY, this.y);
     } else {
       if (this.vy < 0) {
-        // Landed on ground
+        // Landed on ground (check bouncy Slime Block!)
+        const landedId = this.world.getBlock(Math.floor(this.x), Math.floor(ny), Math.floor(this.z));
         this.y = Math.floor(ny) + 1.001;
-        if (!wasGround && !this.creative && !this.inWater) {
-          const fallDist = this.fallStartY - this.y;
-          if (fallDist > 4.2) {
-            const dmg = Math.floor((fallDist - 3.5) * 1.6);
-            this.takeDamage(dmg);
-          } else if (fallDist > 1.2) {
-            const under = this.world.getBlock(Math.floor(this.x), Math.floor(this.y - 0.2), Math.floor(this.z));
-            this.audio.playStep(BLOCKS[under]?.mat || MAT.GRASS);
+        if (landedId === B.SLIME_BLOCK && !this.crouching && Math.abs(prevVy) > 3.2) {
+          this.vy = Math.max(10.6, Math.min(20.0, Math.abs(prevVy) * 0.88));
+          this.onGround = false;
+          this.fallStartY = this.y;
+          this.audio.playBounce();
+        } else {
+          if (!wasGround && !this.creative && !this.inWater && landedId !== B.SLIME_BLOCK) {
+            const fallDist = this.fallStartY - this.y;
+            if (fallDist > 4.2) {
+              const dmg = Math.floor((fallDist - 3.5) * 1.6);
+              this.takeDamage(dmg);
+            } else if (fallDist > 1.2) {
+              this.audio.playStep(BLOCKS[landedId]?.mat || MAT.GRASS);
+            }
           }
+          this.onGround = true;
+          this.fallStartY = this.y;
+          this.vy = 0;
         }
-        this.onGround = true;
-        this.fallStartY = this.y;
+      } else {
+        this.vy = 0;
       }
-      this.vy = 0;
     }
 
     // Safety floor above bedrock void
@@ -7800,12 +9412,22 @@ class Player {
       }
     }
 
-    // Raycast target block
+    // Raycast target block & living mob hitboxes!
     this.targetHit = this.raycast(6.2);
+    this.targetEntity = this.raycastEntity(4.8);
 
-    // Mining & Breaking Blocks (Hold Left Mouse or 'F')
-    if (!uiOpen && (input.mining || input.keys.KeyF) && this.targetHit) {
-      this._processMining(clampedDt);
+    // Attack Mobs OR Mine Blocks (Hold Left Mouse or 'F')
+    if (!uiOpen && (input.mining || input.keys.KeyF)) {
+      if (this.targetEntity) {
+        this.breakProgress = 0;
+        this.miningPos = null;
+        this.attackEntity(this.targetEntity);
+      } else if (this.targetHit) {
+        this._processMining(clampedDt);
+      } else {
+        this.breakProgress = 0;
+        this.miningPos = null;
+      }
     } else {
       this.breakProgress = 0;
       this.miningPos = null;
@@ -7869,13 +9491,140 @@ class Player {
           if (r < 0.14) this.inv.add(B.SAPLING, 1);
           else if (r < 0.22) this.inv.add(ITEM.APPLE, 1);
         }
+        // Digging Gravel can sift out bonus Coal, Iron, Redstone, Lapis, or Emerald!
+        if (hit.id === B.GRAVEL) {
+          const r = Math.random();
+          if (r < 0.36) {
+            const bonus = r < 0.13 ? ITEM.COAL : r < 0.23 ? ITEM.RAW_IRON : r < 0.30 ? ITEM.REDSTONE : r < 0.34 ? ITEM.LAPIS : ITEM.EMERALD;
+            this.inv.add(bonus, 1);
+            if (this.onToast) this.onToast(`Sifted ${getDef(bonus)?.name} from Gravel!`);
+          }
+        }
         this.inv.damageHeldTool(1);
         if (this.onInventoryChanged) this.onInventoryChanged();
       }
     }
   }
 
-  // Right-click / 'R' action: Interact with functional blocks, eat food, or place held block!
+  // Ore Sonar Detector: scans 22-block radius for valuable underground ore veins!
+  _runOreSonar(onToast) {
+    const px = Math.floor(this.x);
+    const py = Math.floor(this.y);
+    const pz = Math.floor(this.z);
+    const R = 22;
+    const bestByType = new Map();
+
+    for (let dy = -R; dy <= R; dy++) {
+      const y = py + dy;
+      if (y <= 1 || y >= CHUNK_HEIGHT - 1) continue;
+      for (let dz = -R; dz <= R; dz += 1) {
+        const z = pz + dz;
+        for (let dx = -R; dx <= R; dx += 1) {
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > R * R) continue;
+          const id = this.world.getBlock(px + dx, y, z);
+          const info = ORE_PRIORITY[id];
+          if (!info) continue;
+          const prev = bestByType.get(id);
+          if (!prev || d2 < prev.d2) {
+            bestByType.set(id, { id, info, x: px + dx, y, z, d2 });
+          }
+        }
+      }
+    }
+
+    this.triggerSwing();
+    if (!this.creative) {
+      this.inv.damageHeldTool(1);
+      if (this.onInventoryChanged) this.onInventoryChanged();
+    }
+
+    if (bestByType.size === 0) {
+      this.audio.playSonarPing(false);
+      if (onToast) onToast('Ore Sonar: No ore veins within 22m — dig deeper or visit a Mineshaft!');
+      return;
+    }
+
+    const found = Array.from(bestByType.values()).sort((a, b) => (b.info.rank - a.info.rank) || (a.d2 - b.d2));
+    const top = found[0];
+    this.audio.playSonarPing(true);
+    this.renderer.spawnSonarTrail(this.getEyePos(), [top.x + 0.5, top.y + 0.5, top.z + 0.5], top.info.col);
+
+    const formatDir = (entry) => {
+      const dist = Math.max(1, Math.round(Math.sqrt(entry.d2)));
+      const ddx = entry.x - px, ddy = entry.y - py, ddz = entry.z - pz;
+      const vPart = ddy <= -3 ? 'Down-' : (ddy >= 3 ? 'Up-' : '');
+      let hPart = '';
+      if (Math.abs(ddz) >= Math.abs(ddx) * 0.5) hPart += ddz < 0 ? 'North' : 'South';
+      if (Math.abs(ddx) >= Math.abs(ddz) * 0.5) hPart += ddx > 0 ? 'East' : 'West';
+      return `${entry.info.name} ${dist}m ${vPart}${hPart || 'Here'}`;
+    };
+
+    const summary = found.slice(0, 2).map(formatDir).join(' · ');
+    if (onToast) onToast(`Ore Sonar: ${summary}`);
+  }
+
+  // Quarry Mining Charge: excavates clean 3x3x3 mining pocket and auto-collects mined ores!
+  _detonateQuarryCharge(hit, onToast) {
+    if (!hit) {
+      if (onToast) onToast('Aim at rock or ore to detonate a Quarry Mining Charge');
+      return;
+    }
+    this.triggerSwing();
+    this.audio.playExplosion();
+    this.renderer.spawnExplosionParticles(hit.x, hit.y, hit.z);
+
+    let oresCollected = 0;
+    let stoneCleared = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const bx = hit.x + dx, by = hit.y + dy, bz = hit.z + dz;
+          const bid = this.world.getBlock(bx, by, bz);
+          if (bid === B.AIR || bid === B.BEDROCK || bid === B.OBSIDIAN || bid === B.CHEST || bid === B.SPAWNER) continue;
+          const def = BLOCKS[bid];
+          this.world.setBlock(bx, by, bz, B.AIR, true);
+          if (def) {
+            if (ORE_PRIORITY[bid]) {
+              this.inv.add(def.drop || bid, def.dropCount || 1);
+              oresCollected++;
+            } else {
+              stoneCleared++;
+            }
+          }
+        }
+      }
+    }
+    if (stoneCleared > 0 && !this.creative) {
+      this.inv.add(B.COBBLESTONE, Math.min(12, Math.ceil(stoneCleared * 0.45)));
+    }
+    if (!this.creative) this.inv.consumeHeld(1);
+    if (this.onInventoryChanged) this.onInventoryChanged();
+    if (onToast) {
+      onToast(oresCollected > 0 ? `Quarry Blast! Collected ${oresCollected} ore vein(s)!` : `Quarry Blast carved 3×3×3 tunnel!`);
+    }
+  }
+
+  _soakWater(cx, cy, cz, onToast) {
+    let soaked = 0;
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (dx * dx + dy * dy + dz * dz > 18) continue;
+          if (this.world.getBlock(cx + dx, cy + dy, cz + dz) === B.WATER) {
+            this.world.setBlock(cx + dx, cy + dy, cz + dz, B.AIR, true);
+            soaked++;
+          }
+        }
+      }
+    }
+    if (soaked > 0) {
+      this.audio.playStep(MAT.WATER);
+      if (onToast) onToast(`Sponge absorbed ${soaked} water blocks!`);
+    }
+  }
+
+  // Right-click / 'R' action: Use special tools, interact with functional blocks, eat food, or place held block!
   usePrimaryAction(onOpenWorkbench, onOpenFurnace, onOpenChest, onToast) {
     if (this.placeCooldown > 0) return;
     this.placeCooldown = 0.18;
@@ -7883,6 +9632,16 @@ class Player {
     const hit = this.targetHit;
     const held = this.inv.getHeld();
     const heldDef = held ? getDef(held.id) : null;
+
+    // 0. Special Ore-Finding & Mining Tools!
+    if (heldDef?.special === 'scanner') {
+      this._runOreSonar(onToast);
+      return;
+    }
+    if (heldDef?.special === 'excavator') {
+      this._detonateQuarryCharge(hit, onToast);
+      return;
+    }
 
     // 1. Check interactive block right-click first (unless crouching to place against it)
     if (hit && !this.crouching) {
@@ -7901,6 +9660,31 @@ class Player {
       if (hit.id === B.DOOR_CLOSED || hit.id === B.DOOR_OPEN) {
         this.world.setBlock(hit.x, hit.y, hit.z, hit.id === B.DOOR_CLOSED ? B.DOOR_OPEN : B.DOOR_CLOSED, true);
         this.audio.playDoor();
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.REDSTONE_LAMP || hit.id === B.REDSTONE_LAMP_LIT) {
+        const next = hit.id === B.REDSTONE_LAMP ? B.REDSTONE_LAMP_LIT : B.REDSTONE_LAMP;
+        this.world.setBlock(hit.x, hit.y, hit.z, next, true);
+        this.audio.playPlace(MAT.GLASS);
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.SPONGE) {
+        this._soakWater(hit.x, hit.y, hit.z, onToast);
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.NOTE_BLOCK) {
+        this.audio.playNote(this.notePitch++);
+        this.renderer.spawnHitParticles(hit.x + 0.5, hit.y + 1.15, hit.z + 0.5, [0.45, 0.95, 1.0], 6);
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.JUKEBOX) {
+        this.audio.playJukeboxMelody();
+        this.renderer.spawnHitParticles(hit.x + 0.5, hit.y + 1.2, hit.z + 0.5, [1.0, 0.72, 0.28], 12);
+        if (onToast) onToast('Jukebox playing Aether Chiptune!');
         this.triggerSwing();
         return;
       }
@@ -7943,6 +9727,7 @@ class Player {
       if (!this.creative) this.inv.consumeHeld(1);
       this.audio.playPlace(heldDef.mat);
       this.triggerSwing();
+      if (held.id === B.SPONGE) this._soakWater(px, py, pz, onToast);
     }
   }
 
@@ -8125,8 +9910,8 @@ class UIManager {
           <div id="controls-strip" class="glass hidden">
             <span><b>WASD</b> Move</span>
             <span><b>Space</b> Jump / Fly</span>
-            <span><b>LMB / F</b> Break</span>
-            <span><b>RMB / R</b> Place / Use</span>
+            <span><b>LMB / F</b> Break / Hit Mob</span>
+            <span><b>RMB / R</b> Place / Use / Scan</span>
             <span><b>E</b> Craft</span>
             <span><b>M</b> Atlas</span>
             <span><b>V</b> Camera</span>
@@ -8140,6 +9925,14 @@ class UIManager {
 
         <div id="compass-wrap" class="glass">
           <canvas id="compass-canvas" width="440" height="36"></canvas>
+        </div>
+
+        <div id="mob-hp-bar" class="glass">
+          <div class="mob-hp-top">
+            <span id="mob-hp-name">Forest Deer</span>
+            <span id="mob-hp-val">10 / 10</span>
+          </div>
+          <div class="mob-hp-track"><div id="mob-hp-fill" style="width:100%"></div></div>
         </div>
 
         <div id="hud-top-right" class="glass">
@@ -8445,16 +10238,43 @@ class UIManager {
       ring.classList.remove('active');
     }
 
-    // Context action prompt for interactive blocks
+    // Live Mob Target Health Bar HUD!
+    const mobBar = document.getElementById('mob-hp-bar');
+    const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
+    if (activeMob && mobBar) {
+      mobBar.classList.add('show');
+      const topRow = mobBar.querySelector('.mob-hp-top');
+      if (topRow) topRow.classList.toggle('hostile', Boolean(activeMob.hostile));
+      document.getElementById('mob-hp-name').textContent = activeMob.name;
+      document.getElementById('mob-hp-val').textContent = `${Math.ceil(activeMob.hp)} / ${activeMob.maxHp} HP`;
+      document.getElementById('mob-hp-fill').style.width = `${Math.max(0, Math.min(100, (activeMob.hp / activeMob.maxHp) * 100))}%`;
+    } else if (mobBar) {
+      mobBar.classList.remove('show');
+    }
+
+    // Context action prompt for mobs, special ore tools & interactive blocks
     const ctxPrompt = document.getElementById('context-prompt');
     const hit = p.targetHit;
+    const held = this.game.inventory.getHeld();
+    const heldDef = held ? getDef(held.id) : null;
     let promptHtml = '';
-    if (hit) {
+    if (p.targetEntity) {
+      promptHtml = `<span class="key-cap">LMB</span>Strike ${p.targetEntity.name}`;
+    } else if (heldDef?.special === 'scanner') {
+      promptHtml = '<span class="key-cap">RMB</span>Ping Ore Sonar (22m Radius)';
+    } else if (heldDef?.special === 'excavator' && hit) {
+      promptHtml = '<span class="key-cap">RMB</span>Detonate 3×3×3 Quarry Charge';
+    } else if (hit) {
       if (hit.id === B.CRAFTING_TABLE) promptHtml = '<span class="key-cap">RMB</span>Open 3×3 Workbench';
       else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = '<span class="key-cap">RMB</span>Open Smelting Furnace';
       else if (hit.id === B.CHEST) promptHtml = '<span class="key-cap">RMB</span>Open Treasure Chest';
       else if (hit.id === B.DOOR_CLOSED) promptHtml = '<span class="key-cap">RMB</span>Open Timber Door';
       else if (hit.id === B.DOOR_OPEN) promptHtml = '<span class="key-cap">RMB</span>Close Timber Door';
+      else if (hit.id === B.REDSTONE_LAMP) promptHtml = '<span class="key-cap">RMB</span>Switch Redstone Lamp ON';
+      else if (hit.id === B.REDSTONE_LAMP_LIT) promptHtml = '<span class="key-cap">RMB</span>Switch Redstone Lamp OFF';
+      else if (hit.id === B.NOTE_BLOCK) promptHtml = '<span class="key-cap">RMB</span>Play Musical Note';
+      else if (hit.id === B.JUKEBOX) promptHtml = '<span class="key-cap">RMB</span>Play Jukebox Chiptune';
+      else if (hit.id === B.SPONGE) promptHtml = '<span class="key-cap">RMB</span>Absorb Nearby Water';
       else if (hit.id === B.TNT) promptHtml = '<span class="key-cap">RMB</span>Ignite Explosive TNT';
     }
     if (promptHtml) {
@@ -8658,7 +10478,7 @@ class UIManager {
 
     let rightHtml = '';
     if (showCatalog) {
-      const allDefs = [...Object.values(BLOCKS).filter((b) => b.id !== B.AIR && b.id !== B.BEDROCK && b.id !== B.FURNACE_LIT && b.id !== B.DOOR_OPEN), ...Object.values(ITEMS)];
+      const allDefs = [...Object.values(BLOCKS).filter((b) => b.id !== B.AIR && b.id !== B.BEDROCK && b.id !== B.FURNACE_LIT && b.id !== B.DOOR_OPEN && b.id !== B.REDSTONE_LAMP_LIT), ...Object.values(ITEMS)];
       rightHtml = `<div class="catalog-grid">` + allDefs.map((d) =>
         `<div class="slot" data-give="${d.id}" title="${d.name} (Click to add)"><img src="${this.game.atlas.getIconDataURL(d.id)}" /></div>`
       ).join('') + `</div>`;
@@ -9017,7 +10837,9 @@ class UIManager {
     this.elModal.querySelectorAll('[data-tp-struct]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const s = nearby[parseInt(btn.dataset.tpStruct, 10)];
-        safeTravel(s.x, s.z + 9, `Arrived at ${s.type}`);
+        const zOff = s.type === 'Abandoned Mineshaft' ? 5 : 9;
+        safeTravel(s.x, s.z + zOff, `Arrived at ${s.type}`);
+        p.yaw = Math.PI; // face North directly toward entrance!
       });
     });
 
@@ -9379,10 +11201,23 @@ class AethercraftGame {
     this.requestPointerLock();
 
     const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
+    // Seed a couple of nearby wildlife/mobs so the world feels immediately alive!
+    if (this.renderer.entities.length < 4) {
+      const px = this.player.x, py = this.player.y, pz = this.player.z;
+      if (py < 28) {
+        this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
+        this.renderer.entities.push(this.renderer._makeMob('spider', px - 5, 18, pz - 3));
+      } else {
+        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 6), Math.floor(pz - 5));
+        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 6), Math.floor(pz - 4));
+        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 6, c1.height + 1, pz - 5));
+        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 6, c2.height + 1, pz - 4));
+      }
+    }
     setTimeout(() => {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
-        this.ui.showToast('Punch trees for Wood · Press E to Craft · Explore nearby Watchtower');
+        this.ui.showToast('LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
       }
     }, 500);
   }
@@ -9684,6 +11519,9 @@ class AethercraftGame {
       }
 
       if (e.button === 0) {
+        if (this.player.targetEntity) {
+          this.player.attackEntity(this.player.targetEntity);
+        }
         this.input.mining = true;
         this.input.dragging = !this.isPointerLocked;
         this.input.dragMoved = false;
@@ -9805,7 +11643,7 @@ class AethercraftGame {
       const yaw = Math.atan2(dx, dz);
       const pitch = Math.atan2(dy, Math.hypot(dx, dz));
 
-      this.renderer.updateParticlesAndWildlife(dt, [camX, camY, camZ], this.world, this.renderer.skyState.dayFactor);
+      this.renderer.updateParticlesAndWildlife(dt, [camX, camY, camZ], this.world, this.renderer.skyState.dayFactor, null);
       this.renderer.render(this.world, null, {
         pos: [camX, camY, camZ],
         yaw,
@@ -9826,7 +11664,7 @@ class AethercraftGame {
       const uiOpen = this.ui.activeModal !== null;
       this.player.update(dt, this.input, uiOpen);
       tickFurnaces(this.world, dt);
-      this.renderer.updateParticlesAndWildlife(dt, this.player.getEyePos(), this.world, this.renderer.skyState.dayFactor);
+      this.renderer.updateParticlesAndWildlife(dt, this.player.getEyePos(), this.world, this.renderer.skyState.dayFactor, this.player);
       this.audio.tickAmbientMusic(dt, this.renderer.skyState.dayFactor);
 
       // Periodic autosave every 30s

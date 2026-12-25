@@ -10,10 +10,16 @@ export const SMELTING_RECIPES = {
   [ITEM.RAW_GOLD]: { id: ITEM.GOLD_INGOT, count: 1 },
   [B.IRON_ORE]: { id: ITEM.IRON_INGOT, count: 1 },
   [B.GOLD_ORE]: { id: ITEM.GOLD_INGOT, count: 1 },
+  [B.LAPIS_ORE]: { id: ITEM.LAPIS, count: 4 },
+  [B.REDSTONE_ORE]: { id: ITEM.REDSTONE, count: 4 },
+  [B.EMERALD_ORE]: { id: ITEM.EMERALD, count: 1 },
+  [ITEM.RAW_MEAT]: { id: ITEM.STEAK, count: 1 },
+  [ITEM.RAW_FISH]: { id: ITEM.STEAK, count: 1 },
   [B.SAND]: { id: B.GLASS, count: 1 },
   [B.RED_SAND]: { id: B.GLASS, count: 1 },
   [B.COBBLESTONE]: { id: B.STONE, count: 1 },
   [B.CLAY]: { id: B.TERRACOTTA, count: 1 },
+  [B.NETHERRACK]: { id: B.NETHER_BRICK, count: 1 },
   [B.OAK_LOG]: { id: ITEM.COAL, count: 1 },
   [B.SPRUCE_LOG]: { id: ITEM.COAL, count: 1 },
   [B.BIRCH_LOG]: { id: ITEM.COAL, count: 1 },
@@ -37,6 +43,15 @@ export const RECIPES = [
   { name: 'Storage Chest', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, null, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CHEST, count: 1 } },
   { name: 'Timber Door', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
   { name: 'Oak Ladder', category: 'essentials', gridSize: 3, pattern: [[ITEM.STICK, null, ITEM.STICK], [ITEM.STICK, ITEM.STICK, ITEM.STICK], [ITEM.STICK, null, ITEM.STICK]], out: { id: B.LADDER, count: 4 } },
+  { name: 'Oak Fence', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS]], out: { id: B.OAK_FENCE, count: 4 } },
+  { name: 'Mineshaft Rail', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.STICK, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT]], out: { id: B.RAIL, count: 16 } },
+  { name: 'Iron Bars', category: 'building', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BARS, count: 16 } },
+
+  // ---- ORE-FINDING & EXCAVATION TOOLS ----
+  { name: 'Ore Sonar Detector', category: 'tools', gridSize: 3, pattern: [[null, ITEM.IRON_INGOT, null], [ITEM.IRON_INGOT, ITEM.REDSTONE, ITEM.IRON_INGOT], [null, ITEM.COAL, null]], out: { id: ITEM.ORE_SCANNER, count: 1 } },
+  { name: 'Ore Sonar Detector (Gold)', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.IRON_INGOT, count: 2 }, { id: ITEM.GOLD_INGOT, count: 1 }, { id: ITEM.COAL, count: 1 }], out: { id: ITEM.ORE_SCANNER, count: 1 } },
+  { name: 'Quarry Mining Charge', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.COAL, count: 2 }, { id: B.SAND, count: 2 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 3 } },
+  { name: 'Quarry Charge (Gunpowder)', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.GUNPOWDER, count: 1 }, { id: B.SAND, count: 1 }, { id: ITEM.REDSTONE, count: 1 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 4 } },
 
   // ---- TOOLS & GEAR (All 5 Tiers!) ----
   ...buildToolRecipes('Wood', B.OAK_PLANKS, [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD]),
@@ -49,12 +64,30 @@ export const RECIPES = [
   { name: 'Iron Lantern', category: 'lighting', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, B.TORCH, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.LANTERN, count: 2 } },
   { name: 'Campfire', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.STICK, null], [ITEM.STICK, ITEM.COAL, ITEM.STICK], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG]], out: { id: B.CAMPFIRE, count: 1 } },
   { name: 'Solar Glowstone', category: 'lighting', gridSize: 2, pattern: [[B.TORCH, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, B.TORCH]], out: { id: B.GLOWSTONE, count: 2 } },
+  { name: 'Redstone Lamp', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.REDSTONE, null], [ITEM.REDSTONE, B.GLOWSTONE, ITEM.REDSTONE], [null, ITEM.REDSTONE, null]], out: { id: B.REDSTONE_LAMP, count: 2 } },
+  { name: "Jack o'Lantern", category: 'lighting', gridSize: 2, pattern: [[B.PUMPKIN], [B.TORCH]], out: { id: B.JACK_O_LANTERN, count: 1 } },
   { name: 'Aether Crystal Block', category: 'lighting', gridSize: 2, pattern: [[ITEM.AMETHYST_SHARD, ITEM.AMETHYST_SHARD], [ITEM.AMETHYST_SHARD, ITEM.AMETHYST_SHARD]], out: { id: B.AMETHYST_BLOCK, count: 1 } },
   { name: 'Prismarine Lantern', category: 'lighting', gridSize: 2, pattern: [[B.GLASS, ITEM.AMETHYST_SHARD], [ITEM.AMETHYST_SHARD, B.GLASS]], out: { id: B.SEA_LANTERN, count: 2 } },
+  { name: 'Beacon', category: 'lighting', gridSize: 3, pattern: [[B.GLASS, B.GLASS, B.GLASS], [B.GLASS, ITEM.DIAMOND, B.GLASS], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.BEACON, count: 1 } },
 
-  // ---- ARCHITECTURAL BUILDING BLOCKS ----
+  // ---- CLASSIC MINECRAFT UTILITY & SPECIAL BLOCKS ----
+  { name: 'Enchantment Table', category: 'essentials', gridSize: 3, pattern: [[null, B.BOOKSHELF, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
+  { name: 'Jukebox', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.JUKEBOX, count: 1 } },
+  { name: 'Note Block', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.REDSTONE, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.NOTE_BLOCK, count: 1 } },
+  { name: 'Bouncy Slime Block', category: 'essentials', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 2 }, { id: ITEM.EMERALD, count: 1 }], out: { id: B.SLIME_BLOCK, count: 2 } },
+  { name: 'Absorbent Sponge', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_YELLOW, count: 1 }, { id: B.SAND, count: 2 }], out: { id: B.SPONGE, count: 2 } },
+  { name: 'Hay Bale', category: 'building', gridSize: 2, pattern: [[B.TALL_GRASS, B.TALL_GRASS], [B.TALL_GRASS, B.TALL_GRASS]], out: { id: B.HAY_BALE, count: 2 } },
+  { name: 'White Wool (String)', category: 'building', gridSize: 2, pattern: [[ITEM.STRING, ITEM.STRING], [ITEM.STRING, ITEM.STRING]], out: { id: B.WOOL_WHITE, count: 1 } },
+  { name: 'Red Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.FLOWER_RED, count: 1 }], out: { id: B.WOOL_RED, count: 1 } },
+  { name: 'Yellow Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.FLOWER_YELLOW, count: 1 }], out: { id: B.WOOL_YELLOW, count: 1 } },
+  { name: 'Blue Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.LAPIS, count: 1 }], out: { id: B.WOOL_BLUE, count: 1 } },
+  { name: 'Green Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.CACTUS, count: 1 }], out: { id: B.WOOL_GREEN, count: 1 } },
+  { name: 'Black Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.COAL, count: 1 }], out: { id: B.WOOL_BLACK, count: 1 } },
+
+  // ---- ARCHITECTURAL & MINERAL BUILDING BLOCKS ----
   { name: 'Stone Bricks', category: 'building', gridSize: 2, pattern: [[B.STONE, B.STONE], [B.STONE, B.STONE]], out: { id: B.STONE_BRICKS, count: 4 } },
   { name: 'Stone Bricks (from Cobble)', category: 'building', gridSize: 2, pattern: [[B.COBBLESTONE, B.COBBLESTONE], [B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.STONE_BRICKS, count: 4 } },
+  { name: 'Moss Stone', category: 'building', gridSize: 2, shapeless: [{ id: B.COBBLESTONE, count: 1 }, { id: B.TALL_GRASS, count: 1 }], out: { id: B.MOSS_STONE, count: 2 } },
   { name: 'Carved Runestone', category: 'building', gridSize: 2, pattern: [[B.STONE_BRICKS, ITEM.AMETHYST_SHARD], [B.STONE_BRICKS, B.STONE_BRICKS]], out: { id: B.CARVED_STONE, count: 4 } },
   { name: 'Mossy Stone Bricks', category: 'building', gridSize: 2, shapeless: [{ id: B.STONE_BRICKS, count: 1 }, { id: B.TALL_GRASS, count: 1 }], out: { id: B.MOSSY_BRICKS, count: 2 } },
   { name: 'Timber Frame Wall', category: 'building', gridSize: 2, pattern: [[B.OAK_LOG, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_LOG]], out: { id: B.TIMBER_FRAME, count: 4 } },
@@ -64,7 +97,14 @@ export const RECIPES = [
   { name: 'Sandstone', category: 'building', gridSize: 2, pattern: [[B.SAND, B.SAND], [B.SAND, B.SAND]], out: { id: B.SANDSTONE, count: 2 } },
   { name: 'Sandstone Bricks', category: 'building', gridSize: 2, pattern: [[B.SANDSTONE, B.SANDSTONE], [B.SANDSTONE, B.SANDSTONE]], out: { id: B.SANDSTONE_BRICKS, count: 4 } },
   { name: 'Polished Marble', category: 'building', gridSize: 2, pattern: [[B.STONE, B.SAND], [B.SAND, B.STONE]], out: { id: B.MARBLE, count: 4 } },
+  { name: 'Quartz Block', category: 'building', gridSize: 2, pattern: [[B.DIORITE, B.DIORITE], [B.DIORITE, B.DIORITE]], out: { id: B.QUARTZ_BLOCK, count: 4 } },
+  { name: 'Bone Block', category: 'building', gridSize: 2, pattern: [[ITEM.BONE, ITEM.BONE], [ITEM.BONE, ITEM.BONE]], out: { id: B.BONE_BLOCK, count: 2 } },
+  { name: 'Packed Ice', category: 'building', gridSize: 2, pattern: [[B.ICE, B.ICE], [B.ICE, B.ICE]], out: { id: B.PACKED_ICE, count: 2 } },
   { name: 'Scholar Bookshelf', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
+  { name: 'Block of Coal', category: 'building', gridSize: 2, pattern: [[ITEM.COAL, ITEM.COAL], [ITEM.COAL, ITEM.COAL]], out: { id: B.COAL_BLOCK, count: 1 } },
+  { name: 'Lapis Lazuli Block', category: 'building', gridSize: 2, pattern: [[ITEM.LAPIS, ITEM.LAPIS], [ITEM.LAPIS, ITEM.LAPIS]], out: { id: B.LAPIS_BLOCK, count: 1 } },
+  { name: 'Redstone Block', category: 'building', gridSize: 2, pattern: [[ITEM.REDSTONE, ITEM.REDSTONE], [ITEM.REDSTONE, ITEM.REDSTONE]], out: { id: B.REDSTONE_BLOCK, count: 1 } },
+  { name: 'Emerald Block', category: 'building', gridSize: 2, pattern: [[ITEM.EMERALD, ITEM.EMERALD], [ITEM.EMERALD, ITEM.EMERALD]], out: { id: B.EMERALD_BLOCK, count: 1 } },
   { name: 'Forged Iron Block', category: 'building', gridSize: 2, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BLOCK, count: 1 } },
   { name: 'Gilded Gold Block', category: 'building', gridSize: 2, pattern: [[ITEM.GOLD_INGOT, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, ITEM.GOLD_INGOT]], out: { id: B.GOLD_BLOCK, count: 1 } },
   { name: 'Diamond Block', category: 'building', gridSize: 2, pattern: [[ITEM.DIAMOND, ITEM.DIAMOND], [ITEM.DIAMOND, ITEM.DIAMOND]], out: { id: B.DIAMOND_BLOCK, count: 1 } },
@@ -188,14 +228,14 @@ export class Inventory {
 
   _seedCreativeKit() {
     this.slots[0] = this._makeItem(ITEM.DIAMOND_PICKAXE, 1);
-    this.slots[1] = this._makeItem(B.OAK_PLANKS, 64);
-    this.slots[2] = this._makeItem(B.STONE_BRICKS, 64);
-    this.slots[3] = this._makeItem(B.TIMBER_FRAME, 64);
-    this.slots[4] = this._makeItem(B.GLASS, 64);
-    this.slots[5] = this._makeItem(B.LANTERN, 64);
-    this.slots[6] = this._makeItem(B.TORCH, 64);
-    this.slots[7] = this._makeItem(B.MARBLE, 64);
-    this.slots[8] = this._makeItem(B.TNT, 64);
+    this.slots[1] = this._makeItem(ITEM.DIAMOND_SWORD, 1);
+    this.slots[2] = this._makeItem(ITEM.ORE_SCANNER, 1);
+    this.slots[3] = this._makeItem(ITEM.EXCAVATOR_CHARGE, 16);
+    this.slots[4] = this._makeItem(B.OAK_PLANKS, 64);
+    this.slots[5] = this._makeItem(B.RAIL, 64);
+    this.slots[6] = this._makeItem(B.SLIME_BLOCK, 64);
+    this.slots[7] = this._makeItem(B.REDSTONE_LAMP, 64);
+    this.slots[8] = this._makeItem(B.JACK_O_LANTERN, 64);
   }
 
   _makeItem(id, count = 1) {

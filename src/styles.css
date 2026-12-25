@@ -240,6 +240,49 @@ html, body {
   display: block;
 }
 
+/* Mob Target Health Bar (cleanly tucked under compass bar) */
+#mob-hp-bar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-4px);
+  width: 224px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 18;
+}
+#mob-hp-bar.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.mob-hp-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f6f8fb;
+  margin-bottom: 4px;
+}
+.mob-hp-top.hostile { color: #ff8e86; }
+.mob-hp-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+#mob-hp-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e0483e, #ff7a6b);
+  transition: width 0.12s ease;
+}
+
 /* Top-Left Mode, Quick Actions & Collapsible Controls */
 #hud-top-left {
   position: absolute;

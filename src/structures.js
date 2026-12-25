@@ -9,6 +9,7 @@ import { BIOME } from './biomes.js';
 export const STRUCT_TYPE = {
   CABIN: 'Woodland Outpost',
   WATCHTOWER: 'Ancient Watchtower',
+  MINESHAFT: 'Abandoned Mineshaft',
   PYRAMID: 'Sun Temple Pyramid',
   PAGODA: 'Sakura Shrine Pagoda',
   WAYSTONE: 'Aether Waystone Ruins',
@@ -40,9 +41,22 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
   addItem(ITEM.APPLE, 3 + ((rand() * 5) | 0));
   addItem(ITEM.BREAD, 2 + ((rand() * 4) | 0));
 
-  if (type === STRUCT_TYPE.CABIN) {
+  if (type === STRUCT_TYPE.MINESHAFT) {
+    addItem(ITEM.ORE_SCANNER, 1);
+    addItem(ITEM.EXCAVATOR_CHARGE, 4 + ((rand() * 4) | 0));
+    addItem(pick([ITEM.IRON_PICKAXE, ITEM.STONE_PICKAXE]), 1);
+    addItem(ITEM.IRON_SWORD, 1);
+    addItem(B.RAIL, 16 + ((rand() * 16) | 0));
+    addItem(ITEM.REDSTONE, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.LAPIS, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
+    if (rand() > 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
+  } else if (type === STRUCT_TYPE.CABIN) {
     addItem(ITEM.STONE_PICKAXE, 1);
     addItem(ITEM.STONE_AXE, 1);
+    addItem(ITEM.ORE_SCANNER, 1);
     addItem(B.OAK_PLANKS, 24);
     addItem(ITEM.COAL, 12);
     addItem(B.LANTERN, 4);
@@ -50,11 +64,13 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.IRON_SWORD, 1);
     addItem(ITEM.IRON_PICKAXE, 1);
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.EXCAVATOR_CHARGE, 3);
     addItem(B.TNT, 3);
     addItem(B.LANTERN, 4);
   } else if (type === STRUCT_TYPE.PYRAMID) {
     addItem(ITEM.GOLD_INGOT, 8 + ((rand() * 8) | 0));
     addItem(ITEM.DIAMOND, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.EMERALD, 3 + ((rand() * 3) | 0));
     addItem(ITEM.GOLD_PICKAXE, 1);
     addItem(B.TNT, 4);
     addItem(B.GLOWSTONE, 6);
@@ -67,10 +83,12 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
   } else if (type === STRUCT_TYPE.SUNKEN_RUIN) {
     addItem(B.SEA_LANTERN, 6);
     addItem(B.PRISMARINE, 24);
+    addItem(B.SPONGE, 4);
     addItem(ITEM.DIAMOND, 3);
     addItem(ITEM.GOLD_INGOT, 8);
   } else if (type === STRUCT_TYPE.CRYSTAL_VAULT) {
     addItem(ITEM.DIAMOND_PICKAXE, 1);
+    addItem(ITEM.ORE_SCANNER, 1);
     addItem(ITEM.DIAMOND, 4 + ((rand() * 4) | 0));
     addItem(ITEM.AMETHYST_SHARD, 12);
     addItem(B.GLOWSTONE, 8);
@@ -95,7 +113,7 @@ export class StructureManager {
     const key = `${rx},${rz}`;
     if (this.regionCache.has(key)) return this.regionCache.get(key);
 
-    // Special curated landmark in region (0, 0) near spawn so players immediately see a striking explorer's outpost & watchtower!
+    // Special curated landmarks near spawn: Watchtower, Explorer Cabin, and Abandoned Mineshaft!
     if (rx === 0 && rz === 0) {
       const wx = 26;
       const wz = -22;
@@ -126,45 +144,66 @@ export class StructureManager {
       this.regionCache.set(key, st);
       return st;
     }
+    if (rx === -1 && rz === -1) {
+      // Guaranteed Abandoned Mineshaft right near spawn (surface minehead + deep branching tunnels!)
+      const wx = -14;
+      const wz = -34;
+      const col = this.sampler.sampleColumn(wx, wz);
+      const st = {
+        rx, rz,
+        x: wx,
+        y: Math.max(SEA_LEVEL + 2, col.height),
+        z: wz,
+        type: STRUCT_TYPE.MINESHAFT,
+        radius: 24,
+      };
+      this.regionCache.set(key, st);
+      return st;
+    }
 
     const rChance = hashCoords(this.seed, rx, rz, 777);
-    if (rChance > 0.78) {
+    if (rChance > 0.80) {
       this.regionCache.set(key, null);
       return null;
     }
 
-    const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (REGION_CHUNKS * CHUNK_SIZE - 26)) + 13;
-    const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (REGION_CHUNKS * CHUNK_SIZE - 26)) + 13;
+    const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (REGION_CHUNKS * CHUNK_SIZE - 44)) + 22;
+    const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (REGION_CHUNKS * CHUNK_SIZE - 44)) + 22;
     const wx = rx * REGION_CHUNKS * CHUNK_SIZE + ox;
     const wz = rz * REGION_CHUNKS * CHUNK_SIZE + oz;
     const col = this.sampler.sampleColumn(wx, wz);
 
     let type = STRUCT_TYPE.WAYSTONE;
     let y = col.height;
+    let radius = 12;
 
     if (col.height <= SEA_LEVEL - 3) {
       type = STRUCT_TYPE.SUNKEN_RUIN;
       y = Math.max(12, col.height);
     } else if (col.biomeId === BIOME.DESERT) {
-      type = STRUCT_TYPE.PYRAMID;
+      type = rChance < 0.28 ? STRUCT_TYPE.MINESHAFT : STRUCT_TYPE.PYRAMID;
+      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
     } else if (col.biomeId === BIOME.SAKURA) {
       type = STRUCT_TYPE.PAGODA;
     } else if (col.biomeId === BIOME.ALPINE) {
-      type = rChance < 0.36 ? STRUCT_TYPE.WATCHTOWER : STRUCT_TYPE.BRIDGE;
+      type = rChance < 0.30 ? STRUCT_TYPE.MINESHAFT : (rChance < 0.56 ? STRUCT_TYPE.WATCHTOWER : STRUCT_TYPE.BRIDGE);
+      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
     } else if (col.biomeId === BIOME.VOLCANIC) {
-      type = STRUCT_TYPE.WAYSTONE;
+      type = rChance < 0.40 ? STRUCT_TYPE.MINESHAFT : STRUCT_TYPE.WAYSTONE;
+      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
     } else {
       const pickVal = hashCoords(this.seed, rx, rz, 303);
-      if (pickVal < 0.30) type = STRUCT_TYPE.WATCHTOWER;
-      else if (pickVal < 0.60) type = STRUCT_TYPE.CABIN;
-      else if (pickVal < 0.84) type = STRUCT_TYPE.WAYSTONE;
+      if (pickVal < 0.26) { type = STRUCT_TYPE.MINESHAFT; radius = 24; }
+      else if (pickVal < 0.48) type = STRUCT_TYPE.WATCHTOWER;
+      else if (pickVal < 0.70) type = STRUCT_TYPE.CABIN;
+      else if (pickVal < 0.88) type = STRUCT_TYPE.WAYSTONE;
       else {
         type = STRUCT_TYPE.CRYSTAL_VAULT;
         y = 14 + Math.floor(hashCoords(this.seed, rx, rz, 404) * 10);
       }
     }
 
-    const st = { rx, rz, x: wx, y, z: wz, type, radius: 12 };
+    const st = { rx, rz, x: wx, y, z: wz, type, radius };
     this.regionCache.set(key, st);
     return st;
   }
@@ -545,6 +584,232 @@ export class StructureManager {
       }
       setB(sx, sy, sz, B.DIAMOND_ORE);
       placeChest(sx, sy + 1, sz, type);
+      return;
+    }
+
+    if (type === STRUCT_TYPE.MINESHAFT) {
+      // 1. Visible Surface Minehead Gantry + Supply Station + Vertical Ladder Shaft down to y=18!
+      const baseY = 18;
+      for (let dx = -4; dx <= 4; dx++) {
+        for (let dz = -4; dz <= 4; dz++) {
+          fillFoundation(sx + dx, sy, sz + dz, B.COBBLESTONE);
+          const edge = Math.abs(dx) === 4 || Math.abs(dz) === 4;
+          setB(sx + dx, sy, sz + dz, edge ? B.STONE_BRICKS : B.COBBLESTONE);
+          for (let y = 1; y <= 6; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
+        }
+      }
+      // Corner timber A-frame gantry pillars & overhead minehead pulley roof
+      for (const [px, pz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+        for (let y = 1; y <= 5; y++) setB(sx + px, sy + y, sz + pz, B.OAK_LOG);
+      }
+      for (let dx = -3; dx <= 3; dx++) {
+        setB(sx + dx, sy + 5, sz - 3, B.OAK_PLANKS);
+        setB(sx + dx, sy + 5, sz + 3, B.OAK_PLANKS);
+        for (let dz = -3; dz <= 3; dz++) {
+          if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
+            setB(sx + dx, sy + 6, sz + dz, B.ROOF_SHINGLES);
+          } else if (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) {
+            setB(sx + dx, sy + 6, sz + dz, B.OAK_PLANKS);
+          }
+        }
+      }
+      // Safety fences around minehead rim + surface supply station (Chest with Ore Scanner!)
+      for (let dx = -3; dx <= 3; dx++) {
+        if (dx !== 0) setB(sx + dx, sy + 1, sz + 3, B.OAK_FENCE);
+        setB(sx + dx, sy + 1, sz - 3, B.OAK_FENCE);
+      }
+      setB(sx - 2, sy + 1, sz - 2, B.CRAFTING_TABLE);
+      setB(sx - 1, sy + 1, sz - 2, B.FURNACE_LIT);
+      placeChest(sx + 2, sy + 1, sz - 2, type);
+      setB(sx - 2, sy + 4, sz + 3, B.LANTERN);
+      setB(sx + 2, sy + 4, sz + 3, B.LANTERN);
+      setB(sx, sy + 5, sz, B.LANTERN);
+      // Surface iron rail lead-in
+      for (let dz = 1; dz <= 4; dz++) setB(sx + 1, sy + 1, sz + dz, B.RAIL);
+
+      // 2. Vertical 2x1 Timber-Lined Ladder Shaft descending straight from surface (sy) to underground hub (baseY=18)
+      for (let y = baseY; y <= sy; y++) {
+        for (let dx = -1; dx <= 2; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const isShaft = (dx === 0 || dx === 1) && dz === 0;
+            if (isShaft) {
+              setB(sx + dx, y, sz + dz, B.AIR);
+            } else if (y > baseY + 3 && y < sy) {
+              const corner = (dx === -1 || dx === 2) && (dz === -1 || dz === 1);
+              setB(sx + dx, y, sz + dz, corner ? B.OAK_LOG : B.COBBLESTONE);
+            }
+          }
+        }
+        // Solid timber column at (sx, y, sz - 1) so the ladder mounts cleanly all the way down
+        setB(sx, y, sz - 1, B.OAK_LOG);
+        setB(sx, y, sz, B.LADDER);
+        if ((y - baseY) % 5 === 2 && y < sy - 1) {
+          setB(sx + 1, y, sz, B.TORCH);
+        }
+      }
+
+      // 3. Underground Central Mining Hub (y = 17..22)
+      for (let y = baseY - 1; y <= baseY + 4; y++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          for (let dz = -4; dz <= 4; dz++) {
+            const onWall = Math.abs(dx) === 4 || Math.abs(dz) === 4;
+            if (y === baseY - 1) {
+              setB(sx + dx, y, sz + dz, (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) ? B.OAK_PLANKS : B.COBBLESTONE);
+            } else if (y === baseY + 4) {
+              // Keep vertical shaft open at (0,0) & (1,0)
+              if ((dx === 0 || dx === 1) && dz === 0) continue;
+              setB(sx + dx, y, sz + dz, (dx === 0 || dz === 0) ? B.OAK_LOG : B.STONE);
+            } else if (onWall) {
+              // Leave 3x3 doorways open into the 4 cardinal mineshaft tunnels
+              const inDoor = (Math.abs(dx) <= 1 || Math.abs(dz) <= 1) && y >= baseY && y <= baseY + 2;
+              if (inDoor) {
+                setB(sx + dx, y, sz + dz, B.AIR);
+              } else {
+                const corner = Math.abs(dx) === 4 && Math.abs(dz) === 4;
+                setB(sx + dx, y, sz + dz, corner ? B.OAK_LOG : B.STONE);
+              }
+            } else {
+              // Preserve ladder shaft column
+              if (dx === 0 && dz === -1) setB(sx + dx, y, sz + dz, B.OAK_LOG);
+              else if (dx === 0 && dz === 0) setB(sx + dx, y, sz + dz, B.LADDER);
+              else setB(sx + dx, y, sz + dz, B.AIR);
+            }
+          }
+        }
+      }
+      // Hub furniture & lighting
+      setB(sx - 3, baseY, sz - 3, B.CRAFTING_TABLE);
+      setB(sx - 2, baseY, sz - 3, B.FURNACE_LIT);
+      placeChest(sx + 3, baseY, sz - 3, type);
+      setB(sx - 3, baseY + 3, sz - 3, B.LANTERN);
+      setB(sx + 3, baseY + 3, sz - 3, B.LANTERN);
+      setB(sx - 3, baseY + 3, sz + 3, B.LANTERN);
+      setB(sx + 3, baseY + 3, sz + 3, B.LANTERN);
+      setB(sx + 3, baseY, sz + 3, B.REDSTONE_LAMP_LIT);
+
+      // 4. Four Branching Abandoned Mineshaft Tunnels with Oak Fence Arches, Iron Rails, Cobwebs & Exposed Ore Veins!
+      const orePalette = [
+        B.COAL_ORE, B.IRON_ORE, B.IRON_ORE, B.LAPIS_ORE, B.REDSTONE_ORE,
+        B.GOLD_ORE, B.EMERALD_ORE, B.DIAMOND_ORE, B.AMETHYST_ORE,
+      ];
+      const dirs = [
+        { dx: 1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault' },
+        { dx: -1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault' },
+        { dx: 0, dz: 1, px: 1, pz: 0, len: 18, endKind: 'quarry' },
+        { dx: 0, dz: -1, px: 1, pz: 0, len: 19, endKind: 'spawner' },
+      ];
+
+      for (let di = 0; di < dirs.length; di++) {
+        const dir = dirs[di];
+        for (let step = 4; step <= dir.len; step++) {
+          const cx = sx + dir.dx * step;
+          const cz = sz + dir.dz * step;
+
+          // Carve 3-wide x 3-tall tunnel + oak plank walkway + studded ore walls
+          for (let side = -2; side <= 2; side++) {
+            const tx = cx + dir.px * side;
+            const tz = cz + dir.pz * side;
+            const isWall = Math.abs(side) === 2;
+            if (isWall) {
+              for (let y = baseY; y <= baseY + 2; y++) {
+                const h = hashCoords(this.seed, tx + y * 7, tz - y * 3, 911 + di);
+                if (h > 0.78) {
+                  const oreId = orePalette[((h * 97) | 0) % orePalette.length];
+                  setB(tx, y, tz, oreId);
+                }
+              }
+            } else {
+              // Plank floor & stone ceiling
+              setB(tx, baseY - 1, tz, Math.abs(side) === 0 || step % 2 === 0 ? B.OAK_PLANKS : B.COBBLESTONE);
+              setB(tx, baseY, tz, B.AIR);
+              setB(tx, baseY + 1, tz, B.AIR);
+              setB(tx, baseY + 2, tz, B.AIR);
+              const ceilH = hashCoords(this.seed, tx, tz, 937 + di);
+              if (ceilH > 0.86) {
+                setB(tx, baseY + 3, tz, orePalette[((ceilH * 83) | 0) % orePalette.length]);
+              }
+            }
+          }
+
+          // Continuous steel railway down center of tunnel
+          if (step <= dir.len - 2) {
+            setB(cx, baseY, cz, B.RAIL);
+          }
+
+          // Classic Mineshaft Wooden Support Arches every 4 blocks (Oak Fence posts + Oak Plank beam + hanging Lantern / floor Torch)
+          if (step % 4 === 2 && step < dir.len - 1) {
+            setB(cx - dir.px, baseY, cz - dir.pz, B.OAK_FENCE);
+            setB(cx - dir.px, baseY + 1, cz - dir.pz, B.OAK_FENCE);
+            setB(cx + dir.px, baseY, cz + dir.pz, B.OAK_FENCE);
+            setB(cx + dir.px, baseY + 1, cz + dir.pz, B.OAK_FENCE);
+            setB(cx - dir.px, baseY + 2, cz - dir.pz, B.OAK_PLANKS);
+            setB(cx, baseY + 2, cz, B.OAK_PLANKS);
+            setB(cx + dir.px, baseY + 2, cz + dir.pz, B.OAK_PLANKS);
+            if (step % 8 === 2) {
+              setB(cx, baseY + 1, cz, B.LANTERN);
+            }
+          } else if (step % 8 === 6 && step < dir.len - 1) {
+            setB(cx + dir.px, baseY, cz + dir.pz, B.TORCH);
+          }
+
+          // Atmospheric Cobwebs in upper tunnel corners
+          if (step % 4 === 0 && step >= 8 && step < dir.len - 1) {
+            const sideSign = ((step >> 2) & 1) ? 1 : -1;
+            setB(cx + dir.px * sideSign, baseY + 2, cz + dir.pz * sideSign, B.COBWEB);
+          }
+        }
+
+        // Specialized Chamber at the end of each Mineshaft branch!
+        const ex = sx + dir.dx * dir.len;
+        const ez = sz + dir.dz * dir.len;
+        if (dir.endKind === 'spawner') {
+          // Monster Spawner & Moss Stone Treasure Dungeon Alcove
+          for (let ox = -2; ox <= 2; ox++) {
+            for (let oz = -2; oz <= 2; oz++) {
+              const bx = ex + ox, bz = ez + oz;
+              const wall = Math.abs(ox) === 2 || Math.abs(oz) === 2;
+              setB(bx, baseY - 1, bz, (ox + oz) % 2 === 0 ? B.MOSS_STONE : B.COBBLESTONE);
+              for (let y = baseY; y <= baseY + 3; y++) {
+                if (wall && !(ox === 0 && oz === 2 && y <= baseY + 2)) {
+                  const isOre = y === baseY + 1 && Math.abs(ox) === 1 && oz === -2;
+                  setB(bx, y, bz, isOre ? B.DIAMOND_ORE : ((ox + oz + y) % 3 === 0 ? B.MOSS_STONE : B.STONE_BRICKS));
+                } else {
+                  setB(bx, y, bz, B.AIR);
+                }
+              }
+            }
+          }
+          setB(ex, baseY, ez, B.SPAWNER);
+          setB(ex - 1, baseY + 2, ez - 1, B.COBWEB);
+          setB(ex + 1, baseY + 2, ez - 1, B.COBWEB);
+          setB(ex - 1, baseY, ez + 2, B.IRON_BARS);
+          setB(ex + 1, baseY, ez + 2, B.IRON_BARS);
+          placeChest(ex, baseY, ez - 1, type);
+          setB(ex, baseY + 3, ez, B.LANTERN);
+        } else if (dir.endKind === 'oreVault') {
+          // Rich Exposed Multi-Ore Face + Miner's Supply Chest
+          const bx = ex + dir.dx;
+          const bz = ez + dir.dz;
+          setB(bx, baseY, bz, B.DIAMOND_ORE);
+          setB(bx, baseY + 1, bz, B.EMERALD_ORE);
+          setB(bx + dir.px, baseY, bz + dir.pz, B.REDSTONE_ORE);
+          setB(bx - dir.px, baseY, bz - dir.pz, B.LAPIS_ORE);
+          setB(bx + dir.px, baseY + 1, bz + dir.pz, B.GOLD_ORE);
+          setB(bx - dir.px, baseY + 1, bz - dir.pz, B.IRON_ORE);
+          placeChest(ex - dir.dx, baseY, ez - dir.dz, type);
+          setB(ex, baseY + 2, ez, B.LANTERN);
+        } else if (dir.endKind === 'quarry') {
+          // Bouncy Slime Cushion + Illuminated Redstone Lamp Excavation Bay
+          setB(ex, baseY - 1, ez, B.SLIME_BLOCK);
+          setB(ex + dir.px, baseY - 1, ez + dir.pz, B.SLIME_BLOCK);
+          setB(ex - dir.px, baseY - 1, ez - dir.pz, B.SLIME_BLOCK);
+          setB(ex, baseY + 2, ez, B.REDSTONE_LAMP_LIT);
+          setB(ex + dir.dx, baseY, ez + dir.dz, B.AMETHYST_ORE);
+          setB(ex + dir.dx, baseY + 1, ez + dir.dz, B.EMERALD_ORE);
+          setB(ex + dir.px, baseY, ez + dir.pz, B.REDSTONE_ORE);
+        }
+      }
+      return;
     }
   }
 }

@@ -130,10 +130,23 @@ export class AethercraftGame {
     this.requestPointerLock();
 
     const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
+    // Seed a couple of nearby wildlife/mobs so the world feels immediately alive!
+    if (this.renderer.entities.length < 4) {
+      const px = this.player.x, py = this.player.y, pz = this.player.z;
+      if (py < 28) {
+        this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
+        this.renderer.entities.push(this.renderer._makeMob('spider', px - 5, 18, pz - 3));
+      } else {
+        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 6), Math.floor(pz - 5));
+        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 6), Math.floor(pz - 4));
+        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 6, c1.height + 1, pz - 5));
+        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 6, c2.height + 1, pz - 4));
+      }
+    }
     setTimeout(() => {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
-        this.ui.showToast('Punch trees for Wood · Press E to Craft · Explore nearby Watchtower');
+        this.ui.showToast('LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
       }
     }, 500);
   }
@@ -435,6 +448,9 @@ export class AethercraftGame {
       }
 
       if (e.button === 0) {
+        if (this.player.targetEntity) {
+          this.player.attackEntity(this.player.targetEntity);
+        }
         this.input.mining = true;
         this.input.dragging = !this.isPointerLocked;
         this.input.dragMoved = false;
@@ -556,7 +572,7 @@ export class AethercraftGame {
       const yaw = Math.atan2(dx, dz);
       const pitch = Math.atan2(dy, Math.hypot(dx, dz));
 
-      this.renderer.updateParticlesAndWildlife(dt, [camX, camY, camZ], this.world, this.renderer.skyState.dayFactor);
+      this.renderer.updateParticlesAndWildlife(dt, [camX, camY, camZ], this.world, this.renderer.skyState.dayFactor, null);
       this.renderer.render(this.world, null, {
         pos: [camX, camY, camZ],
         yaw,
@@ -577,7 +593,7 @@ export class AethercraftGame {
       const uiOpen = this.ui.activeModal !== null;
       this.player.update(dt, this.input, uiOpen);
       tickFurnaces(this.world, dt);
-      this.renderer.updateParticlesAndWildlife(dt, this.player.getEyePos(), this.world, this.renderer.skyState.dayFactor);
+      this.renderer.updateParticlesAndWildlife(dt, this.player.getEyePos(), this.world, this.renderer.skyState.dayFactor, this.player);
       this.audio.tickAmbientMusic(dt, this.renderer.skyState.dayFactor);
 
       // Periodic autosave every 30s

@@ -647,6 +647,51 @@ export class Renderer {
     }
   }
 
+  spawnHitParticles(wx, wy, wz, color = [0.98, 0.3, 0.25], count = 10) {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: wx + (Math.random() - 0.5) * 0.45,
+        y: wy + (Math.random() - 0.5) * 0.45,
+        z: wz + (Math.random() - 0.5) * 0.45,
+        vx: (Math.random() - 0.5) * 5.2,
+        vy: 1.5 + Math.random() * 3.8,
+        vz: (Math.random() - 0.5) * 5.2,
+        size: 0.09 + Math.random() * 0.08,
+        color,
+        emissive: 0.9,
+        gravity: 9.5,
+        life: 0.4 + Math.random() * 0.35,
+        maxLife: 0.75,
+      });
+    }
+  }
+
+  spawnSonarTrail(fromPos, toPos, color = [0.22, 0.96, 1.0]) {
+    const dx = toPos[0] - fromPos[0];
+    const dy = toPos[1] - fromPos[1];
+    const dz = toPos[2] - fromPos[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const ux = dx / len, uy = dy / len, uz = dz / len;
+    const steps = 16;
+    for (let i = 1; i <= steps; i++) {
+      const dist = Math.min(len, 1.0 + i * 0.65);
+      this.particles.push({
+        x: fromPos[0] + ux * dist + (Math.random() - 0.5) * 0.14,
+        y: fromPos[1] - 0.15 + uy * dist + (Math.random() - 0.5) * 0.14,
+        z: fromPos[2] + uz * dist + (Math.random() - 0.5) * 0.14,
+        vx: ux * 2.2,
+        vy: uy * 2.2,
+        vz: uz * 2.2,
+        size: 0.11 + (i === steps ? 0.07 : 0),
+        color,
+        emissive: 2.4,
+        gravity: 0.0,
+        life: 1.6 + i * 0.06,
+        maxLife: 2.2,
+      });
+    }
+  }
+
   _blockApproxColor(id) {
     const map = {
       [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.STONE]: [0.55, 0.57, 0.60],
@@ -654,14 +699,53 @@ export class Renderer {
       [B.SAKURA_LEAVES]: [0.96, 0.64, 0.78], [B.AUTUMN_LEAVES]: [0.88, 0.44, 0.16],
       [B.SNOW_BLOCK]: [0.94, 0.97, 1.0], [B.AMETHYST_BLOCK]: [0.76, 0.42, 0.98],
       [B.GOLD_BLOCK]: [0.98, 0.80, 0.24], [B.DIAMOND_ORE]: [0.35, 0.92, 0.95], [B.TNT]: [0.86, 0.22, 0.18],
+      [B.LAPIS_ORE]: [0.22, 0.48, 0.95], [B.REDSTONE_ORE]: [0.95, 0.22, 0.20], [B.EMERALD_ORE]: [0.20, 0.88, 0.42],
+      [B.SLIME_BLOCK]: [0.48, 0.90, 0.38], [B.PUMPKIN]: [0.90, 0.50, 0.12], [B.MELON]: [0.55, 0.80, 0.28],
+      [B.NETHERRACK]: [0.58, 0.22, 0.20], [B.END_STONE]: [0.88, 0.86, 0.62], [B.PURPUR]: [0.70, 0.48, 0.74],
     };
     return map[id] || [0.62, 0.62, 0.66];
   }
 
-  updateParticlesAndWildlife(dt, playerPos, world, dayFactor) {
+  _makeMob(kind, x, y, z, extra = {}) {
+    const specs = {
+      deer:     { name: 'Forest Deer',       hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
+      sheep:    { name: 'Highland Sheep',    hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
+      cow:      { name: 'Meadow Cow',        hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
+      pig:      { name: 'Wild Pig',          hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
+      bird:     { name: 'Sky Gull',          hp: 4,  hostile: false, radius: 0.52, height: 0.55, color: [0.92, 0.94, 0.98] },
+      fish:     { name: 'Tropical Reef Fish',hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
+      zombie:   { name: 'Cave Zombie',       hp: 18, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
+      spider:   { name: 'Cave Spider',       hp: 12, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
+      skeleton: { name: 'Mine Skeleton',     hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+    };
+    const sp = specs[kind] || specs.sheep;
+    return {
+      kind,
+      name: sp.name,
+      hp: sp.hp,
+      maxHp: sp.hp,
+      hostile: sp.hostile,
+      radius: sp.radius,
+      height: sp.height,
+      x, y, z,
+      vx: 0, vy: 0, vz: 0,
+      yaw: Math.random() * Math.PI * 2,
+      phase: Math.random() * 6.28,
+      walkTimer: 2 + Math.random() * 4,
+      moving: true,
+      hurtTimer: 0,
+      fleeTimer: 0,
+      attackCooldown: 0,
+      color: sp.color,
+      ...extra,
+    };
+  }
+
+  updateParticlesAndWildlife(dt, playerPos, world, dayFactor, player = null) {
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
 
-    const isSubmerged = playerPos[1] < SEA_LEVEL + 0.1;
+    const isSubmerged = playerPos[1] < SEA_LEVEL + 0.1 && world.getBlock(Math.floor(playerPos[0]), Math.floor(playerPos[1]), Math.floor(playerPos[2])) === B.WATER;
+    const isUnderground = !isSubmerged && playerPos[1] < 29;
 
     // Ambient underwater bubbles & sunlit plankton motes when diving!
     if (isSubmerged && this.particles.length < 160 && Math.random() < dt * 28) {
@@ -687,7 +771,7 @@ export class Renderer {
     }
 
     // Ambient atmospheric particles (Sakura petals, Alpine snow, Dusk Fireflies)
-    if (!isSubmerged && this.particles.length < 140 && Math.random() < dt * 18) {
+    if (!isSubmerged && !isUnderground && this.particles.length < 140 && Math.random() < dt * 18) {
       const px = playerPos[0] + (Math.random() - 0.5) * 28;
       const pz = playerPos[2] + (Math.random() - 0.5) * 28;
       const bio = world.getBiomeAt(Math.floor(px), Math.floor(pz));
@@ -731,73 +815,108 @@ export class Renderer {
       }
     }
 
-    // Maintain living ambient voxel wildlife (Tropical Reef Fish, Forest Deer/Sheep, Soaring Birds)
-    if (this.entities.length < 22 && Math.random() < dt * 4.0) {
+    // Maintain living voxel wildlife & hostile cave/mineshaft/night mobs!
+    if (this.entities.length < 26 && Math.random() < dt * 5.0) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = isSubmerged ? (5 + Math.random() * 14) : (14 + Math.random() * 28);
+      const dist = isSubmerged ? (5 + Math.random() * 14) : isUnderground ? (7 + Math.random() * 14) : (8 + Math.random() * 24);
       const ex = playerPos[0] + Math.cos(ang) * dist;
       const ez = playerPos[2] + Math.sin(ang) * dist;
-      const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
-      if (col.height <= SEA_LEVEL - 2) {
-        // Schooling colorful Tropical Reef Fish!
-        const fishPalettes = [
-          [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]], // Clownfish orange & white
-          [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]], // Regal Blue Tang & yellow tail
-          [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]], // Golden Butterflyfish
-          [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]], // Coral Turquoise Damselfish
-        ];
-        const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
-        const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
-        this.entities.push({
-          kind: 'fish',
-          x: ex, y: Math.min(SEA_LEVEL - 0.65, fishY), z: ez,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6.28,
-          speed: 1.6 + Math.random() * 1.3,
-          turn: (Math.random() - 0.5) * 0.9,
-          color: pal[0],
-          accent: pal[1],
-        });
-      } else if (!isSubmerged && Math.random() < 0.36) {
-        this.entities.push({
-          kind: 'bird',
-          x: ex, y: Math.max(SEA_LEVEL + 16, col.height + 14 + Math.random() * 10), z: ez,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6.28,
-          speed: 4.5 + Math.random() * 2.0,
-          turn: (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.25),
-          color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
-        });
-      } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== 6) {
-        const isDeer = Math.random() > 0.45;
-        this.entities.push({
-          kind: isDeer ? 'deer' : 'sheep',
-          x: ex, y: col.height + 1.0, z: ez,
-          yaw: Math.random() * Math.PI * 2,
-          phase: Math.random() * 6.28,
-          walkTimer: 2 + Math.random() * 4,
-          moving: true,
-          color: isDeer ? [0.64, 0.44, 0.26] : [0.92, 0.90, 0.86],
-        });
+
+      if (isUnderground) {
+        // Spawn hostile Cave Zombies, Cave Spiders & Mine Skeletons in open mineshaft/cave floors!
+        const bx = Math.floor(ex), bz = Math.floor(ez);
+        for (let dy = -3; dy <= 3; dy++) {
+          const sy = Math.floor(playerPos[1] - 1.5) + dy;
+          if (sy < 3 || sy > 28) continue;
+          const bFloor = world.getBlock(bx, sy - 1, bz);
+          const bFeet = world.getBlock(bx, sy, bz);
+          const bHead = world.getBlock(bx, sy + 1, bz);
+          if (BLOCKS[bFloor]?.solid && !BLOCKS[bFeet]?.solid && !BLOCKS[bHead]?.solid && bFeet !== B.WATER && bFeet !== B.LAVA) {
+            const hKind = Math.random() < 0.42 ? 'zombie' : (Math.random() < 0.55 ? 'spider' : 'skeleton');
+            this.entities.push(this._makeMob(hKind, bx + 0.5, sy, bz + 0.5));
+            break;
+          }
+        }
+      } else {
+        const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
+        if (col.height <= SEA_LEVEL - 2) {
+          const fishPalettes = [
+            [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]],
+            [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]],
+            [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]],
+            [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]],
+          ];
+          const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
+          const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
+          this.entities.push(this._makeMob('fish', ex, Math.min(SEA_LEVEL - 0.65, fishY), ez, {
+            speed: 1.6 + Math.random() * 1.3,
+            turn: (Math.random() - 0.5) * 0.9,
+            color: pal[0],
+            accent: pal[1],
+          }));
+        } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.52 && col.height > SEA_LEVEL + 1) {
+          // Hostile nocturnal mobs outdoors at night!
+          const hKind = Math.random() < 0.45 ? 'zombie' : (Math.random() < 0.55 ? 'skeleton' : 'spider');
+          this.entities.push(this._makeMob(hKind, ex, col.height + 1.0, ez));
+        } else if (!isSubmerged && Math.random() < 0.22) {
+          this.entities.push(this._makeMob('bird', ex, Math.max(SEA_LEVEL + 15, col.height + 13 + Math.random() * 10), ez, {
+            speed: 4.5 + Math.random() * 2.0,
+            turn: (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.25),
+            color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
+          }));
+        } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== 6) {
+          const r = Math.random();
+          const kind = r < 0.28 ? 'deer' : r < 0.56 ? 'sheep' : r < 0.80 ? 'cow' : 'pig';
+          this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
+        }
       }
     }
 
-    // Tick entities
+    // Tick entity AI, knockback physics & melee combat
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
-      if (Math.hypot(e.x - playerPos[0], e.z - playerPos[2]) > 82) {
+      const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
+      if (distPlayer > 82 || e.hp <= 0) {
         this.entities.splice(i, 1);
         continue;
       }
-      e.phase += dt * 6.0;
+      e.phase += dt * (e.fleeTimer > 0 ? 11.0 : 6.0);
+      if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
+      if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - dt);
+      if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+
+      // Apply knockback & gravity velocity
+      const hasKnock = Math.abs(e.vx) > 0.08 || Math.abs(e.vz) > 0.08 || Math.abs(e.vy) > 0.08;
+      if (hasKnock) {
+        const kx = e.x + e.vx * dt;
+        const kz = e.z + e.vz * dt;
+        if (!BLOCKS[world.getBlock(Math.floor(kx), Math.floor(e.y + 0.3), Math.floor(e.z))]?.solid) e.x = kx;
+        if (!BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.3), Math.floor(kz))]?.solid) e.z = kz;
+        e.vx *= Math.max(0, 1 - dt * 5.2);
+        e.vz *= Math.max(0, 1 - dt * 5.2);
+        if (e.kind !== 'bird' && e.kind !== 'fish') {
+          e.vy -= 18.0 * dt;
+          const ky = e.y + e.vy * dt;
+          if (e.vy < 0 && BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(ky), Math.floor(e.z))]?.solid) {
+            e.y = Math.floor(ky) + 1.0;
+            e.vy = 0;
+          } else {
+            e.y = Math.max(2, ky);
+          }
+        } else {
+          e.y += e.vy * dt;
+          e.vy *= Math.max(0, 1 - dt * 4.0);
+        }
+      }
+
       if (e.kind === 'fish') {
         e.yaw += e.turn * dt;
         if (Math.random() < dt * 0.5) e.turn = (Math.random() - 0.5) * 1.4;
-        const nx = e.x + Math.sin(e.yaw) * e.speed * dt;
-        const nz = e.z + Math.cos(e.yaw) * e.speed * dt;
+        const sp = e.fleeTimer > 0 ? e.speed * 2.2 : e.speed;
+        const nx = e.x + Math.sin(e.yaw) * sp * dt;
+        const nz = e.z + Math.cos(e.yaw) * sp * dt;
         const ny = Math.min(SEA_LEVEL - 0.65, e.y + Math.sin(e.phase * 0.4) * 0.22 * dt);
-        const nb = world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz));
-        if (nb === B.WATER) {
+        if (world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)) === B.WATER) {
           e.x = nx; e.y = ny; e.z = nz;
         } else {
           e.yaw += Math.PI * 0.75;
@@ -808,25 +927,45 @@ export class Renderer {
         e.z += Math.cos(e.yaw) * e.speed * dt;
         e.y += Math.sin(e.phase * 0.35) * 0.4 * dt;
       } else {
-        e.walkTimer -= dt;
-        if (e.walkTimer <= 0) {
-          e.moving = !e.moving;
-          e.walkTimer = e.moving ? (2 + Math.random() * 4) : (1.5 + Math.random() * 3);
-          e.yaw += (Math.random() - 0.5) * 2.2;
+        let moveSpeed = 1.45;
+        const dyP = Math.abs((playerPos[1] - 1.5) - e.y);
+
+        if (e.hostile && distPlayer < 16 && dyP < 5) {
+          // Chase player & strike if in melee reach (Survival mode)
+          e.yaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+          e.moving = distPlayer > 1.35;
+          moveSpeed = e.kind === 'spider' ? 3.1 : 2.35;
+          if (player && !player.creative && distPlayer < 1.85 && dyP < 1.8 && e.attackCooldown <= 0) {
+            e.attackCooldown = 1.25;
+            player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+          }
+        } else if (e.fleeTimer > 0) {
+          // Flee away from player when struck!
+          e.yaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
+          e.moving = true;
+          moveSpeed = 3.8;
+        } else {
+          e.walkTimer -= dt;
+          if (e.walkTimer <= 0) {
+            e.moving = !e.moving;
+            e.walkTimer = e.moving ? (2 + Math.random() * 4) : (1.5 + Math.random() * 3);
+            e.yaw += (Math.random() - 0.5) * 2.2;
+          }
         }
-        if (e.moving) {
-          const nx = e.x + Math.sin(e.yaw) * 1.45 * dt;
-          const nz = e.z + Math.cos(e.yaw) * 1.45 * dt;
+
+        if (e.moving && Math.abs(e.vx) < 1.0 && Math.abs(e.vz) < 1.0) {
+          const nx = e.x + Math.sin(e.yaw) * moveSpeed * dt;
+          const nz = e.z + Math.cos(e.yaw) * moveSpeed * dt;
           const bHere = world.getBlock(Math.floor(nx), Math.floor(e.y), Math.floor(nz));
           const bAbove = world.getBlock(Math.floor(nx), Math.floor(e.y + 1), Math.floor(nz));
           const bBelow = world.getBlock(Math.floor(nx), Math.floor(e.y - 1), Math.floor(nz));
-          if (bHere === B.WATER || bBelow === B.WATER) {
+          if (bHere === B.WATER || bBelow === B.WATER || bHere === B.LAVA || bBelow === B.LAVA) {
             e.yaw += Math.PI * 0.7;
           } else if (bHere !== B.AIR && BLOCKS[bHere]?.solid && (!BLOCKS[bAbove]?.solid)) {
             e.x = nx; e.z = nz; e.y += 1;
           } else if (!BLOCKS[bHere]?.solid) {
             e.x = nx; e.z = nz;
-            if (!BLOCKS[bBelow]?.solid && e.y > SEA_LEVEL) e.y -= 1;
+            if (!BLOCKS[bBelow]?.solid && e.y > 2) e.y -= 1;
           } else {
             e.yaw += 1.5;
           }
@@ -1204,39 +1343,89 @@ export class Renderer {
       pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
     }
 
-    // Living Wildlife Entities
+    // Living Wildlife & Hostile Mob Entities (with red combat hit-flash!)
     for (const e of this.entities) {
+      const hurt = e.hurtTimer > 0;
+      const tint = (c) => hurt ? [1.0, 0.24, 0.20] : c;
+      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+      const rx = Math.cos(e.yaw), rz = -Math.sin(e.yaw);
+
       if (e.kind === 'fish') {
         const wag = Math.sin(e.phase * 2.6) * 0.28;
-        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-        // Sculpted fish body, dorsal stripe, and swishing tail fin
-        pushBox(verts, e.x, e.y, e.z, 0.14, 0.22, 0.44, e.yaw, e.color);
-        pushBox(verts, e.x + fx * 0.04, e.y + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, e.accent);
-        pushBox(verts, e.x - fx * 0.28, e.y, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, e.accent);
+        pushBox(verts, e.x, e.y, e.z, 0.14, 0.22, 0.44, e.yaw, tint(e.color));
+        pushBox(verts, e.x + fx * 0.04, e.y + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, tint(e.accent || e.color));
+        pushBox(verts, e.x - fx * 0.28, e.y, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, tint(e.accent || e.color));
       } else if (e.kind === 'bird') {
         const flap = Math.sin(e.phase * 2.2) * 0.25;
-        pushBox(verts, e.x, e.y, e.z, 0.32, 0.22, 0.55, e.yaw, e.color);
-        const lx = Math.cos(e.yaw) * 0.45, lz = -Math.sin(e.yaw) * 0.45;
-        pushBox(verts, e.x + lx, e.y + flap, e.z + lz, 0.65, 0.08, 0.28, e.yaw, e.color);
-        pushBox(verts, e.x - lx, e.y + flap, e.z - lz, 0.65, 0.08, 0.28, e.yaw, e.color);
+        pushBox(verts, e.x, e.y, e.z, 0.32, 0.22, 0.55, e.yaw, tint(e.color));
+        pushBox(verts, e.x + rx * 0.45, e.y + flap, e.z + rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+        pushBox(verts, e.x - rx * 0.45, e.y + flap, e.z - rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+      } else if (e.kind === 'zombie') {
+        const swing = e.moving ? Math.sin(e.phase) * 0.16 : 0;
+        const skin = tint([0.34, 0.62, 0.32]);
+        const shirt = tint([0.16, 0.52, 0.58]);
+        const pants = tint([0.24, 0.24, 0.46]);
+        // Head + outstretched arms + torso + legs
+        pushBox(verts, e.x, e.y + 1.56, e.z, 0.46, 0.46, 0.46, e.yaw, skin);
+        pushBox(verts, e.x, e.y + 1.00, e.z, 0.50, 0.66, 0.28, e.yaw, shirt);
+        pushBox(verts, e.x + fx * 0.36 + rx * 0.34, e.y + 1.18, e.z + fz * 0.36 + rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
+        pushBox(verts, e.x + fx * 0.36 - rx * 0.34, e.y + 1.18, e.z + fz * 0.36 - rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
+        pushBox(verts, e.x + rx * 0.13 + fx * swing, e.y + 0.34, e.z + rz * 0.13 + fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+        pushBox(verts, e.x - rx * 0.13 - fx * swing, e.y + 0.34, e.z - rz * 0.13 - fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+      } else if (e.kind === 'skeleton') {
+        const swing = e.moving ? Math.sin(e.phase) * 0.16 : 0;
+        const bone = tint([0.88, 0.87, 0.82]);
+        const rib = tint([0.62, 0.62, 0.58]);
+        pushBox(verts, e.x, e.y + 1.56, e.z, 0.44, 0.44, 0.44, e.yaw, bone);
+        pushBox(verts, e.x, e.y + 1.02, e.z, 0.42, 0.62, 0.22, e.yaw, rib);
+        pushBox(verts, e.x + fx * 0.28 + rx * 0.30, e.y + 1.16, e.z + fz * 0.28 + rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
+        pushBox(verts, e.x + fx * 0.28 - rx * 0.30, e.y + 1.16, e.z + fz * 0.28 - rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
+        pushBox(verts, e.x + rx * 0.12 + fx * swing, e.y + 0.34, e.z + rz * 0.12 + fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+        pushBox(verts, e.x - rx * 0.12 - fx * swing, e.y + 0.34, e.z - rz * 0.12 - fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+      } else if (e.kind === 'spider') {
+        const bodyCol = tint([0.18, 0.17, 0.22]);
+        const legCol = tint([0.12, 0.11, 0.16]);
+        // Wide thorax + rear abdomen + glowing crimson eyes + 8 skittering legs
+        pushBox(verts, e.x + fx * 0.22, e.y + 0.42, e.z + fz * 0.22, 0.46, 0.36, 0.48, e.yaw, bodyCol);
+        pushBox(verts, e.x - fx * 0.36, e.y + 0.48, e.z - fz * 0.36, 0.64, 0.46, 0.64, e.yaw, bodyCol);
+        pushBox(emVerts, e.x + fx * 0.46 + rx * 0.12, e.y + 0.46, e.z + fz * 0.46 + rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
+        pushBox(emVerts, e.x + fx * 0.46 - rx * 0.12, e.y + 0.46, e.z + fz * 0.46 - rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
+        for (let li = -1; li <= 1; li++) {
+          const sk = Math.sin(e.phase * 1.6 + li * 1.4) * 0.08;
+          pushBox(verts, e.x + fx * (li * 0.25) + rx * 0.56, e.y + 0.26 + sk, e.z + fz * (li * 0.25) + rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+          pushBox(verts, e.x + fx * (li * 0.25) - rx * 0.56, e.y + 0.26 - sk, e.z + fz * (li * 0.25) - rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+        }
       } else {
         const legSwing = e.moving ? Math.sin(e.phase) * 0.14 : 0;
-        const headCol = e.kind === 'deer' ? [0.58, 0.38, 0.22] : [0.28, 0.26, 0.26];
+        const isPig = e.kind === 'pig';
+        const isCow = e.kind === 'cow';
+        const headCol = tint(e.kind === 'deer' ? [0.58, 0.38, 0.22] : isCow ? [0.30, 0.20, 0.14] : isPig ? [0.96, 0.66, 0.68] : [0.28, 0.26, 0.26]);
+        const bodyY = isPig ? 0.54 : 0.68;
         // Body
-        pushBox(verts, e.x, e.y + 0.68, e.z, 0.56, 0.48, 0.96, e.yaw, e.color);
+        pushBox(verts, e.x, e.y + bodyY, e.z, isCow ? 0.64 : 0.56, isPig ? 0.44 : 0.48, isPig ? 0.86 : 0.96, e.yaw, tint(e.color));
+        // Cow white coat patches
+        if (isCow) {
+          pushBox(verts, e.x + rx * 0.08, e.y + 0.72, e.z + rz * 0.08, 0.66, 0.24, 0.36, e.yaw, tint([0.92, 0.92, 0.90]));
+        }
         // Head
-        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-        pushBox(verts, e.x + fx * 0.56, e.y + (e.kind === 'deer' ? 1.12 : 0.85), e.z + fz * 0.56, 0.34, 0.34, 0.38, e.yaw, headCol);
-        // Antlers on deer
-        if (e.kind === 'deer') {
-          pushBox(verts, e.x + fx * 0.55, e.y + 1.42, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, [0.82, 0.76, 0.64]);
+        pushBox(verts, e.x + fx * 0.54, e.y + (e.kind === 'deer' ? 1.12 : isPig ? 0.68 : 0.88), e.z + fz * 0.54, 0.34, 0.34, 0.38, e.yaw, headCol);
+        // Pig snout / Cow horns / Deer antlers
+        if (isPig) {
+          pushBox(verts, e.x + fx * 0.75, e.y + 0.62, e.z + fz * 0.75, 0.20, 0.15, 0.12, e.yaw, tint([0.88, 0.50, 0.54]));
+        } else if (isCow) {
+          pushBox(verts, e.x + fx * 0.54 + rx * 0.20, e.y + 1.08, e.z + fz * 0.54 + rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
+          pushBox(verts, e.x + fx * 0.54 - rx * 0.20, e.y + 1.08, e.z + fz * 0.54 - rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
+        } else if (e.kind === 'deer') {
+          pushBox(verts, e.x + fx * 0.55, e.y + 1.42, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, tint([0.82, 0.76, 0.64]));
         }
         // 4 Legs
-        const rx = Math.cos(e.yaw) * 0.18, rz = -Math.sin(e.yaw) * 0.18;
-        pushBox(verts, e.x + fx * 0.3 + rx, e.y + 0.24, e.z + fz * 0.3 + rz + legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x + fx * 0.3 - rx, e.y + 0.24, e.z + fz * 0.3 - rz - legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x - fx * 0.3 + rx, e.y + 0.24, e.z - fz * 0.3 + rz - legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x - fx * 0.3 - rx, e.y + 0.24, e.z - fz * 0.3 - rz + legSwing, 0.14, 0.48, 0.14, e.yaw, headCol);
+        const lx = rx * 0.18, lz = rz * 0.18;
+        const legH = isPig ? 0.34 : 0.48;
+        const legY = legH * 0.5;
+        pushBox(verts, e.x + fx * 0.28 + lx, e.y + legY, e.z + fz * 0.28 + lz + legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * 0.28 - lx, e.y + legY, e.z + fz * 0.28 - lz - legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x - fx * 0.28 + lx, e.y + legY, e.z - fz * 0.28 + lz - legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x - fx * 0.28 - lx, e.y + legY, e.z - fz * 0.28 - lz + legSwing, 0.14, legH, 0.14, e.yaw, headCol);
       }
     }
 
@@ -1369,14 +1558,29 @@ export class Renderer {
       return;
     }
 
-    // Render sculpted 3D Tool or Hand!
+    // Render sculpted 3D Tool, Ore Sonar Detector, Quarry Charge, or Hand!
     const hexToRgb = (hex) => {
       const n = parseInt((hex || '#d8dee9').slice(1), 16);
       return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
     };
 
     const parts = [];
-    if (def && def.toolType) {
+    if (def && def.special === 'scanner') {
+      // Sculpted handheld Ore Sonar Detector with vivid cyan radar display & glowing ruby antenna!
+      parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.30, 0.10], col: [0.14, 0.20, 0.28] });
+      parts.push({ pos: [0, 0.03, 0.05], scale: [0.16, 0.16, 0.025], col: [0.05, 0.78, 0.92], em: 0.55 });
+      parts.push({ pos: [0, 0.03, 0.065], scale: [0.04, 0.04, 0.015], col: [0.95, 0.82, 0.22], em: 0.65 });
+      parts.push({ pos: [0.09, 0.22, 0], scale: [0.03, 0.18, 0.03], col: [0.68, 0.74, 0.80] });
+      parts.push({ pos: [0.09, 0.32, 0], scale: [0.055, 0.055, 0.055], col: [0.96, 0.16, 0.14], em: 0.45 });
+    } else if (def && def.special === 'excavator') {
+      // Bundled Quarry Mining Charge with glowing spark fuse!
+      parts.push({ pos: [-0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+      parts.push({ pos: [0.0, 0.02, 0], scale: [0.08, 0.34, 0.08], col: [0.88, 0.24, 0.20] });
+      parts.push({ pos: [0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+      parts.push({ pos: [0.0, 0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+      parts.push({ pos: [0.0, -0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+      parts.push({ pos: [0.03, 0.22, 0], scale: [0.055, 0.055, 0.055], col: [1.0, 0.72, 0.16], em: 1.8 });
+    } else if (def && def.toolType) {
       const headCol = hexToRgb(def.color).map((v) => v * 0.74);
       const accentCol = hexToRgb(def.accent).map((v) => v * 0.68);
       const woodCol = [0.44, 0.27, 0.14];
@@ -1414,7 +1618,6 @@ export class Renderer {
     const su = this.progSolid.u;
     gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
     gl.uniform3fv(su.uSunDir, [0.45, 0.72, 0.52]);
-    gl.uniform1f(su.uEmissive, 0.0);
     gl.uniform1f(su.uAlpha, 1.0);
     gl.bindVertexArray(this.cubeVao);
 
@@ -1424,6 +1627,7 @@ export class Renderer {
       let m = M4.translate(M4.create(), base, ...part.pos);
       m = M4.scale(m, m, ...part.scale);
       gl.uniformMatrix4fv(su.uModel, false, m);
+      gl.uniform1f(su.uEmissive, part.em || 0.0);
       gl.uniform3fv(su.uSunColor, [
         sky.sunColor[0] * vmSunScale * part.col[0],
         sky.sunColor[1] * vmSunScale * part.col[1],

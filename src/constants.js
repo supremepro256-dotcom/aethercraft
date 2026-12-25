@@ -1,12 +1,13 @@
 // ============================================================================
 // AETHERCRAFT — Core Block, Item, Tool & World Constants
+// Expanded with Classic Minecraft Blocks, Ores, Mineshaft Props & Combat Gear
 // ============================================================================
 
 export const CHUNK_SIZE = 16;
 export const CHUNK_HEIGHT = 96;
 export const SEA_LEVEL = 32;
 
-// Block IDs
+// Block IDs (0..127 stored in Uint8Array chunks)
 export const B = {
   AIR: 0,
   GRASS: 1,
@@ -84,6 +85,49 @@ export const B = {
   BAMBOO: 73,
   RED_BRICK_ROOF: 74,
   SANDSTONE_BRICKS: 75,
+  // Classic Minecraft ID List Additions (minecraft-ids.grahamedgecombe.com)
+  LAPIS_ORE: 76,         // ID 21
+  LAPIS_BLOCK: 77,       // ID 22
+  REDSTONE_ORE: 78,      // ID 73
+  REDSTONE_BLOCK: 79,    // ID 152
+  EMERALD_ORE: 80,       // ID 129
+  EMERALD_BLOCK: 81,     // ID 133
+  COAL_BLOCK: 82,        // ID 173
+  QUARTZ_BLOCK: 83,      // ID 155
+  GRANITE: 84,           // ID 1:1
+  DIORITE: 85,           // ID 1:3
+  ANDESITE: 86,          // ID 1:5
+  MOSS_STONE: 87,        // ID 48
+  RAIL: 88,              // ID 66
+  COBWEB: 89,            // ID 30
+  OAK_FENCE: 90,         // ID 85
+  IRON_BARS: 91,         // ID 101
+  SPAWNER: 92,           // ID 52
+  SLIME_BLOCK: 93,       // ID 165 (bouncy!)
+  REDSTONE_LAMP: 94,     // ID 123
+  REDSTONE_LAMP_LIT: 95, // ID 124
+  PUMPKIN: 96,           // ID 86
+  JACK_O_LANTERN: 97,    // ID 91
+  MELON: 98,             // ID 103
+  HAY_BALE: 99,          // ID 170
+  SPONGE: 100,           // ID 19 (absorbs water!)
+  JUKEBOX: 101,          // ID 84 (plays melody!)
+  NOTE_BLOCK: 102,       // ID 25 (plays musical note!)
+  ENCHANT_TABLE: 103,    // ID 116
+  BEACON: 104,           // ID 138
+  NETHERRACK: 105,       // ID 87
+  SOUL_SAND: 106,        // ID 88
+  NETHER_BRICK: 107,     // ID 112
+  END_STONE: 108,        // ID 121
+  PURPUR: 109,           // ID 201
+  WOOL_WHITE: 110,       // ID 35
+  WOOL_RED: 111,         // ID 35:14
+  WOOL_BLUE: 112,        // ID 35:11
+  WOOL_YELLOW: 113,      // ID 35:4
+  WOOL_GREEN: 114,       // ID 35:13
+  WOOL_BLACK: 115,       // ID 35:15
+  BONE_BLOCK: 116,       // ID 216
+  PACKED_ICE: 117,       // ID 174
 };
 
 // Non-block Item IDs (start at 128)
@@ -119,6 +163,18 @@ export const ITEM = {
   DIAMOND_AXE: 157,
   DIAMOND_SHOVEL: 158,
   DIAMOND_SWORD: 159,
+  // New Classic Mining, Mob Loot & Ore-Finding Items
+  REDSTONE: 160,
+  LAPIS: 161,
+  EMERALD: 162,
+  STRING: 163,
+  BONE: 164,
+  RAW_MEAT: 165,
+  STEAK: 166,
+  MELON_SLICE: 167,
+  RAW_FISH: 168,
+  ORE_SCANNER: 169,      // Sonar pings nearby ore veins!
+  EXCAVATOR_CHARGE: 170, // Carves 3x3x3 mining chamber & collects ores!
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -208,22 +264,73 @@ export const TEX = {
   BAMBOO: 82,
   RED_BRICK_ROOF: 83,
   SANDSTONE_BRICKS: 84,
+  // New Classic Minecraft Textures (85..131)
+  LAPIS_ORE: 85,
+  LAPIS_BLOCK: 86,
+  REDSTONE_ORE: 87,
+  REDSTONE_BLOCK: 88,
+  EMERALD_ORE: 89,
+  EMERALD_BLOCK: 90,
+  COAL_BLOCK: 91,
+  QUARTZ_BLOCK: 92,
+  GRANITE: 93,
+  DIORITE: 94,
+  ANDESITE: 95,
+  MOSS_STONE: 96,
+  RAIL: 97,
+  COBWEB: 98,
+  IRON_BARS: 99,
+  SPAWNER: 100,
+  SLIME_BLOCK: 101,
+  REDSTONE_LAMP_OFF: 102,
+  REDSTONE_LAMP_ON: 103,
+  PUMPKIN_SIDE: 104,
+  PUMPKIN_TOP: 105,
+  PUMPKIN_FACE: 106,
+  JACK_O_LANTERN: 107,
+  MELON_SIDE: 108,
+  MELON_TOP: 109,
+  HAY_SIDE: 110,
+  HAY_TOP: 111,
+  SPONGE: 112,
+  JUKEBOX_TOP: 113,
+  JUKEBOX_SIDE: 114,
+  NOTE_BLOCK: 115,
+  ENCHANT_TOP: 116,
+  ENCHANT_SIDE: 117,
+  BEACON: 118,
+  NETHERRACK: 119,
+  SOUL_SAND: 120,
+  NETHER_BRICK: 121,
+  END_STONE: 122,
+  PURPUR: 123,
+  WOOL_WHITE: 124,
+  WOOL_RED: 125,
+  WOOL_BLUE: 126,
+  WOOL_YELLOW: 127,
+  WOOL_GREEN: 128,
+  WOOL_BLACK: 129,
+  BONE_SIDE: 130,
+  BONE_TOP: 131,
+  PACKED_ICE: 132,
 };
 
-export const NUM_TEXTURES = 85;
+export const NUM_TEXTURES = 133;
 
 // Render types
 export const RENDER = {
   SOLID: 0,
-  CUTOUT: 1,      // leaves, glass (alpha cutout)
+  CUTOUT: 1,      // leaves, spawner, iron bars
   WATER: 2,       // translucent water mesh
-  CROSS: 3,       // X-shaped flora (grass, flowers, sapling, mushroom, bamboo)
+  CROSS: 3,       // X-shaped flora & cobwebs
   TORCH: 4,       // thin glowing post
   LANTERN: 5,     // hanging/standing lantern mesh
   DOOR: 6,        // thin panel door
-  LADDER: 7,      // wall-mounted / thin climbable mesh
+  LADDER: 7,      // wall-mounted climbable mesh
   CAMPFIRE: 8,    // crossed logs + glowing embers
-  GLASS: 9,       // translucent tinted/crisp glass
+  GLASS: 9,       // translucent glass / ice / slime
+  RAIL: 10,       // flat floor railway track
+  FENCE: 11,      // wooden post & horizontal rails (Mineshaft supports & fences)
 };
 
 // Material sound groups
@@ -250,9 +357,9 @@ function defBlock(id, name, opts = {}) {
     opaque: opts.opaque ?? true,
     render: opts.render ?? RENDER.SOLID,
     hardness: opts.hardness ?? 1.2,
-    tool: opts.tool ?? 'pickaxe', // pickaxe | axe | shovel | sword | any
+    tool: opts.tool ?? 'pickaxe',
     minTier: opts.minTier ?? 0,
-    light: opts.light ?? 0,       // 0..15 block light emission
+    light: opts.light ?? 0,
     drop: opts.drop ?? id,
     dropCount: opts.dropCount ?? 1,
     mat: opts.mat ?? MAT.STONE,
@@ -261,6 +368,8 @@ function defBlock(id, name, opts = {}) {
     wind: opts.wind ?? false,
     climbable: opts.climbable ?? false,
     interactive: opts.interactive ?? false,
+    bouncy: opts.bouncy ?? false,
+    slow: opts.slow ?? false,
     texTop: opts.texTop ?? texAll,
     texBottom: opts.texBottom ?? opts.texTop ?? texAll,
     texSide: opts.texSide ?? texAll,
@@ -301,53 +410,97 @@ const registerBlocks = [
   defBlock(B.TERRACOTTA, 'Terracotta', { tex: TEX.TERRACOTTA, hardness: 1.4, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.RED_SAND, 'Red Mesa Sand', { tex: TEX.RED_SAND, hardness: 0.55, tool: 'shovel', mat: MAT.SAND, category: 'nature' }),
   defBlock(B.BASALT, 'Volcanic Basalt', { texTop: TEX.BASALT_TOP, texSide: TEX.BASALT_SIDE, texBottom: TEX.BASALT_TOP, hardness: 2.2, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.OBSIDIAN, 'Obsidian', { tex: TEX.OBSIDIAN, hardness: 6.5, tool: 'pickaxe', minTier: 2, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.OBSIDIAN, 'Obsidian', { tex: TEX.OBSIDIAN, hardness: 6.5, tool: 'pickaxe', minTier: 3, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.LAVA, 'Molten Lava', { tex: TEX.LAVA, solid: false, opaque: true, light: 15, hardness: 99, mat: MAT.WATER, category: 'nature' }),
-  defBlock(B.MAGMA, 'Magma Crust', { tex: TEX.MAGMA, light: 9, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
-  defBlock(B.COAL_ORE, 'Coal Ore', { tex: TEX.COAL_ORE, hardness: 2.2, tool: 'pickaxe', drop: ITEM.COAL, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.IRON_ORE, 'Iron Ore', { tex: TEX.IRON_ORE, hardness: 2.8, tool: 'pickaxe', minTier: 1, drop: ITEM.RAW_IRON, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.GOLD_ORE, 'Gold Ore', { tex: TEX.GOLD_ORE, hardness: 3.0, tool: 'pickaxe', minTier: 2, drop: ITEM.RAW_GOLD, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.DIAMOND_ORE, 'Diamond Ore', { tex: TEX.DIAMOND_ORE, hardness: 3.8, tool: 'pickaxe', minTier: 2, drop: ITEM.DIAMOND, mat: MAT.STONE, category: 'ores' }),
-  defBlock(B.AMETHYST_ORE, 'Amethyst Crystal Ore', { tex: TEX.AMETHYST_ORE, light: 7, hardness: 2.6, tool: 'pickaxe', drop: ITEM.AMETHYST_SHARD, dropCount: 2, mat: MAT.GLASS, category: 'ores' }),
+  defBlock(B.MAGMA, 'Magma Block', { tex: TEX.MAGMA, light: 9, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
+  defBlock(B.COAL_ORE, 'Coal Ore', { tex: TEX.COAL_ORE, hardness: 2.0, tool: 'pickaxe', minTier: 1, drop: ITEM.COAL, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.IRON_ORE, 'Iron Ore', { tex: TEX.IRON_ORE, hardness: 2.5, tool: 'pickaxe', minTier: 1, drop: ITEM.RAW_IRON, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.GOLD_ORE, 'Gold Ore', { tex: TEX.GOLD_ORE, hardness: 2.8, tool: 'pickaxe', minTier: 2, drop: ITEM.RAW_GOLD, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.DIAMOND_ORE, 'Diamond Ore', { tex: TEX.DIAMOND_ORE, hardness: 3.4, tool: 'pickaxe', minTier: 2, drop: ITEM.DIAMOND, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.AMETHYST_ORE, 'Amethyst Ore', { tex: TEX.AMETHYST_ORE, light: 7, hardness: 2.4, tool: 'pickaxe', minTier: 1, drop: ITEM.AMETHYST_SHARD, dropCount: 2, mat: MAT.GLASS, category: 'ores' }),
   defBlock(B.STONE_BRICKS, 'Stone Bricks', { tex: TEX.STONE_BRICKS, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.MOSSY_BRICKS, 'Mossy Stone Bricks', { tex: TEX.MOSSY_BRICKS, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.CARVED_STONE, 'Carved Runestone', { tex: TEX.CARVED_STONE, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.BRICKS, 'Kiln Bricks', { tex: TEX.BRICKS, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.GLASS, 'Crystal Glass', { tex: TEX.GLASS, opaque: false, render: RENDER.GLASS, hardness: 0.4, tool: 'any', mat: MAT.GLASS, category: 'blocks' }),
-  defBlock(B.CRAFTING_TABLE, 'Workbench', { texTop: TEX.CRAFTING_TOP, texSide: TEX.CRAFTING_SIDE, texBottom: TEX.OAK_PLANKS, hardness: 1.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.FURNACE, 'Smelting Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_FRONT, hardness: 2.4, tool: 'pickaxe', mat: MAT.STONE, interactive: true, category: 'utility' }),
-  defBlock(B.FURNACE_LIT, 'Active Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_LIT, hardness: 2.4, tool: 'pickaxe', drop: B.FURNACE, light: 13, mat: MAT.STONE, interactive: true, category: 'utility' }),
-  defBlock(B.CHEST, 'Storage Chest', { texTop: TEX.CHEST_TOP, texBottom: TEX.CHEST_TOP, texSide: TEX.CHEST_SIDE, texFront: TEX.CHEST_FRONT, hardness: 1.6, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.CARVED_STONE, 'Chiseled Stone', { tex: TEX.CARVED_STONE, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.BRICKS, 'Bricks', { tex: TEX.BRICKS, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.GLASS, 'Glass', { tex: TEX.GLASS, opaque: false, render: RENDER.GLASS, hardness: 0.4, tool: 'any', mat: MAT.GLASS, category: 'blocks' }),
+  defBlock(B.CRAFTING_TABLE, 'Crafting Table', { texTop: TEX.CRAFTING_TOP, texSide: TEX.CRAFTING_SIDE, texBottom: TEX.OAK_PLANKS, hardness: 1.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.FURNACE, 'Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_FRONT, hardness: 2.2, tool: 'pickaxe', mat: MAT.STONE, interactive: true, category: 'utility' }),
+  defBlock(B.FURNACE_LIT, 'Burning Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_LIT, hardness: 2.2, tool: 'pickaxe', drop: B.FURNACE, light: 13, mat: MAT.STONE, interactive: true, category: 'utility' }),
+  defBlock(B.CHEST, 'Chest', { texTop: TEX.CHEST_TOP, texBottom: TEX.CHEST_TOP, texSide: TEX.CHEST_SIDE, texFront: TEX.CHEST_FRONT, hardness: 1.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
   defBlock(B.TORCH, 'Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.1, tool: 'any', mat: MAT.WOOD, category: 'lighting' }),
   defBlock(B.LANTERN, 'Iron Lantern', { tex: TEX.LANTERN, solid: false, opaque: false, render: RENDER.LANTERN, light: 15, hardness: 1.0, tool: 'pickaxe', mat: MAT.METAL, category: 'lighting' }),
-  defBlock(B.GLOWSTONE, 'Solar Glowstone', { tex: TEX.GLOWSTONE, light: 15, hardness: 0.7, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
-  defBlock(B.SEA_LANTERN, 'Prismarine Lantern', { tex: TEX.SEA_LANTERN, light: 15, hardness: 0.9, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
+  defBlock(B.GLOWSTONE, 'Glowstone', { tex: TEX.GLOWSTONE, light: 15, hardness: 0.7, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
+  defBlock(B.SEA_LANTERN, 'Sea Lantern', { tex: TEX.SEA_LANTERN, light: 15, hardness: 0.9, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
   defBlock(B.AMETHYST_BLOCK, 'Aether Crystal', { tex: TEX.AMETHYST_BLOCK, light: 12, hardness: 1.6, tool: 'pickaxe', mat: MAT.GLASS, category: 'lighting' }),
-  defBlock(B.GOLD_BLOCK, 'Gilded Gold Block', { tex: TEX.GOLD_BLOCK, hardness: 2.8, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.IRON_BLOCK, 'Forged Iron Block', { tex: TEX.IRON_BLOCK, hardness: 3.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.DIAMOND_BLOCK, 'Faceted Diamond Block', { tex: TEX.DIAMOND_BLOCK, hardness: 4.0, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.PRISMARINE, 'Prismarine Masonry', { tex: TEX.PRISMARINE, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.BOOKSHELF, 'Scholar Bookshelf', { texTop: TEX.OAK_PLANKS, texBottom: TEX.OAK_PLANKS, texSide: TEX.BOOKSHELF, hardness: 1.2, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
-  defBlock(B.TNT, 'Explosive TNT', { texTop: TEX.TNT_TOP, texBottom: TEX.TNT_TOP, texSide: TEX.TNT_SIDE, hardness: 0.25, tool: 'any', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.DOOR_CLOSED, 'Timber Door', { tex: TEX.DOOR, solid: true, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.DOOR_OPEN, 'Timber Door (Open)', { tex: TEX.DOOR, solid: false, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', drop: B.DOOR_CLOSED, mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.LADDER, 'Oak Ladder', { tex: TEX.LADDER, solid: false, opaque: false, render: RENDER.LADDER, climbable: true, hardness: 0.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.GOLD_BLOCK, 'Gold Block', { tex: TEX.GOLD_BLOCK, hardness: 2.8, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.IRON_BLOCK, 'Iron Block', { tex: TEX.IRON_BLOCK, hardness: 3.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.DIAMOND_BLOCK, 'Diamond Block', { tex: TEX.DIAMOND_BLOCK, hardness: 4.0, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.PRISMARINE, 'Prismarine', { tex: TEX.PRISMARINE, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.BOOKSHELF, 'Bookshelf', { texTop: TEX.OAK_PLANKS, texBottom: TEX.OAK_PLANKS, texSide: TEX.BOOKSHELF, hardness: 1.2, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.TNT, 'TNT', { texTop: TEX.TNT_TOP, texBottom: TEX.TNT_TOP, texSide: TEX.TNT_SIDE, hardness: 0.25, tool: 'any', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.DOOR_CLOSED, 'Oak Door', { tex: TEX.DOOR, solid: true, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.DOOR_OPEN, 'Oak Door (Open)', { tex: TEX.DOOR, solid: false, opaque: false, render: RENDER.DOOR, hardness: 1.4, tool: 'axe', drop: B.DOOR_CLOSED, mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.LADDER, 'Ladder', { tex: TEX.LADDER, solid: false, opaque: false, render: RENDER.LADDER, climbable: true, hardness: 0.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.CAMPFIRE, 'Campfire', { tex: TEX.CAMPFIRE, solid: false, opaque: false, render: RENDER.CAMPFIRE, light: 14, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, category: 'lighting' }),
-  defBlock(B.CACTUS, 'Saguaro Cactus', { texTop: TEX.CACTUS_TOP, texBottom: TEX.CACTUS_TOP, texSide: TEX.CACTUS_SIDE, hardness: 0.45, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
-  defBlock(B.TALL_GRASS, 'Wild Grass', { tex: TEX.TALL_GRASS, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, tintGrass: true, wind: true, category: 'nature' }),
-  defBlock(B.FLOWER_RED, 'Crimson Poppy', { tex: TEX.FLOWER_RED, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.FLOWER_YELLOW, 'Golden Dandelion', { tex: TEX.FLOWER_YELLOW, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.FLOWER_BLUE, 'Azure Orchid', { tex: TEX.FLOWER_BLUE, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.MUSHROOM_GLOW, 'Luminous Shroom', { tex: TEX.MUSHROOM_GLOW, solid: false, opaque: false, render: RENDER.CROSS, light: 10, hardness: 0.08, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'lighting' }),
+  defBlock(B.CACTUS, 'Cactus', { texTop: TEX.CACTUS_TOP, texBottom: TEX.CACTUS_TOP, texSide: TEX.CACTUS_SIDE, hardness: 0.45, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.TALL_GRASS, 'Tall Grass', { tex: TEX.TALL_GRASS, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, tintGrass: true, wind: true, category: 'nature' }),
+  defBlock(B.FLOWER_RED, 'Poppy', { tex: TEX.FLOWER_RED, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.FLOWER_YELLOW, 'Dandelion', { tex: TEX.FLOWER_YELLOW, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.FLOWER_BLUE, 'Blue Orchid', { tex: TEX.FLOWER_BLUE, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.MUSHROOM_GLOW, 'Glow Mushroom', { tex: TEX.MUSHROOM_GLOW, solid: false, opaque: false, render: RENDER.CROSS, light: 10, hardness: 0.08, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'lighting' }),
   defBlock(B.SAPLING, 'Oak Sapling', { tex: TEX.SAPLING, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.08, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
   defBlock(B.ROOF_SHINGLES, 'Slate Shingles', { tex: TEX.ROOF_SHINGLES, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.TIMBER_FRAME, 'Timber Frame', { tex: TEX.TIMBER_FRAME, hardness: 1.4, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
   defBlock(B.MARBLE, 'Polished Marble', { tex: TEX.MARBLE, hardness: 1.8, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.COPPER_BLOCK, 'Riveted Copper', { tex: TEX.COPPER_BLOCK, hardness: 2.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
-  defBlock(B.CORAL_BLOCK, 'Reef Coral', { tex: TEX.CORAL_BLOCK, hardness: 0.7, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
-  defBlock(B.BAMBOO, 'Bamboo Stalk', { tex: TEX.BAMBOO, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.35, tool: 'axe', mat: MAT.WOOD, wind: true, category: 'nature' }),
+  defBlock(B.COPPER_BLOCK, 'Copper Block', { tex: TEX.COPPER_BLOCK, hardness: 2.2, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.CORAL_BLOCK, 'Coral Block', { tex: TEX.CORAL_BLOCK, hardness: 0.7, tool: 'pickaxe', mat: MAT.STONE, category: 'nature' }),
+  defBlock(B.BAMBOO, 'Bamboo / Kelp', { tex: TEX.BAMBOO, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.35, tool: 'axe', mat: MAT.WOOD, wind: true, category: 'nature' }),
   defBlock(B.RED_BRICK_ROOF, 'Pagoda Tiles', { tex: TEX.RED_BRICK_ROOF, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.SANDSTONE_BRICKS, 'Sandstone Bricks', { tex: TEX.SANDSTONE_BRICKS, hardness: 1.5, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+
+  // ---- CLASSIC MINECRAFT BLOCKS FROM minecraft-ids.grahamedgecombe.com ----
+  defBlock(B.LAPIS_ORE, 'Lapis Lazuli Ore', { tex: TEX.LAPIS_ORE, hardness: 2.5, tool: 'pickaxe', minTier: 1, drop: ITEM.LAPIS, dropCount: 4, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.LAPIS_BLOCK, 'Lapis Lazuli Block', { tex: TEX.LAPIS_BLOCK, hardness: 2.4, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.REDSTONE_ORE, 'Redstone Ore', { tex: TEX.REDSTONE_ORE, light: 7, hardness: 2.6, tool: 'pickaxe', minTier: 2, drop: ITEM.REDSTONE, dropCount: 4, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.REDSTONE_BLOCK, 'Redstone Block', { tex: TEX.REDSTONE_BLOCK, light: 8, hardness: 2.6, tool: 'pickaxe', mat: MAT.METAL, category: 'lighting' }),
+  defBlock(B.EMERALD_ORE, 'Emerald Ore', { tex: TEX.EMERALD_ORE, light: 5, hardness: 3.2, tool: 'pickaxe', minTier: 2, drop: ITEM.EMERALD, dropCount: 1, mat: MAT.STONE, category: 'ores' }),
+  defBlock(B.EMERALD_BLOCK, 'Emerald Block', { tex: TEX.EMERALD_BLOCK, hardness: 3.4, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.COAL_BLOCK, 'Block of Coal', { tex: TEX.COAL_BLOCK, hardness: 2.2, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.QUARTZ_BLOCK, 'Quartz Block', { tex: TEX.QUARTZ_BLOCK, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.GRANITE, 'Granite', { tex: TEX.GRANITE, hardness: 1.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.DIORITE, 'Diorite', { tex: TEX.DIORITE, hardness: 1.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.ANDESITE, 'Andesite', { tex: TEX.ANDESITE, hardness: 1.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.MOSS_STONE, 'Moss Stone', { tex: TEX.MOSS_STONE, hardness: 2.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.RAIL, 'Rail', { tex: TEX.RAIL, solid: false, opaque: false, render: RENDER.RAIL, hardness: 0.6, tool: 'pickaxe', mat: MAT.METAL, category: 'utility' }),
+  defBlock(B.COBWEB, 'Cobweb', { tex: TEX.COBWEB, solid: false, opaque: false, render: RENDER.CROSS, slow: true, hardness: 0.9, tool: 'sword', drop: ITEM.STRING, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.OAK_FENCE, 'Oak Fence', { tex: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.FENCE, hardness: 1.2, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.IRON_BARS, 'Iron Bars', { tex: TEX.IRON_BARS, solid: true, opaque: false, render: RENDER.CUTOUT, hardness: 2.4, tool: 'pickaxe', mat: MAT.METAL, category: 'blocks' }),
+  defBlock(B.SPAWNER, 'Monster Spawner', { tex: TEX.SPAWNER, solid: true, opaque: false, render: RENDER.CUTOUT, light: 9, hardness: 3.2, tool: 'pickaxe', drop: ITEM.EMERALD, dropCount: 2, mat: MAT.METAL, category: 'utility' }),
+  defBlock(B.SLIME_BLOCK, 'Slime Block', { tex: TEX.SLIME_BLOCK, opaque: false, render: RENDER.GLASS, bouncy: true, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, category: 'utility' }),
+  defBlock(B.REDSTONE_LAMP, 'Redstone Lamp', { tex: TEX.REDSTONE_LAMP_OFF, hardness: 0.9, tool: 'any', mat: MAT.GLASS, interactive: true, category: 'lighting' }),
+  defBlock(B.REDSTONE_LAMP_LIT, 'Redstone Lamp (Lit)', { tex: TEX.REDSTONE_LAMP_ON, light: 15, hardness: 0.9, tool: 'any', drop: B.REDSTONE_LAMP, mat: MAT.GLASS, interactive: true, category: 'lighting' }),
+  defBlock(B.PUMPKIN, 'Pumpkin', { texTop: TEX.PUMPKIN_TOP, texBottom: TEX.PUMPKIN_TOP, texSide: TEX.PUMPKIN_SIDE, texFront: TEX.PUMPKIN_FACE, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.JACK_O_LANTERN, "Jack o'Lantern", { texTop: TEX.PUMPKIN_TOP, texBottom: TEX.PUMPKIN_TOP, texSide: TEX.PUMPKIN_SIDE, texFront: TEX.JACK_O_LANTERN, light: 15, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.MELON, 'Melon Block', { texTop: TEX.MELON_TOP, texBottom: TEX.MELON_TOP, texSide: TEX.MELON_SIDE, hardness: 0.7, tool: 'axe', drop: ITEM.MELON_SLICE, dropCount: 4, mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.HAY_BALE, 'Hay Bale', { texTop: TEX.HAY_TOP, texBottom: TEX.HAY_TOP, texSide: TEX.HAY_SIDE, hardness: 0.55, tool: 'any', mat: MAT.GRASS, category: 'blocks' }),
+  defBlock(B.SPONGE, 'Sponge', { tex: TEX.SPONGE, hardness: 0.6, tool: 'any', mat: MAT.GRASS, interactive: true, category: 'utility' }),
+  defBlock(B.JUKEBOX, 'Jukebox', { texTop: TEX.JUKEBOX_TOP, texBottom: TEX.JUKEBOX_SIDE, texSide: TEX.JUKEBOX_SIDE, hardness: 1.6, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.NOTE_BLOCK, 'Note Block', { tex: TEX.NOTE_BLOCK, hardness: 1.0, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.ENCHANT_TABLE, 'Enchantment Table', { texTop: TEX.ENCHANT_TOP, texBottom: TEX.OBSIDIAN, texSide: TEX.ENCHANT_SIDE, light: 9, hardness: 3.5, tool: 'pickaxe', mat: MAT.STONE, category: 'utility' }),
+  defBlock(B.BEACON, 'Beacon', { tex: TEX.BEACON, light: 15, hardness: 2.2, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
+  defBlock(B.NETHERRACK, 'Netherrack', { tex: TEX.NETHERRACK, hardness: 0.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.SOUL_SAND, 'Soul Sand', { tex: TEX.SOUL_SAND, slow: true, hardness: 0.6, tool: 'shovel', mat: MAT.SAND, category: 'blocks' }),
+  defBlock(B.NETHER_BRICK, 'Nether Brick', { tex: TEX.NETHER_BRICK, hardness: 2.0, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.END_STONE, 'End Stone', { tex: TEX.END_STONE, hardness: 2.4, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.PURPUR, 'Purpur Block', { tex: TEX.PURPUR, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.WOOL_WHITE, 'White Wool', { tex: TEX.WOOL_WHITE, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_RED, 'Red Wool', { tex: TEX.WOOL_RED, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_BLUE, 'Blue Wool', { tex: TEX.WOOL_BLUE, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_YELLOW, 'Yellow Wool', { tex: TEX.WOOL_YELLOW, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_GREEN, 'Green Wool', { tex: TEX.WOOL_GREEN, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_BLACK, 'Black Wool', { tex: TEX.WOOL_BLACK, hardness: 0.5, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.BONE_BLOCK, 'Bone Block', { texTop: TEX.BONE_TOP, texBottom: TEX.BONE_TOP, texSide: TEX.BONE_SIDE, hardness: 1.6, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.PACKED_ICE, 'Packed Ice', { tex: TEX.PACKED_ICE, hardness: 0.9, tool: 'pickaxe', mat: MAT.GLASS, category: 'blocks' }),
 ];
 
 for (const b of registerBlocks) {
@@ -361,10 +514,12 @@ function defItem(id, name, opts = {}) {
     id,
     name,
     isBlock: false,
-    stackSize: opts.toolType ? 1 : (opts.stackSize ?? 64),
-    toolType: opts.toolType ?? null, // pickaxe | axe | shovel | sword
-    tier: opts.tier ?? 0,            // 0=hand, 1=wood, 2=stone, 3=iron, 4=gold, 5=diamond
+    stackSize: opts.toolType || opts.special === 'scanner' ? 1 : (opts.stackSize ?? 64),
+    toolType: opts.toolType ?? null,
+    special: opts.special ?? null, // 'scanner' | 'excavator'
+    tier: opts.tier ?? 0,
     speed: opts.speed ?? 1.0,
+    damage: opts.damage ?? 2,
     maxDurability: opts.durability ?? 0,
     food: opts.food ?? 0,
     heal: opts.heal ?? 0,
@@ -377,23 +532,34 @@ function defItem(id, name, opts = {}) {
 }
 
 defItem(ITEM.STICK, 'Wooden Stick', { icon: 'stick', color: '#a87948', fuel: 0.5 });
-defItem(ITEM.COAL, 'Coal Lump', { icon: 'coal', color: '#2b2d34', accent: '#4d5260', fuel: 8 });
+defItem(ITEM.COAL, 'Coal', { icon: 'coal', color: '#2b2d34', accent: '#4d5260', fuel: 8 });
 defItem(ITEM.RAW_IRON, 'Raw Iron', { icon: 'ore', color: '#c9a68b', accent: '#8e6c54' });
 defItem(ITEM.IRON_INGOT, 'Iron Ingot', { icon: 'ingot', color: '#dfe6ee', accent: '#97a3b0' });
 defItem(ITEM.RAW_GOLD, 'Raw Gold', { icon: 'ore', color: '#f4c542', accent: '#b87d1a' });
 defItem(ITEM.GOLD_INGOT, 'Gold Ingot', { icon: 'ingot', color: '#ffd95a', accent: '#c78c18' });
-defItem(ITEM.DIAMOND, 'Cut Diamond', { icon: 'diamond', color: '#5ff5f0', accent: '#1eb7cc' });
-defItem(ITEM.AMETHYST_SHARD, 'Aether Shard', { icon: 'crystal', color: '#d784ff', accent: '#8c44d8' });
-defItem(ITEM.APPLE, 'Wild Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, heal: 2, category: 'food' });
-defItem(ITEM.BREAD, 'Artisan Loaf', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 6, heal: 4, category: 'food' });
-defItem(ITEM.GUNPOWDER, 'Blasting Powder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
+defItem(ITEM.DIAMOND, 'Diamond', { icon: 'diamond', color: '#5ff5f0', accent: '#1eb7cc' });
+defItem(ITEM.AMETHYST_SHARD, 'Amethyst Shard', { icon: 'crystal', color: '#d784ff', accent: '#8c44d8' });
+defItem(ITEM.REDSTONE, 'Redstone Dust', { icon: 'powder', color: '#f03434', accent: '#991414' });
+defItem(ITEM.LAPIS, 'Lapis Lazuli', { icon: 'gem', color: '#2a5be0', accent: '#16358c' });
+defItem(ITEM.EMERALD, 'Emerald', { icon: 'diamond', color: '#39e66f', accent: '#128a3d' });
+defItem(ITEM.STRING, 'Cobweb String', { icon: 'string', color: '#e6ebf0', accent: '#aeb8c2' });
+defItem(ITEM.BONE, 'Bone', { icon: 'bone', color: '#f2efe6', accent: '#beb8a8' });
+defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, heal: 2, category: 'food' });
+defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 6, heal: 4, category: 'food' });
+defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, heal: 1, category: 'food' });
+defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, heal: 6, category: 'food' });
+defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 3, heal: 2, category: 'food' });
+defItem(ITEM.RAW_FISH, 'Fresh Reef Fish', { icon: 'fish', color: '#45b8e8', accent: '#f5a638', food: 3, heal: 2, category: 'food' });
+defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
+defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 64, category: 'tools' });
+defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special: 'excavator', color: '#ff8a2b', accent: '#d6362b', stackSize: 16, category: 'tools' });
 
 const toolTiers = [
-  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD], tier: 1, speed: 2.2, dur: 70, color: '#b5844e', accent: '#7a5229' },
-  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD], tier: 2, speed: 4.0, dur: 150, color: '#9aa0a8', accent: '#62676f' },
-  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD], tier: 3, speed: 6.5, dur: 280, color: '#e4ebf2', accent: '#8d99a6' },
-  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD], tier: 2, speed: 9.5, dur: 90, color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD], tier: 4, speed: 10.0, dur: 1200, color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD], tier: 1, speed: 2.2, dur: 70, dmg: [3, 4, 2, 5], color: '#b5844e', accent: '#7a5229' },
+  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD], tier: 2, speed: 4.0, dur: 150, dmg: [4, 5, 3, 6], color: '#9aa0a8', accent: '#62676f' },
+  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD], tier: 3, speed: 6.5, dur: 280, dmg: [5, 6, 4, 7], color: '#e4ebf2', accent: '#8d99a6' },
+  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD], tier: 2, speed: 9.5, dur: 90, dmg: [4, 5, 3, 6], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD], tier: 4, speed: 10.0, dur: 1200, dmg: [6, 8, 5, 9], color: '#5ff5f0', accent: '#1ba3b8' },
 ];
 const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword'];
 const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword'];
@@ -404,6 +570,7 @@ for (const t of toolTiers) {
       toolType: toolKinds[i],
       tier: t.tier,
       speed: t.speed,
+      damage: t.dmg[i],
       durability: t.dur,
       icon: toolKinds[i],
       color: t.color,
@@ -433,9 +600,10 @@ export function getBlockLight(id) {
 }
 
 export function isFuel(id) {
+  if (id === B.COAL_BLOCK) return 40;
   if (id === ITEM.COAL) return 8;
   if (id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG || id === B.JUNGLE_LOG) return 2;
-  if (id === B.OAK_PLANKS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF) return 1.5;
+  if (id === B.OAK_PLANKS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE) return 1.5;
   if (id === ITEM.STICK) return 0.5;
   return 0;
 }

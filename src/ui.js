@@ -101,8 +101,8 @@ export class UIManager {
           <div id="controls-strip" class="glass hidden">
             <span><b>WASD</b> Move</span>
             <span><b>Space</b> Jump / Fly</span>
-            <span><b>LMB / F</b> Break</span>
-            <span><b>RMB / R</b> Place / Use</span>
+            <span><b>LMB / F</b> Break / Hit Mob</span>
+            <span><b>RMB / R</b> Place / Use / Scan</span>
             <span><b>E</b> Craft</span>
             <span><b>M</b> Atlas</span>
             <span><b>V</b> Camera</span>
@@ -116,6 +116,14 @@ export class UIManager {
 
         <div id="compass-wrap" class="glass">
           <canvas id="compass-canvas" width="440" height="36"></canvas>
+        </div>
+
+        <div id="mob-hp-bar" class="glass">
+          <div class="mob-hp-top">
+            <span id="mob-hp-name">Forest Deer</span>
+            <span id="mob-hp-val">10 / 10</span>
+          </div>
+          <div class="mob-hp-track"><div id="mob-hp-fill" style="width:100%"></div></div>
         </div>
 
         <div id="hud-top-right" class="glass">
@@ -421,16 +429,43 @@ export class UIManager {
       ring.classList.remove('active');
     }
 
-    // Context action prompt for interactive blocks
+    // Live Mob Target Health Bar HUD!
+    const mobBar = document.getElementById('mob-hp-bar');
+    const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
+    if (activeMob && mobBar) {
+      mobBar.classList.add('show');
+      const topRow = mobBar.querySelector('.mob-hp-top');
+      if (topRow) topRow.classList.toggle('hostile', Boolean(activeMob.hostile));
+      document.getElementById('mob-hp-name').textContent = activeMob.name;
+      document.getElementById('mob-hp-val').textContent = `${Math.ceil(activeMob.hp)} / ${activeMob.maxHp} HP`;
+      document.getElementById('mob-hp-fill').style.width = `${Math.max(0, Math.min(100, (activeMob.hp / activeMob.maxHp) * 100))}%`;
+    } else if (mobBar) {
+      mobBar.classList.remove('show');
+    }
+
+    // Context action prompt for mobs, special ore tools & interactive blocks
     const ctxPrompt = document.getElementById('context-prompt');
     const hit = p.targetHit;
+    const held = this.game.inventory.getHeld();
+    const heldDef = held ? getDef(held.id) : null;
     let promptHtml = '';
-    if (hit) {
+    if (p.targetEntity) {
+      promptHtml = `<span class="key-cap">LMB</span>Strike ${p.targetEntity.name}`;
+    } else if (heldDef?.special === 'scanner') {
+      promptHtml = '<span class="key-cap">RMB</span>Ping Ore Sonar (22m Radius)';
+    } else if (heldDef?.special === 'excavator' && hit) {
+      promptHtml = '<span class="key-cap">RMB</span>Detonate 3×3×3 Quarry Charge';
+    } else if (hit) {
       if (hit.id === B.CRAFTING_TABLE) promptHtml = '<span class="key-cap">RMB</span>Open 3×3 Workbench';
       else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = '<span class="key-cap">RMB</span>Open Smelting Furnace';
       else if (hit.id === B.CHEST) promptHtml = '<span class="key-cap">RMB</span>Open Treasure Chest';
       else if (hit.id === B.DOOR_CLOSED) promptHtml = '<span class="key-cap">RMB</span>Open Timber Door';
       else if (hit.id === B.DOOR_OPEN) promptHtml = '<span class="key-cap">RMB</span>Close Timber Door';
+      else if (hit.id === B.REDSTONE_LAMP) promptHtml = '<span class="key-cap">RMB</span>Switch Redstone Lamp ON';
+      else if (hit.id === B.REDSTONE_LAMP_LIT) promptHtml = '<span class="key-cap">RMB</span>Switch Redstone Lamp OFF';
+      else if (hit.id === B.NOTE_BLOCK) promptHtml = '<span class="key-cap">RMB</span>Play Musical Note';
+      else if (hit.id === B.JUKEBOX) promptHtml = '<span class="key-cap">RMB</span>Play Jukebox Chiptune';
+      else if (hit.id === B.SPONGE) promptHtml = '<span class="key-cap">RMB</span>Absorb Nearby Water';
       else if (hit.id === B.TNT) promptHtml = '<span class="key-cap">RMB</span>Ignite Explosive TNT';
     }
     if (promptHtml) {
@@ -634,7 +669,7 @@ export class UIManager {
 
     let rightHtml = '';
     if (showCatalog) {
-      const allDefs = [...Object.values(BLOCKS).filter((b) => b.id !== B.AIR && b.id !== B.BEDROCK && b.id !== B.FURNACE_LIT && b.id !== B.DOOR_OPEN), ...Object.values(ITEMS)];
+      const allDefs = [...Object.values(BLOCKS).filter((b) => b.id !== B.AIR && b.id !== B.BEDROCK && b.id !== B.FURNACE_LIT && b.id !== B.DOOR_OPEN && b.id !== B.REDSTONE_LAMP_LIT), ...Object.values(ITEMS)];
       rightHtml = `<div class="catalog-grid">` + allDefs.map((d) =>
         `<div class="slot" data-give="${d.id}" title="${d.name} (Click to add)"><img src="${this.game.atlas.getIconDataURL(d.id)}" /></div>`
       ).join('') + `</div>`;
@@ -993,7 +1028,9 @@ export class UIManager {
     this.elModal.querySelectorAll('[data-tp-struct]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const s = nearby[parseInt(btn.dataset.tpStruct, 10)];
-        safeTravel(s.x, s.z + 9, `Arrived at ${s.type}`);
+        const zOff = s.type === 'Abandoned Mineshaft' ? 5 : 9;
+        safeTravel(s.x, s.z + zOff, `Arrived at ${s.type}`);
+        p.yaw = Math.PI; // face North directly toward entrance!
       });
     });
 

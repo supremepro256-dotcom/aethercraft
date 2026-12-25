@@ -202,17 +202,26 @@ export class World {
               blk = col.info.subBlock;
             }
           } else {
-            // Deep stone + ore veins
+            // Deep stone strata + rich multi-tier classic ore veins + rock pockets
             if (y <= 5 && hashCoords(this.seed, wx + y * 3, wz, 19) > 0.88) {
               blk = B.OBSIDIAN;
             } else {
               const oreV = nOre.noise3D(wx * 0.14, y * 0.14, wz * 0.14);
-              if (y < 16 && oreV > 0.62) blk = B.DIAMOND_ORE;
-              else if (y < 24 && oreV < -0.58) blk = B.AMETHYST_ORE;
-              else if (y < 28 && oreV > 0.56) blk = B.GOLD_ORE;
-              else if (y < 46 && oreV > 0.50) blk = B.IRON_ORE;
-              else if (y < 62 && oreV < -0.48) blk = B.COAL_ORE;
+              const oreV2 = nOre.noise3D(wx * 0.16 + 47.3, y * 0.16 - 21.7, wz * 0.16 + 13.9);
+              const rockV = nOre.noise3D(wx * 0.055 - 31.2, y * 0.075 + 11.4, wz * 0.055 + 64.1);
+              if (y < 16 && oreV > 0.60) blk = B.DIAMOND_ORE;
+              else if (y < 26 && oreV < -0.57) blk = B.AMETHYST_ORE;
+              else if (y < 30 && oreV2 > (col.biomeId === BIOME.ALPINE || col.biomeId === BIOME.HIGHLANDS ? 0.54 : 0.61)) blk = B.EMERALD_ORE;
+              else if (y < 28 && oreV2 < -0.51) blk = B.REDSTONE_ORE;
+              else if (y < 38 && oreV > 0.54 && oreV2 > 0.12) blk = B.LAPIS_ORE;
+              else if (y < 30 && oreV > 0.53) blk = B.GOLD_ORE;
+              else if (y < 50 && oreV > 0.45) blk = B.IRON_ORE;
+              else if (y < 64 && oreV < -0.44) blk = B.COAL_ORE;
               else if (col.biomeId === BIOME.VOLCANIC && y > 18) blk = B.BASALT;
+              else if (y < 48 && rockV > 0.54) blk = B.GRANITE;
+              else if (y < 44 && rockV < -0.54) blk = B.DIORITE;
+              else if (y < 52 && rockV > 0.28 && rockV < 0.37) blk = B.ANDESITE;
+              else if (y < 36 && oreV2 > 0.34 && oreV2 < 0.43) blk = B.GRAVEL;
             }
           }
 
@@ -253,7 +262,7 @@ export class World {
           }
         }
 
-        // Surface flora (tall grass, flowers, glowing mushrooms, bamboo)
+        // Surface flora (tall grass, flowers, glowing mushrooms, bamboo, pumpkins & melons)
         if (surfY > SEA_LEVEL + 1 && surfY < CHUNK_HEIGHT - 3) {
           const top = blocks[bIdx(lx, surfY, lz)];
           const fHash = hashCoords(this.seed, wx, wz, 411);
@@ -263,6 +272,8 @@ export class World {
               for (let k = 1; k <= bh && surfY + k < CHUNK_HEIGHT - 2; k++) {
                 blocks[bIdx(lx, surfY + k, lz)] = B.BAMBOO;
               }
+            } else if (fHash > 0.997) {
+              blocks[bIdx(lx, surfY + 1, lz)] = col.biomeId === BIOME.JUNGLE ? B.MELON : B.PUMPKIN;
             } else if (fHash > 0.80 && fHash <= 0.92) {
               blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
             } else if (fHash > 0.955) {
@@ -832,6 +843,56 @@ export class World {
             }
             pushQuad(opaque, p0, p1, p2, p3, n, uvs, def.texSide, ones, sk, bl, 0, white);
             pushQuad(opaque, p3, p2, p1, p0, [-n[0], -n[1], -n[2]], uvs, def.texSide, ones, sk, bl, 0, white);
+            continue;
+          }
+
+          if (def.render === RENDER.RAIL) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
+            // Orient rails along X if neighboring rails lie East/West (and not North/South)
+            const hasX = getB(wx - 1, y, wz) === B.RAIL || getB(wx + 1, y, wz) === B.RAIL;
+            const hasZ = getB(wx, y, wz - 1) === B.RAIL || getB(wx, y, wz + 1) === B.RAIL;
+            const rotX = hasX && !hasZ;
+            const uvs = rotX
+              ? [[0, 1], [1, 1], [1, 0], [0, 0]]
+              : [[0, 0], [0, 1], [1, 1], [1, 0]];
+            const ry = y + 0.045;
+            const p0 = [wx, ry, wz], p1 = [wx, ry, wz + 1], p2 = [wx + 1, ry, wz + 1], p3 = [wx + 1, ry, wz];
+            pushQuad(opaque, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, p3, p2, p1, p0, [0, -1, 0], uvs, def.texSide, ones, sk, bl, 0, white);
+            continue;
+          }
+
+          if (def.render === RENDER.FENCE) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const tex = def.texSide;
+            // Central wooden fence post
+            pushBox(opaque, wx + 0.37, y, wz + 0.37, wx + 0.63, y + 1.0, wz + 0.63, tex, sky, blk, 0, white);
+            const connects = (nx, nz) => {
+              const nid = getB(nx, y, nz);
+              const nd = BLOCKS[nid];
+              return nid === B.OAK_FENCE || (nd && nd.opaque);
+            };
+            if (connects(wx + 1, wz)) {
+              pushBox(opaque, wx + 0.63, y + 0.70, wz + 0.44, wx + 1.0, y + 0.88, wz + 0.56, tex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.63, y + 0.28, wz + 0.44, wx + 1.0, y + 0.46, wz + 0.56, tex, sky, blk, 0, white);
+            }
+            if (connects(wx - 1, wz)) {
+              pushBox(opaque, wx, y + 0.70, wz + 0.44, wx + 0.37, y + 0.88, wz + 0.56, tex, sky, blk, 0, white);
+              pushBox(opaque, wx, y + 0.28, wz + 0.44, wx + 0.37, y + 0.46, wz + 0.56, tex, sky, blk, 0, white);
+            }
+            if (connects(wx, wz + 1)) {
+              pushBox(opaque, wx + 0.44, y + 0.70, wz + 0.63, wx + 0.56, y + 0.88, wz + 1.0, tex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.44, y + 0.28, wz + 0.63, wx + 0.56, y + 0.46, wz + 1.0, tex, sky, blk, 0, white);
+            }
+            if (connects(wx, wz - 1)) {
+              pushBox(opaque, wx + 0.44, y + 0.70, wz, wx + 0.56, y + 0.88, wz + 0.37, tex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.44, y + 0.28, wz, wx + 0.56, y + 0.46, wz + 0.37, tex, sky, blk, 0, white);
+            }
             continue;
           }
 

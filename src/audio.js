@@ -152,6 +152,57 @@ export class SoundEngine {
     this._playTone({ freq: 175, freqEnd: 78, dur: 0.18, type: 'sawtooth', gain: 0.18 });
   }
 
+  playAttack() {
+    const j = 0.9 + Math.random() * 0.2;
+    this._playNoise({ dur: 0.08, freq: 1900 * j, pitchEnd: 520, q: 1.4, gain: 0.19 });
+    this._playTone({ freq: 290 * j, freqEnd: 115, dur: 0.09, type: 'triangle', gain: 0.2 });
+  }
+
+  playMobHurt(hostile = false) {
+    const j = 0.88 + Math.random() * 0.24;
+    if (hostile) {
+      this._playTone({ freq: 145 * j, freqEnd: 72, dur: 0.17, type: 'sawtooth', gain: 0.16 });
+      this._playNoise({ dur: 0.10, freq: 620 * j, q: 1.8, gain: 0.14 });
+    } else {
+      this._playTone({ freq: 340 * j, freqEnd: 185, dur: 0.15, type: 'triangle', gain: 0.15 });
+    }
+  }
+
+  playMobDefeat() {
+    this._playTone({ freq: 440, freqEnd: 660, dur: 0.12, type: 'sine', gain: 0.15 });
+    setTimeout(() => this._playTone({ freq: 659.25, freqEnd: 880, dur: 0.18, type: 'triangle', gain: 0.14 }), 70);
+  }
+
+  playSonarPing(found = true) {
+    if (found) {
+      this._playTone({ freq: 987.77, freqEnd: 1480, dur: 0.22, type: 'sine', gain: 0.16 });
+      setTimeout(() => this._playTone({ freq: 1480, dur: 0.36, type: 'sine', gain: 0.12 }), 110);
+    } else {
+      this._playTone({ freq: 280, freqEnd: 180, dur: 0.22, type: 'sine', gain: 0.12 });
+    }
+  }
+
+  playBounce() {
+    this._playTone({ freq: 140, freqEnd: 460, dur: 0.22, type: 'sine', gain: 0.22 });
+  }
+
+  playNote(pitchIdx = 0) {
+    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
+    const freq = scale[((pitchIdx % scale.length) + scale.length) % scale.length];
+    this._playTone({ freq, dur: 0.38, type: 'triangle', gain: 0.2, attack: 0.008 });
+    this._playTone({ freq: freq * 2, dur: 0.22, type: 'sine', gain: 0.07, attack: 0.008 });
+  }
+
+  playJukeboxMelody() {
+    const notes = [523.25, 659.25, 783.99, 659.25, 880.0, 783.99, 659.25, 587.33, 523.25];
+    notes.forEach((f, i) => {
+      setTimeout(() => {
+        this._playTone({ freq: f, dur: 0.28, type: 'triangle', gain: 0.14, attack: 0.01 });
+        this._playTone({ freq: f * 0.5, dur: 0.26, type: 'sine', gain: 0.07, attack: 0.02 });
+      }, i * 165);
+    });
+  }
+
   playDiscovery() {
     const notes = [392.0, 493.88, 587.33, 783.99];
     notes.forEach((f, i) => {

@@ -1,12 +1,23 @@
 // ============================================================================
-// AETHERCRAFT — Player Physics, DDA Voxel Raycast, Building, Breaking & TNT
+// AETHERCRAFT — Player Physics, DDA Voxel Raycast, Mob Combat, Ore Sonar & TNT
 // ============================================================================
 
-import { B, BLOCKS, ITEMS, MAT, SEA_LEVEL, CHUNK_HEIGHT, getDef, isSolidBlock } from './constants.js';
+import { B, ITEM, BLOCKS, ITEMS, MAT, SEA_LEVEL, CHUNK_HEIGHT, getDef, isSolidBlock } from './constants.js';
 
 const EYE_HEIGHT = 1.62;
 const PLAYER_H = 1.80;
 const PLAYER_R = 0.30;
+
+const ORE_PRIORITY = {
+  [B.DIAMOND_ORE]: { name: 'Diamond Ore', rank: 8, col: [0.35, 0.96, 1.0] },
+  [B.EMERALD_ORE]: { name: 'Emerald Ore', rank: 7, col: [0.22, 0.95, 0.45] },
+  [B.AMETHYST_ORE]: { name: 'Amethyst Ore', rank: 6, col: [0.84, 0.48, 1.0] },
+  [B.GOLD_ORE]: { name: 'Gold Ore', rank: 5, col: [1.0, 0.84, 0.25] },
+  [B.REDSTONE_ORE]: { name: 'Redstone Ore', rank: 4, col: [1.0, 0.28, 0.25] },
+  [B.LAPIS_ORE]: { name: 'Lapis Ore', rank: 3, col: [0.25, 0.56, 1.0] },
+  [B.IRON_ORE]: { name: 'Iron Ore', rank: 2, col: [0.85, 0.72, 0.58] },
+  [B.COAL_ORE]: { name: 'Coal Ore', rank: 1, col: [0.45, 0.48, 0.54] },
+};
 
 export class Player {
   constructor(world, inventory, audio, renderer) {
@@ -47,8 +58,13 @@ export class Player {
     this.hungerTimer = 0;
     this.regenTimer = 0;
 
-    // Mining & animation state
+    // Mining, combat & animation state
     this.targetHit = null;
+    this.targetEntity = null;
+    this.lastHitEntity = null;
+    this.lastHitEntityTimer = 0;
+    this.attackCooldown = 0;
+    this.notePitch = 0;
     this.miningPos = null;
     this.breakProgress = 0;
     this.hitSoundTimer = 0;
@@ -121,6 +137,121 @@ export class Player {
     return null;
   }
 
+  // Raycast against living mob hitboxes for crisp melee combat!
+  raycastEntity(maxDist = 4.8) {
+    const ents = this.renderer?.entities;
+    if (!ents || ents.length === 0) return null;
+    const [ox, oy, oz] = this.getEyePos();
+    const [dx, dy, dz] = this.getForward();
+    const wallLimit = this.targetHit ? Math.min(maxDist, this.targetHit.dist + 0.45) : maxDist;
+
+    let best = null;
+    let bestDist = wallLimit;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!e || e.hp <= 0) continue;
+      const h = e.height || 1.1;
+      const r = (e.radius || 0.65) + 0.22;
+      const cx = e.x;
+      const cy = e.y + (e.kind === 'fish' || e.kind === 'bird' ? 0.0 : h * 0.52);
+      const cz = e.z;
+
+      const tx = cx - ox;
+      const ty = cy - oy;
+      const tz = cz - oz;
+      const proj = tx * dx + ty * dy + tz * dz;
+      if (proj < 0.1 || proj > bestDist) continue;
+
+      const px = ox + dx * proj - cx;
+      const py = oy + dy * proj - cy;
+      const pz = oz + dz * proj - cz;
+      const horiz2 = px * px + pz * pz;
+      if (horiz2 <= r * r && Math.abs(py) <= h * 0.68 + 0.25) {
+        best = e;
+        bestDist = proj;
+      }
+    }
+    return best;
+  }
+
+  // Strike targeted mob with weapon damage scaling, critical hit bonus, knockback & loot drops!
+  attackEntity(entity) {
+    if (!entity || entity.hp <= 0 || this.attackCooldown > 0) return false;
+    this.attackCooldown = 0.34;
+    this.triggerSwing();
+
+    const held = this.inv.getHeld();
+    const tool = held ? ITEMS[held.id] : null;
+    let dmg = tool?.damage ?? 2;
+    const isCrit = !this.onGround && this.vy < -0.5 && !this.inWater && !this.flying;
+    if (isCrit) dmg = Math.ceil(dmg * 1.4);
+
+    entity.hp = Math.max(0, entity.hp - dmg);
+    entity.hurtTimer = 0.30;
+    if (!entity.hostile) entity.fleeTimer = 4.5;
+
+    // Knockback away from player + upward pop
+    const kx = entity.x - this.x;
+    const kz = entity.z - this.z;
+    const kl = Math.hypot(kx, kz) || 1;
+    entity.vx = (kx / kl) * 7.2;
+    entity.vz = (kz / kl) * 7.2;
+    entity.vy = entity.kind === 'fish' || entity.kind === 'bird' ? 1.8 : 4.6;
+
+    const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
+    this.renderer.spawnHitParticles(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.96, 0.26, 0.22], isCrit ? 14 : 9);
+    this.audio.playAttack();
+    this.audio.playMobHurt(entity.hostile);
+
+    this.lastHitEntity = entity;
+    this.lastHitEntityTimer = 3.5;
+
+    if (!this.creative && tool && tool.maxDurability) {
+      this.inv.damageHeldTool(1);
+      if (this.onInventoryChanged) this.onInventoryChanged();
+    }
+
+    if (entity.hp <= 0) {
+      const idx = this.renderer.entities.indexOf(entity);
+      if (idx >= 0) this.renderer.entities.splice(idx, 1);
+      this.renderer.spawnHitParticles(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], 18);
+      this.audio.playMobDefeat();
+
+      // Grant authentic mob loot drops!
+      const drops = [];
+      if (entity.kind === 'sheep') {
+        drops.push([B.WOOL_WHITE, 2], [ITEM.RAW_MEAT, 1]);
+      } else if (entity.kind === 'cow' || entity.kind === 'deer' || entity.kind === 'pig') {
+        drops.push([ITEM.RAW_MEAT, 2]);
+      } else if (entity.kind === 'fish') {
+        drops.push([ITEM.RAW_FISH, 1]);
+      } else if (entity.kind === 'bird') {
+        drops.push([ITEM.STRING, 1]);
+      } else if (entity.kind === 'zombie') {
+        drops.push([ITEM.COAL, 2], [Math.random() < 0.55 ? ITEM.RAW_IRON : ITEM.GUNPOWDER, 1]);
+      } else if (entity.kind === 'spider') {
+        drops.push([ITEM.STRING, 2], [ITEM.REDSTONE, 2]);
+      } else if (entity.kind === 'skeleton') {
+        drops.push([ITEM.BONE, 2], [Math.random() < 0.4 ? ITEM.RAW_GOLD : ITEM.COAL, 1]);
+      }
+      const dropLabels = [];
+      for (const [did, cnt] of drops) {
+        this.inv.add(did, cnt);
+        const d = getDef(did);
+        if (d) dropLabels.push(`${cnt}× ${d.name}`);
+      }
+      if (this.onInventoryChanged) this.onInventoryChanged();
+      if (this.onToast) {
+        const suffix = dropLabels.length ? ` · +${dropLabels.join(', ')}` : '';
+        this.onToast(`Defeated ${entity.name}${suffix}`);
+      }
+      if (this.targetEntity === entity) this.targetEntity = null;
+    } else if (isCrit && this.onToast) {
+      this.onToast(`Critical Hit! -${dmg} HP (${entity.name})`);
+    }
+    return true;
+  }
+
   _collidesAt(px, py, pz) {
     const minX = Math.floor(px - PLAYER_R);
     const maxX = Math.floor(px + PLAYER_R);
@@ -155,6 +286,11 @@ export class Player {
   update(dt, input, uiOpen) {
     const clampedDt = Math.min(dt, 0.05);
     if (this.placeCooldown > 0) this.placeCooldown -= clampedDt;
+    if (this.attackCooldown > 0) this.attackCooldown -= clampedDt;
+    if (this.lastHitEntityTimer > 0) {
+      this.lastHitEntityTimer -= clampedDt;
+      if (this.lastHitEntityTimer <= 0) this.lastHitEntity = null;
+    }
 
     // Tick primed TNT explosions
     this._tickTnt(clampedDt);
@@ -186,10 +322,13 @@ export class Player {
     const hy = Math.floor(this.y + EYE_HEIGHT);
     const feetBlock = this.world.getBlock(Math.floor(this.x), fy, Math.floor(this.z));
     const headBlock = this.world.getBlock(Math.floor(this.x), hy, Math.floor(this.z));
+    const underBlock = this.world.getBlock(Math.floor(this.x), Math.floor(this.y - 0.12), Math.floor(this.z));
     const isWet = (id, y) => id === B.WATER || (y <= SEA_LEVEL && (id === B.TALL_GRASS || id === B.BAMBOO));
     this.inWater = isWet(feetBlock, fy) || isWet(headBlock, hy);
     this.headUnderwater = isWet(headBlock, hy);
     this.onLadder = BLOCKS[feetBlock]?.climbable || BLOCKS[headBlock]?.climbable;
+    const inCobweb = feetBlock === B.COBWEB || headBlock === B.COBWEB;
+    const onSoulSand = underBlock === B.SOUL_SAND;
 
     // Keyboard look support (Arrow keys for accessibility / non-pointer-lock fallback)
     if (!uiOpen) {
@@ -209,7 +348,7 @@ export class Player {
       if (input.keys.KeyA) moveR -= 1;
     }
 
-    this.sprinting = !uiOpen && input.keys.ShiftLeft && moveF > 0 && !this.crouching && (this.creative || this.hunger > 4);
+    this.sprinting = !uiOpen && input.keys.ShiftLeft && moveF > 0 && !this.crouching && !inCobweb && (this.creative || this.hunger > 4);
     this.crouching = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft);
 
     const targetFovOff = this.sprinting ? 7.5 : (this.flying ? 4.0 : 0.0);
@@ -224,7 +363,9 @@ export class Player {
     if (wishLen > 0) { wishX /= wishLen; wishZ /= wishLen; }
 
     const baseSpeed = this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.6 : 4.9));
-    const speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
+    let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
+    if (!this.flying && inCobweb) speed *= 0.34;
+    else if (!this.flying && onSoulSand) speed *= 0.66;
 
     const accel = this.onGround || this.flying ? 16.0 : 6.0;
     this.vx += (wishX * speed - this.vx) * Math.min(1, accel * clampedDt);
@@ -238,6 +379,9 @@ export class Player {
       this.fallStartY = this.y;
     } else if (this.onLadder) {
       this.vy = (!uiOpen && (input.keys.Space || input.keys.KeyW)) ? 4.5 : (!uiOpen && input.keys.ShiftLeft ? -3.5 : -0.6);
+      this.fallStartY = this.y;
+    } else if (inCobweb) {
+      this.vy = (!uiOpen && input.keys.Space) ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.inWater) {
       this.vy -= 8.0 * clampedDt;
@@ -258,9 +402,6 @@ export class Player {
     const nx = this.x + this.vx * clampedDt;
     if (!this._collidesAt(nx, this.y, this.z)) {
       this.x = nx;
-    } else if (this.onGround && !this.crouching && !this._collidesAt(nx, this.y + 0.55, this.z) && !this._collidesAt(nx, this.y + 1.05, this.z)) {
-      // Optional smooth auto-step only for low obstacles; keep crisp Minecraft jump feel for full blocks
-      this.vx = 0;
     } else {
       this.vx = 0;
     }
@@ -273,6 +414,7 @@ export class Player {
     }
 
     const wasGround = this.onGround;
+    const prevVy = this.vy;
     const ny = this.y + this.vy * clampedDt;
     if (!this._collidesAt(this.x, ny, this.z)) {
       this.y = ny;
@@ -280,22 +422,31 @@ export class Player {
       if (this.vy > 0) this.fallStartY = Math.max(this.fallStartY, this.y);
     } else {
       if (this.vy < 0) {
-        // Landed on ground
+        // Landed on ground (check bouncy Slime Block!)
+        const landedId = this.world.getBlock(Math.floor(this.x), Math.floor(ny), Math.floor(this.z));
         this.y = Math.floor(ny) + 1.001;
-        if (!wasGround && !this.creative && !this.inWater) {
-          const fallDist = this.fallStartY - this.y;
-          if (fallDist > 4.2) {
-            const dmg = Math.floor((fallDist - 3.5) * 1.6);
-            this.takeDamage(dmg);
-          } else if (fallDist > 1.2) {
-            const under = this.world.getBlock(Math.floor(this.x), Math.floor(this.y - 0.2), Math.floor(this.z));
-            this.audio.playStep(BLOCKS[under]?.mat || MAT.GRASS);
+        if (landedId === B.SLIME_BLOCK && !this.crouching && Math.abs(prevVy) > 3.2) {
+          this.vy = Math.max(10.6, Math.min(20.0, Math.abs(prevVy) * 0.88));
+          this.onGround = false;
+          this.fallStartY = this.y;
+          this.audio.playBounce();
+        } else {
+          if (!wasGround && !this.creative && !this.inWater && landedId !== B.SLIME_BLOCK) {
+            const fallDist = this.fallStartY - this.y;
+            if (fallDist > 4.2) {
+              const dmg = Math.floor((fallDist - 3.5) * 1.6);
+              this.takeDamage(dmg);
+            } else if (fallDist > 1.2) {
+              this.audio.playStep(BLOCKS[landedId]?.mat || MAT.GRASS);
+            }
           }
+          this.onGround = true;
+          this.fallStartY = this.y;
+          this.vy = 0;
         }
-        this.onGround = true;
-        this.fallStartY = this.y;
+      } else {
+        this.vy = 0;
       }
-      this.vy = 0;
     }
 
     // Safety floor above bedrock void
@@ -344,12 +495,22 @@ export class Player {
       }
     }
 
-    // Raycast target block
+    // Raycast target block & living mob hitboxes!
     this.targetHit = this.raycast(6.2);
+    this.targetEntity = this.raycastEntity(4.8);
 
-    // Mining & Breaking Blocks (Hold Left Mouse or 'F')
-    if (!uiOpen && (input.mining || input.keys.KeyF) && this.targetHit) {
-      this._processMining(clampedDt);
+    // Attack Mobs OR Mine Blocks (Hold Left Mouse or 'F')
+    if (!uiOpen && (input.mining || input.keys.KeyF)) {
+      if (this.targetEntity) {
+        this.breakProgress = 0;
+        this.miningPos = null;
+        this.attackEntity(this.targetEntity);
+      } else if (this.targetHit) {
+        this._processMining(clampedDt);
+      } else {
+        this.breakProgress = 0;
+        this.miningPos = null;
+      }
     } else {
       this.breakProgress = 0;
       this.miningPos = null;
@@ -413,13 +574,140 @@ export class Player {
           if (r < 0.14) this.inv.add(B.SAPLING, 1);
           else if (r < 0.22) this.inv.add(ITEM.APPLE, 1);
         }
+        // Digging Gravel can sift out bonus Coal, Iron, Redstone, Lapis, or Emerald!
+        if (hit.id === B.GRAVEL) {
+          const r = Math.random();
+          if (r < 0.36) {
+            const bonus = r < 0.13 ? ITEM.COAL : r < 0.23 ? ITEM.RAW_IRON : r < 0.30 ? ITEM.REDSTONE : r < 0.34 ? ITEM.LAPIS : ITEM.EMERALD;
+            this.inv.add(bonus, 1);
+            if (this.onToast) this.onToast(`Sifted ${getDef(bonus)?.name} from Gravel!`);
+          }
+        }
         this.inv.damageHeldTool(1);
         if (this.onInventoryChanged) this.onInventoryChanged();
       }
     }
   }
 
-  // Right-click / 'R' action: Interact with functional blocks, eat food, or place held block!
+  // Ore Sonar Detector: scans 22-block radius for valuable underground ore veins!
+  _runOreSonar(onToast) {
+    const px = Math.floor(this.x);
+    const py = Math.floor(this.y);
+    const pz = Math.floor(this.z);
+    const R = 22;
+    const bestByType = new Map();
+
+    for (let dy = -R; dy <= R; dy++) {
+      const y = py + dy;
+      if (y <= 1 || y >= CHUNK_HEIGHT - 1) continue;
+      for (let dz = -R; dz <= R; dz += 1) {
+        const z = pz + dz;
+        for (let dx = -R; dx <= R; dx += 1) {
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > R * R) continue;
+          const id = this.world.getBlock(px + dx, y, z);
+          const info = ORE_PRIORITY[id];
+          if (!info) continue;
+          const prev = bestByType.get(id);
+          if (!prev || d2 < prev.d2) {
+            bestByType.set(id, { id, info, x: px + dx, y, z, d2 });
+          }
+        }
+      }
+    }
+
+    this.triggerSwing();
+    if (!this.creative) {
+      this.inv.damageHeldTool(1);
+      if (this.onInventoryChanged) this.onInventoryChanged();
+    }
+
+    if (bestByType.size === 0) {
+      this.audio.playSonarPing(false);
+      if (onToast) onToast('Ore Sonar: No ore veins within 22m — dig deeper or visit a Mineshaft!');
+      return;
+    }
+
+    const found = Array.from(bestByType.values()).sort((a, b) => (b.info.rank - a.info.rank) || (a.d2 - b.d2));
+    const top = found[0];
+    this.audio.playSonarPing(true);
+    this.renderer.spawnSonarTrail(this.getEyePos(), [top.x + 0.5, top.y + 0.5, top.z + 0.5], top.info.col);
+
+    const formatDir = (entry) => {
+      const dist = Math.max(1, Math.round(Math.sqrt(entry.d2)));
+      const ddx = entry.x - px, ddy = entry.y - py, ddz = entry.z - pz;
+      const vPart = ddy <= -3 ? 'Down-' : (ddy >= 3 ? 'Up-' : '');
+      let hPart = '';
+      if (Math.abs(ddz) >= Math.abs(ddx) * 0.5) hPart += ddz < 0 ? 'North' : 'South';
+      if (Math.abs(ddx) >= Math.abs(ddz) * 0.5) hPart += ddx > 0 ? 'East' : 'West';
+      return `${entry.info.name} ${dist}m ${vPart}${hPart || 'Here'}`;
+    };
+
+    const summary = found.slice(0, 2).map(formatDir).join(' · ');
+    if (onToast) onToast(`Ore Sonar: ${summary}`);
+  }
+
+  // Quarry Mining Charge: excavates clean 3x3x3 mining pocket and auto-collects mined ores!
+  _detonateQuarryCharge(hit, onToast) {
+    if (!hit) {
+      if (onToast) onToast('Aim at rock or ore to detonate a Quarry Mining Charge');
+      return;
+    }
+    this.triggerSwing();
+    this.audio.playExplosion();
+    this.renderer.spawnExplosionParticles(hit.x, hit.y, hit.z);
+
+    let oresCollected = 0;
+    let stoneCleared = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const bx = hit.x + dx, by = hit.y + dy, bz = hit.z + dz;
+          const bid = this.world.getBlock(bx, by, bz);
+          if (bid === B.AIR || bid === B.BEDROCK || bid === B.OBSIDIAN || bid === B.CHEST || bid === B.SPAWNER) continue;
+          const def = BLOCKS[bid];
+          this.world.setBlock(bx, by, bz, B.AIR, true);
+          if (def) {
+            if (ORE_PRIORITY[bid]) {
+              this.inv.add(def.drop || bid, def.dropCount || 1);
+              oresCollected++;
+            } else {
+              stoneCleared++;
+            }
+          }
+        }
+      }
+    }
+    if (stoneCleared > 0 && !this.creative) {
+      this.inv.add(B.COBBLESTONE, Math.min(12, Math.ceil(stoneCleared * 0.45)));
+    }
+    if (!this.creative) this.inv.consumeHeld(1);
+    if (this.onInventoryChanged) this.onInventoryChanged();
+    if (onToast) {
+      onToast(oresCollected > 0 ? `Quarry Blast! Collected ${oresCollected} ore vein(s)!` : `Quarry Blast carved 3×3×3 tunnel!`);
+    }
+  }
+
+  _soakWater(cx, cy, cz, onToast) {
+    let soaked = 0;
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (dx * dx + dy * dy + dz * dz > 18) continue;
+          if (this.world.getBlock(cx + dx, cy + dy, cz + dz) === B.WATER) {
+            this.world.setBlock(cx + dx, cy + dy, cz + dz, B.AIR, true);
+            soaked++;
+          }
+        }
+      }
+    }
+    if (soaked > 0) {
+      this.audio.playStep(MAT.WATER);
+      if (onToast) onToast(`Sponge absorbed ${soaked} water blocks!`);
+    }
+  }
+
+  // Right-click / 'R' action: Use special tools, interact with functional blocks, eat food, or place held block!
   usePrimaryAction(onOpenWorkbench, onOpenFurnace, onOpenChest, onToast) {
     if (this.placeCooldown > 0) return;
     this.placeCooldown = 0.18;
@@ -427,6 +715,16 @@ export class Player {
     const hit = this.targetHit;
     const held = this.inv.getHeld();
     const heldDef = held ? getDef(held.id) : null;
+
+    // 0. Special Ore-Finding & Mining Tools!
+    if (heldDef?.special === 'scanner') {
+      this._runOreSonar(onToast);
+      return;
+    }
+    if (heldDef?.special === 'excavator') {
+      this._detonateQuarryCharge(hit, onToast);
+      return;
+    }
 
     // 1. Check interactive block right-click first (unless crouching to place against it)
     if (hit && !this.crouching) {
@@ -445,6 +743,31 @@ export class Player {
       if (hit.id === B.DOOR_CLOSED || hit.id === B.DOOR_OPEN) {
         this.world.setBlock(hit.x, hit.y, hit.z, hit.id === B.DOOR_CLOSED ? B.DOOR_OPEN : B.DOOR_CLOSED, true);
         this.audio.playDoor();
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.REDSTONE_LAMP || hit.id === B.REDSTONE_LAMP_LIT) {
+        const next = hit.id === B.REDSTONE_LAMP ? B.REDSTONE_LAMP_LIT : B.REDSTONE_LAMP;
+        this.world.setBlock(hit.x, hit.y, hit.z, next, true);
+        this.audio.playPlace(MAT.GLASS);
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.SPONGE) {
+        this._soakWater(hit.x, hit.y, hit.z, onToast);
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.NOTE_BLOCK) {
+        this.audio.playNote(this.notePitch++);
+        this.renderer.spawnHitParticles(hit.x + 0.5, hit.y + 1.15, hit.z + 0.5, [0.45, 0.95, 1.0], 6);
+        this.triggerSwing();
+        return;
+      }
+      if (hit.id === B.JUKEBOX) {
+        this.audio.playJukeboxMelody();
+        this.renderer.spawnHitParticles(hit.x + 0.5, hit.y + 1.2, hit.z + 0.5, [1.0, 0.72, 0.28], 12);
+        if (onToast) onToast('Jukebox playing Aether Chiptune!');
         this.triggerSwing();
         return;
       }
@@ -487,6 +810,7 @@ export class Player {
       if (!this.creative) this.inv.consumeHeld(1);
       this.audio.playPlace(heldDef.mat);
       this.triggerSwing();
+      if (held.id === B.SPONGE) this._soakWater(px, py, pz, onToast);
     }
   }
 

@@ -1095,6 +1095,524 @@ function makeTile(layerId) {
       }
       break;
     }
+
+    // ---- CLASSIC MINECRAFT BLOCK TEXTURES (85..132) ----
+    case TEX.LAPIS_ORE:
+      genOre([24, 62, 178], [72, 134, 255], 1101, 0.08, 0.72);
+      break;
+    case TEX.LAPIS_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 4, 1107, 3);
+          const n2 = fbmTile(x, y, 8, 1117, 2);
+          const goldFleck = thash(x >> 1, y >> 1, 1123) > 0.92;
+          const border = x === 0 || y === 0 || x === N - 1 || y === N - 1;
+          let c = goldFleck ? [220, 195, 110] : mixColor([20, 52, 152], [68, 124, 232], n1 * 0.6 + n2 * 0.4);
+          if (border) c = mixColor(c, [12, 26, 86], 0.42);
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.35 : 0.6 + n1 * 0.2, 0.36, 0.62, 0, border ? 0.8 : 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_ORE:
+      genOre([175, 22, 22], [255, 68, 52], 1129, 0.62, 0.68);
+      break;
+    case TEX.REDSTONE_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+          const n = fbmTile(x, y, 8, 1139, 3);
+          const facet = ((x ^ y) & 4) ? 0.14 : -0.06;
+          const c = border
+            ? [125, 14, 14]
+            : mixColor([182, 18, 18], [255, 76, 56], Math.min(1, Math.max(0, n + facet)));
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.4 : 0.72 + n * 0.2, 0.26, 0.75, border ? 0.2 : 0.55, 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.EMERALD_ORE:
+      genOre([18, 148, 66], [88, 255, 138], 1151, 0.32, 0.86);
+      break;
+    case TEX.EMERALD_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = Math.abs(x - 15.5);
+          const dy = Math.abs(y - 15.5);
+          const frame = Math.max(dx, dy);
+          const ring = Math.abs(frame - 10) < 1.8 || Math.abs(frame - 5) < 1.5;
+          const border = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+          const n = fbmTile(x, y, 8, 1163, 2);
+          let c = mixColor([22, 178, 76], [96, 252, 148], 1 - frame / 18 + n * 0.2);
+          if (border) c = [14, 96, 42];
+          else if (ring) c = [148, 255, 184];
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.35 : ring ? 0.9 : 0.65, 0.18, 0.92, ring ? 0.15 : 0.05, border ? 0.78 : 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.COAL_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1171, 3);
+          const chunk = thash(x >> 2, y >> 2, 1181);
+          const v = 22 + n1 * 28 + chunk * 16;
+          set(x, y, v, v + 2, v + 5, 255, 0.3 + n1 * 0.45, 0.86, 0.24, 0, 0.72 + n1 * 0.25);
+        }
+      }
+      break;
+    }
+    case TEX.QUARTZ_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x === 0 || y === 0 || x === N - 1 || y === N - 1;
+          const n = fbmTile(x, y, 4, 1187, 2);
+          const c = border ? [208, 200, 188] : mixColor([234, 228, 218], [248, 245, 240], n);
+          set(x, y, c[0], c[1], c[2], 255, border ? 0.42 : 0.72 + n * 0.08, 0.3, 0.56, 0, border ? 0.86 : 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.GRANITE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1193, 3);
+          const fleck = thash(x, y, 1201);
+          let c = mixColor([136, 88, 72], [182, 124, 102], n1);
+          if (fleck > 0.82) c = [212, 198, 188];
+          else if (fleck < 0.14) c = [84, 52, 44];
+          set(x, y, c[0], c[1], c[2], 255, 0.42 + n1 * 0.36, 0.76, 0.18, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.DIORITE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1213, 3);
+          const fleck = thash(x, y, 1217);
+          let c = mixColor([178, 180, 184], [228, 230, 234], n1);
+          if (fleck < 0.22) c = [92, 95, 102];
+          else if (fleck > 0.85) c = [245, 246, 248];
+          set(x, y, c[0], c[1], c[2], 255, 0.45 + n1 * 0.35, 0.74, 0.2, 0, 0.95);
+        }
+      }
+      break;
+    }
+    case TEX.ANDESITE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const st = genStoneBase(x, y, 1223, [136, 140, 144], 38);
+          const speck = thash(x, y, 1229) > 0.82 ? 18 : 0;
+          set(x, y, st.r + speck, st.g + speck, st.b + speck, 255, st.h, 0.82, 0.14, 0, 0.93);
+        }
+      }
+      break;
+    }
+    case TEX.MOSS_STONE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const st = genStoneBase(x, y, 1231, [118, 122, 126], 42);
+          const mortar = (x % 8 === 0 && ((y >> 3) & 1) === 0) || (y % 8 === 0);
+          const moss = fbmTile(x, y, 4, 1237, 3);
+          if (moss > 0.54) {
+            const mc = mixColor([54, 104, 42], [102, 152, 58], (moss - 0.54) * 2.1);
+            set(x, y, mc[0], mc[1], mc[2], 255, 0.65, 0.88, 0.06, 0, 0.9);
+          } else {
+            const shade = mortar ? 0.62 : 1.0;
+            set(x, y, st.r * shade, st.g * shade, st.b * shade, 255, mortar ? 0.22 : st.h, 0.88, 0.08, 0, mortar ? 0.68 : 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.RAIL: {
+      // Alpha-cutout steel rails + wooden crossties
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const isRail = (x >= 4 && x <= 7) || (x >= 24 && x <= 27);
+          const isTie = (y % 8 >= 2 && y % 8 <= 5) && x >= 2 && x <= 29;
+          if (isRail) {
+            const shine = (x === 5 || x === 25) ? 235 : (x === 6 || x === 26) ? 185 : 112;
+            set(x, y, shine, shine + 4, shine + 10, 255, 0.9, 0.28, 0.85, 0, 1.0);
+          } else if (isTie) {
+            const g = fbmTile(x, y, 8, 1249, 2);
+            const c = mixColor([98, 66, 36], [142, 98, 56], g);
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.86, 0.08, 0, 0.9);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.1, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.COBWEB: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const cx = x - 15.5, cy = y - 15.5;
+          const dist = Math.hypot(cx, cy);
+          const ang = Math.atan2(cy, cx);
+          const spoke = Math.abs(Math.sin(ang * 4)) < 0.11;
+          const ring = Math.abs((dist % 5.5) - 2.75) < 0.65 && dist > 2.2 && dist < 16.5;
+          const diag = Math.abs(Math.abs(cx) - Math.abs(cy)) < 1.1;
+          if (spoke || ring || diag) {
+            const n = thash(x, y, 1259);
+            const v = 224 + n * 28;
+            set(x, y, v, v, v + 4, 232, 0.65, 0.88, 0.08, 0, 0.96);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.2, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.IRON_BARS: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const vBar = (x >= 3 && x <= 5) || (x >= 14 && x <= 17) || (x >= 26 && x <= 28);
+          const hBar = (y >= 4 && y <= 6) || (y >= 25 && y <= 27);
+          if (vBar || hBar) {
+            const hi = (x === 4 || x === 15 || x === 27 || y === 5 || y === 26);
+            const v = hi ? 158 : 78;
+            set(x, y, v, v + 4, v + 10, 255, hi ? 0.85 : 0.6, 0.36, 0.78, 0, 0.92);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.1, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SPAWNER: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 3 || y < 3 || x >= N - 3 || y >= N - 3;
+          const grid = ((x % 7 <= 1) || (y % 7 <= 1));
+          const cx = x - 15.5, cy = y - 15.5;
+          const dist = Math.hypot(cx, cy);
+          if (border || grid) {
+            const hi = x === 1 || y === 1 || (x % 7 === 0) || (y % 7 === 0);
+            const c = hi ? [68, 92, 112] : [30, 40, 52];
+            set(x, y, c[0], c[1], c[2], 255, 0.82, 0.42, 0.68, 0, 0.85);
+          } else if (dist < 6.5) {
+            const glow = 1 - dist / 6.5;
+            const c = mixColor([225, 86, 18], [255, 224, 96], glow);
+            set(x, y, c[0], c[1], c[2], 245, 0.5, 0.3, 0.2, 0.85 * glow, 1.0);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0.1, 0.9, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SLIME_BLOCK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const inner = x >= 6 && x < 26 && y >= 6 && y < 26;
+          const n = fbmTile(x, y, 8, 1277, 2);
+          const eye = (y >= 11 && y <= 13 && ((x >= 10 && x <= 12) || (x >= 19 && x <= 21)));
+          const c = eye ? [42, 92, 34] : inner ? mixColor([98, 212, 76], [148, 245, 118], n) : mixColor([118, 225, 92], [166, 248, 142], n);
+          set(x, y, c[0], c[1], c[2], inner ? 215 : 158, inner ? 0.72 : 0.48, 0.18, 0.65, 0.08, 1.0);
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_LAMP_OFF:
+    case TEX.REDSTONE_LAMP_ON: {
+      const lit = layerId === TEX.REDSTONE_LAMP_ON;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const frame = x < 3 || y < 3 || x >= N - 3 || y >= N - 3 || Math.abs(x - 15.5) < 1.5 || Math.abs(y - 15.5) < 1.5;
+          const n = fbmTile(x, y, 8, 1283, 2);
+          if (frame) {
+            const c = lit ? [124, 72, 34] : [72, 46, 32];
+            set(x, y, c[0], c[1], c[2], 255, 0.8, 0.62, 0.35, 0, 0.82);
+          } else if (lit) {
+            const d = Math.hypot((x - 15.5) / 14, (y - 15.5) / 14);
+            const c = mixColor([255, 242, 178], [248, 168, 62], Math.min(1, d * 0.8 + n * 0.2));
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.25, 0.4, 0.96, 1.0);
+          } else {
+            const c = mixColor([112, 74, 48], [148, 102, 66], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.5, 0.52, 0.3, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PUMPKIN_SIDE:
+    case TEX.PUMPKIN_FACE:
+    case TEX.JACK_O_LANTERN: {
+      const hasFace = layerId !== TEX.PUMPKIN_SIDE;
+      const lit = layerId === TEX.JACK_O_LANTERN;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const rib = Math.sin((x / N) * Math.PI * 8) * 0.5 + 0.5;
+          const n = fbmTile(x, y, 8, 1289, 2);
+          let carved = false;
+          if (hasFace) {
+            const leftEye = x >= 6 && x <= 11 && y >= 8 && y <= 13 && (y >= 10 || Math.abs(x - 8.5) < 1.8);
+            const rightEye = x >= 20 && x <= 25 && y >= 8 && y <= 13 && (y >= 10 || Math.abs(x - 22.5) < 1.8);
+            const nose = x >= 14 && x <= 17 && y >= 14 && y <= 17;
+            const mouth = y >= 20 && y <= 25 && x >= 6 && x <= 25 &&
+              !((y === 20 || y === 21) && ((x >= 10 && x <= 12) || (x >= 19 && x <= 21))) &&
+              !((y === 24 || y === 25) && (x >= 14 && x <= 17));
+            carved = leftEye || rightEye || nose || mouth;
+          }
+          if (carved) {
+            if (lit) {
+              set(x, y, 255, 224, 92, 255, 0.2, 0.3, 0.2, 1.0, 1.0);
+            } else {
+              set(x, y, 42, 22, 8, 255, 0.15, 0.92, 0.04, 0, 0.55);
+            }
+          } else {
+            const c = mixColor([186, 86, 18], [238, 134, 28], rib * 0.65 + n * 0.35);
+            set(x, y, c[0], c[1], c[2], 255, 0.4 + rib * 0.4, 0.72, 0.15, 0, 0.84 + rib * 0.16);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PUMPKIN_TOP: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = x - 15.5, dy = y - 15.5;
+          const dist = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const rib = Math.sin(ang * 8) * 0.5 + 0.5;
+          if (dist < 4.2) {
+            set(x, y, 92, 118, 48, 255, 0.9, 0.85, 0.06, 0, 0.9);
+          } else {
+            const c = mixColor([178, 84, 18], [232, 128, 26], rib);
+            set(x, y, c[0], c[1], c[2], 255, 0.4 + rib * 0.35, 0.74, 0.14, 0, 0.88);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.MELON_SIDE:
+    case TEX.MELON_TOP: {
+      const isTop = layerId === TEX.MELON_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1297, 2);
+          const stripe = isTop
+            ? Math.sin(Math.atan2(y - 15.5, x - 15.5) * 8) * 0.5 + 0.5
+            : Math.sin((x / N) * Math.PI * 8 + n * 2.2) * 0.5 + 0.5;
+          const c = stripe > 0.58 ? mixColor([48, 108, 28], [68, 134, 38], n) : mixColor([118, 178, 52], [156, 204, 72], n);
+          set(x, y, c[0], c[1], c[2], 255, 0.48 + stripe * 0.25, 0.64, 0.22, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.HAY_SIDE:
+    case TEX.HAY_TOP: {
+      const isTop = layerId === TEX.HAY_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const band = !isTop && ((y >= 7 && y <= 9) || (y >= 22 && y <= 24));
+          const n = fbmTile(isTop ? x : x * 2, isTop ? y : y * 0.5, 8, 1301, 2);
+          if (band) {
+            set(x, y, 168 + n * 24, 42 + n * 12, 34 + n * 10, 255, 0.82, 0.78, 0.1, 0, 0.88);
+          } else {
+            const c = mixColor([178, 146, 48], [228, 198, 78], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.42 + n * 0.35, 0.86, 0.08, 0, 0.9);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SPONGE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1307, 3);
+          const pore = fbmTile(x, y, 8, 1319, 2) < 0.34;
+          const c = pore ? [146, 128, 34] : mixColor([204, 192, 58], [238, 224, 92], n);
+          set(x, y, c[0], c[1], c[2], 255, pore ? 0.15 : 0.72, 0.92, 0.04, 0, pore ? 0.65 : 0.98);
+        }
+      }
+      break;
+    }
+    case TEX.JUKEBOX_TOP:
+    case TEX.JUKEBOX_SIDE:
+    case TEX.NOTE_BLOCK: {
+      const isJukeTop = layerId === TEX.JUKEBOX_TOP;
+      const isNote = layerId === TEX.NOTE_BLOCK;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const frame = x < 3 || y < 3 || x >= N - 3 || y >= N - 3;
+          const slot = isJukeTop && y >= 14 && y <= 17 && x >= 8 && x <= 23;
+          const diamond = !isNote && !isJukeTop && Math.abs(x - 15.5) + Math.abs(y - 15.5) < 4.5;
+          const n = fbmTile(x, y, 8, 1327, 2);
+          if (slot) {
+            set(x, y, 18, 16, 20, 255, 0.1, 0.9, 0.1, 0, 0.5);
+          } else if (diamond) {
+            set(x, y, 92, 240, 232, 255, 0.85, 0.2, 0.9, 0.25, 1.0);
+          } else {
+            const base = isNote ? [118, 72, 48] : [108, 62, 40];
+            const hi = frame ? 0.72 : 1.0;
+            const c = mixColor(base, [154, 96, 62], n);
+            set(x, y, c[0] * hi, c[1] * hi, c[2] * hi, 255, frame ? 0.78 : 0.52, 0.76, 0.16, 0, frame ? 0.82 : 0.96);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.ENCHANT_TOP:
+    case TEX.ENCHANT_SIDE: {
+      const isTop = layerId === TEX.ENCHANT_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1361, 3);
+          if (isTop) {
+            const cloth = x >= 4 && x < 28 && y >= 4 && y < 28;
+            const diamondCorner = (x < 6 || x >= 26) && (y < 6 || y >= 26);
+            if (diamondCorner) {
+              set(x, y, 88, 242, 236, 255, 0.88, 0.2, 0.9, 0.35, 1.0);
+            } else if (cloth) {
+              const rune = ((x + y) % 7 === 0) && x > 8 && x < 24 && y > 8 && y < 24;
+              const c = rune ? [252, 212, 92] : mixColor([142, 22, 34], [186, 36, 48], n);
+              set(x, y, c[0], c[1], c[2], 255, 0.75, 0.65, 0.2, rune ? 0.45 : 0, 0.98);
+            } else {
+              set(x, y, 24 + n * 24, 18 + n * 18, 38 + n * 30, 255, 0.5, 0.42, 0.55, 0, 0.9);
+            }
+          } else {
+            const clothTrim = y < 8;
+            const diamond = y >= 5 && y <= 10 && (x < 5 || x >= 27);
+            if (diamond) {
+              set(x, y, 88, 242, 236, 255, 0.85, 0.2, 0.9, 0.35, 1.0);
+            } else if (clothTrim) {
+              set(x, y, 168 + n * 24, 28 + n * 10, 42 + n * 10, 255, 0.76, 0.68, 0.18, 0, 0.95);
+            } else {
+              set(x, y, 22 + n * 22, 16 + n * 18, 36 + n * 32, 255, 0.48 + n * 0.2, 0.38, 0.55, 0, 0.88);
+            }
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BEACON: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+          const base = y >= 25 && x >= 4 && x < 28;
+          const d = Math.hypot(x - 15.5, y - 14.5);
+          if (border) {
+            set(x, y, 168, 232, 240, 255, 0.8, 0.2, 0.85, 0.15, 0.95);
+          } else if (base) {
+            set(x, y, 36, 28, 52, 255, 0.7, 0.35, 0.6, 0, 0.9);
+          } else if (d < 8.5) {
+            const glow = 1 - d / 8.5;
+            const c = mixColor([68, 224, 236], [238, 255, 255], glow);
+            set(x, y, c[0], c[1], c[2], 255, 0.9, 0.12, 0.95, 0.98, 1.0);
+          } else {
+            set(x, y, 118, 212, 224, 255, 0.5, 0.2, 0.75, 0.28, 0.98);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.NETHERRACK: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1367, 3);
+          const n2 = fbmTile(x, y, 16, 1373, 2);
+          const c = mixColor([88, 30, 30], [148, 58, 54], n1 * 0.65 + n2 * 0.35);
+          set(x, y, c[0], c[1], c[2], 255, 0.32 + n1 * 0.48, 0.9, 0.08, 0, 0.85);
+        }
+      }
+      break;
+    }
+    case TEX.SOUL_SAND: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1381, 3);
+          const face = ((x % 16 >= 4 && x % 16 <= 6) || (x % 16 >= 10 && x % 16 <= 12)) && (y % 16 >= 5 && y % 16 <= 8);
+          const mouth = (x % 16 >= 6 && x % 16 <= 10) && (y % 16 >= 10 && y % 16 <= 13);
+          const c = (face || mouth) ? [46, 34, 26] : mixColor([72, 54, 42], [104, 80, 64], n);
+          set(x, y, c[0], c[1], c[2], 255, (face || mouth) ? 0.2 : 0.55 + n * 0.2, 0.94, 0.05, 0, (face || mouth) ? 0.62 : 0.92);
+        }
+      }
+      break;
+    }
+    case TEX.NETHER_BRICK:
+      genBrickPattern([[54, 24, 30], [46, 20, 26], [64, 30, 36]], [26, 12, 16], 1399, false, 0.78, 0.16);
+      break;
+    case TEX.END_STONE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n1 = fbmTile(x, y, 8, 1409, 3);
+          const pit = fbmTile(x, y, 8, 1423, 2) < 0.33;
+          const c = pit ? [184, 180, 128] : mixColor([218, 218, 158], [242, 244, 192], n1);
+          set(x, y, c[0], c[1], c[2], 255, pit ? 0.28 : 0.65 + n1 * 0.2, 0.84, 0.1, 0, pit ? 0.8 : 0.98);
+        }
+      }
+      break;
+    }
+    case TEX.PURPUR: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const tileEdge = (x % 16 === 0) || (y % 16 === 0);
+          const n = fbmTile(x, y, 8, 1427, 2);
+          const c = tileEdge ? [118, 78, 124] : mixColor([154, 108, 158], [186, 138, 192], n);
+          set(x, y, c[0], c[1], c[2], 255, tileEdge ? 0.3 : 0.68 + n * 0.12, 0.58, 0.24, 0, tileEdge ? 0.76 : 0.98);
+        }
+      }
+      break;
+    }
+    case TEX.WOOL_WHITE:
+    case TEX.WOOL_RED:
+    case TEX.WOOL_BLUE:
+    case TEX.WOOL_YELLOW:
+    case TEX.WOOL_GREEN:
+    case TEX.WOOL_BLACK: {
+      const woolPal = {
+        [TEX.WOOL_WHITE]: [[216, 218, 222], [245, 246, 248]],
+        [TEX.WOOL_RED]: [[158, 32, 32], [204, 52, 48]],
+        [TEX.WOOL_BLUE]: [[34, 62, 162], [62, 98, 208]],
+        [TEX.WOOL_YELLOW]: [[212, 174, 34], [248, 216, 68]],
+        [TEX.WOOL_GREEN]: [[48, 118, 42], [78, 158, 64]],
+        [TEX.WOOL_BLACK]: [[24, 26, 30], [46, 48, 56]],
+      }[layerId];
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const weave = (((x >> 1) + (y >> 1)) & 1) ? 0.14 : -0.06;
+          const n = fbmTile(x, y, 8, 1433 + layerId, 3);
+          const c = mixColor(woolPal[0], woolPal[1], Math.min(1, Math.max(0, n + weave)));
+          set(x, y, c[0], c[1], c[2], 255, 0.5 + n * 0.25, 0.95, 0.03, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.BONE_SIDE:
+    case TEX.BONE_TOP: {
+      const isTop = layerId === TEX.BONE_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 8, 1451, 2);
+          if (isTop) {
+            const d = Math.hypot(x - 15.5, y - 15.5);
+            const ring = Math.abs(d - 10) < 1.5 || Math.abs(d - 5) < 1.5;
+            const c = ring ? [184, 178, 158] : mixColor([220, 216, 198], [242, 238, 224], n);
+            set(x, y, c[0], c[1], c[2], 255, ring ? 0.38 : 0.65, 0.72, 0.16, 0, ring ? 0.8 : 0.98);
+          } else {
+            const groove = (x % 8 === 0);
+            const c = groove ? [186, 180, 162] : mixColor([222, 218, 200], [244, 240, 226], n);
+            set(x, y, c[0], c[1], c[2], 255, groove ? 0.35 : 0.7, 0.7, 0.18, 0, groove ? 0.8 : 0.98);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PACKED_ICE: {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = fbmTile(x, y, 4, 1459, 3);
+          const streak = Math.abs(((x + y) % 16) - 8) < 1.4;
+          const c = streak ? [196, 228, 252] : mixColor([126, 174, 224], [166, 206, 244], n);
+          set(x, y, c[0], c[1], c[2], 255, 0.62 + n * 0.12, 0.14, 0.82, 0, 0.98);
+        }
+      }
+      break;
+    }
     default: {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -1213,7 +1731,19 @@ export class TextureAtlas {
         ctx.fillRect(20, 20, 8, 12);
         ctx.strokeStyle = '#3b424d'; ctx.lineWidth = 2.5;
         ctx.strokeRect(16, 18, 16, 16);
-      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.DOOR) {
+      } else if (b.render === RENDER.FENCE) {
+        // Classic wooden fence icon (2 vertical posts + 2 horizontal bars)
+        ctx.fillStyle = '#7d542c';
+        ctx.fillRect(10, 10, 8, 30);
+        ctx.fillRect(30, 10, 8, 30);
+        ctx.fillRect(6, 16, 36, 5);
+        ctx.fillRect(6, 28, 36, 5);
+        ctx.fillStyle = '#b4804a';
+        ctx.fillRect(11, 11, 5, 28);
+        ctx.fillRect(31, 11, 5, 28);
+        ctx.fillRect(7, 17, 34, 3);
+        ctx.fillRect(7, 29, 34, 3);
+      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.DOOR || b.render === RENDER.RAIL || b.id === B.IRON_BARS) {
         ctx.save();
         if (b.tintGrass) ctx.filter = 'sepia(1) saturate(2.5) hue-rotate(55deg) brightness(0.95)';
         ctx.drawImage(this.tileCanvases[b.texSide], 6, 6, 36, 36);
@@ -1425,6 +1955,105 @@ export class TextureAtlas {
         ctx.beginPath();
         ctx.moveTo(26, 10); ctx.lineTo(31, 22); ctx.lineTo(23, 35); ctx.lineTo(17, 24);
         ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'gem': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.ellipse(24, 25, 13, 10, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.ellipse(22, 23, 9, 6.5, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#a6c8ff';
+        ctx.beginPath(); ctx.arc(19, 20, 2.5, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'powder': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.arc(24, 29, 12, Math.PI, 0); ctx.lineTo(38, 33); ctx.lineTo(10, 33); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(24, 27, 9, Math.PI, 0); ctx.lineTo(35, 31); ctx.lineTo(13, 31); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ff9c9c';
+        ctx.beginPath(); ctx.arc(21, 22, 2, 0, Math.PI * 2); ctx.arc(28, 25, 1.8, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'string': {
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(10, 36); ctx.bezierCurveTo(16, 12, 32, 34, 38, 12); ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(10, 36); ctx.bezierCurveTo(16, 12, 32, 34, 38, 12); ctx.stroke();
+        break;
+      }
+      case 'bone': {
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(14, 34); ctx.lineTo(34, 14); ctx.stroke();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(12, 32, 4.5, 0, Math.PI * 2); ctx.arc(16, 36, 4.5, 0, Math.PI * 2);
+        ctx.arc(32, 12, 4.5, 0, Math.PI * 2); ctx.arc(36, 16, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.moveTo(14, 34); ctx.lineTo(34, 14); ctx.stroke();
+        break;
+      }
+      case 'meat': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.ellipse(24, 25, 15, 11, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.ellipse(24, 25, 12.5, 8.5, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff3e8';
+        ctx.beginPath(); ctx.ellipse(19, 22, 3.2, 2.2, -0.3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'melon': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.arc(24, 28, 16, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(24, 28, 12.5, Math.PI * 1.07, Math.PI * 1.93); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#221a1a';
+        ctx.beginPath(); ctx.arc(19, 23, 1.4, 0, Math.PI * 2); ctx.arc(24, 20, 1.4, 0, Math.PI * 2); ctx.arc(29, 23, 1.4, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'fish': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.moveTo(14, 24); ctx.lineTo(6, 16); ctx.lineTo(8, 24); ctx.lineTo(6, 32); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.ellipse(25, 24, 13, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(32, 22, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111820'; ctx.beginPath(); ctx.arc(32.5, 22, 1.1, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'scanner': {
+        // Handheld glowing cyan Ore Sonar Detector
+        ctx.fillStyle = '#263242';
+        ctx.beginPath(); ctx.roundRect(12, 12, 24, 28, 6); ctx.fill();
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 2.5;
+        ctx.strokeRect(13, 13, 22, 26);
+        // Antenna
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(29, 12); ctx.lineTo(34, 5); ctx.stroke();
+        ctx.fillStyle = '#ff4d4d'; ctx.beginPath(); ctx.arc(34, 5, 2.5, 0, Math.PI * 2); ctx.fill();
+        // Radar dish screen
+        ctx.fillStyle = '#07222b';
+        ctx.beginPath(); ctx.arc(24, 24, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(24, 24, 5, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(24, 24); ctx.lineTo(29, 19); ctx.stroke();
+        ctx.fillStyle = '#9fffff'; ctx.beginPath(); ctx.arc(27, 21, 1.8, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'charge': {
+        // Quarry Mining Blasting Charge (3 sticks of dynamite + brass detonator)
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(11, 16, 8, 22); ctx.fillRect(20, 14, 8, 24); ctx.fillRect(29, 16, 8, 22);
+        ctx.fillStyle = '#333b48';
+        ctx.fillRect(10, 21, 28, 4); ctx.fillRect(10, 30, 28, 4);
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(24, 14); ctx.quadraticCurveTo(26, 7, 33, 9); ctx.stroke();
+        ctx.fillStyle = it.color; ctx.beginPath(); ctx.arc(34, 9, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff5b8'; ctx.beginPath(); ctx.arc(34, 9, 1.6, 0, Math.PI * 2); ctx.fill();
         break;
       }
       case 'apple': {
