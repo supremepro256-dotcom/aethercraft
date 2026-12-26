@@ -1658,7 +1658,7 @@ export class TextureAtlas {
   uploadToGL(gl) {
     const extAniso = gl.getExtension('EXT_texture_filter_anisotropic') ||
       gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
-    const maxAniso = extAniso ? Math.min(8, gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+    const maxAniso = extAniso ? Math.min(16, gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
 
     const createArrayTex = (data, srgb = false, nearestMag = true) => {
       const tex = gl.createTexture();

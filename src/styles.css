@@ -1130,23 +1130,90 @@ html, body {
   #touch-action-pad { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 88px); right: 10px; grid-template-columns: 54px 54px; grid-template-rows: 54px 54px; gap: 8px; }
 }
 
-/* Landscape Phone Layout: Compact hotbar in center flanked by Left Joystick & Right Action Pad! */
-@media (max-height: 500px) and (min-width: 560px) {
-  #title-screen { padding: 12px 20px; }
-  .title-hero h1 { font-size: 32px; margin: 2px 0; }
-  .title-desc { display: none; }
-  .title-card { padding: 12px 16px; gap: 8px; }
+/* Landscape Phone Layout: 2-column zero-scroll Title Screen + Handheld Console HUD! */
+@media (orientation: landscape) and (max-height: 540px) {
+  #title-screen {
+    padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    overflow: hidden;
+    gap: 8px;
+  }
+  .console-badge { padding: 4px 10px; font-size: 10px; }
+  .title-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 390px);
+    gap: 18px;
+    align-items: center;
+    max-width: 100%;
+    width: 100%;
+  }
+  .title-eyebrow { font-size: 10px; margin-bottom: 4px; letter-spacing: 0.20em; }
+  .title-hero h1 { font-size: clamp(24px, 3.8vw, 36px); letter-spacing: 0.08em; margin: 0 0 6px 0; }
+  .title-desc {
+    display: block;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    max-width: 340px;
+  }
+  .title-card { width: 100%; max-width: none; padding: 12px 14px; gap: 9px; border-radius: 12px; }
+  .field-label { font-size: 10px; margin-bottom: 4px; }
+  .text-input { padding: 7px 10px; font-size: 12px; }
+  .seg-btn { padding: 7px 8px; font-size: 11px; }
+  .btn-primary { padding: 10px 16px; font-size: 12px; }
+  .btn-secondary { padding: 8px 11px; font-size: 11px; }
+  .title-footer { flex-direction: row; font-size: 10px; }
+  #hud-top-left {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    max-width: calc(64vw - 16px);
+  }
+  #hud-top-right {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+  .qa-btn { padding: 5px 8px; font-size: 10.5px; }
   #hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
   #hotbar { gap: 2px; padding: 3px; }
-  #hotbar .slot { width: 34px; height: 34px; }
-  #hotbar .slot img { width: 24px; height: 24px; }
+  #hotbar .slot { width: 36px; height: 36px; }
+  #hotbar .slot img { width: 25px; height: 25px; }
   #held-label { font-size: 10px; min-height: 12px; }
-  #vitals-bar { font-size: 10px; }
-  .bar-outer { width: 72px; }
-  #compass-wrap { top: 44px; width: 210px; height: 24px; }
-  #mob-hp-bar { top: 74px; width: 192px; padding: 4px 10px; }
-  #touch-joy-zone { bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: 114px; height: 114px; }
-  #touch-joy-base { width: 100px; height: 100px; }
-  #touch-joy-knob { width: 40px; height: 40px; }
-  #touch-action-pad { bottom: max(10px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); grid-template-columns: 52px 52px; grid-template-rows: 52px 52px; gap: 8px; }
+  #vitals-bar { font-size: 10px; gap: 10px; }
+  .bar-outer { width: 78px; }
+  #compass-wrap {
+    display: flex;
+    top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+    width: 224px;
+    height: 24px;
+  }
+  #mob-hp-bar { top: calc(max(8px, env(safe-area-inset-top)) + 66px); width: 196px; padding: 4px 10px; }
+  #discovery-banner { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
+  #toast { bottom: 104px; font-size: 12px; }
+  #touch-joy-zone {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: max(14px, env(safe-area-inset-left));
+    width: 118px;
+    height: 118px;
+  }
+  #touch-joy-base { width: 104px; height: 104px; }
+  #touch-joy-knob { width: 42px; height: 42px; }
+  #touch-action-pad {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: 54px 54px;
+    grid-template-rows: 54px 54px;
+    gap: 8px;
+  }
+  .modal-backdrop { padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+  .modal-panel { width: min(860px, 96vw); max-height: 94dvh; padding: 12px 16px; gap: 10px; overflow-y: auto; }
+  .modal-header { padding-bottom: 8px; }
+  .modal-header h2 { font-size: 15px; }
+  .craft-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .settings-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .setting-item { padding: 8px 10px; gap: 4px; }
+  .recipe-list, .catalog-grid { max-height: 200px; }
+  .map-layout { grid-template-columns: 220px 1fr; gap: 14px; }
+  #atlas-canvas { width: 220px; height: 220px; }
+  .tp-list { max-height: 210px; }
 }

@@ -287,20 +287,20 @@ void main() {
   }
 
   // ==================== OPAQUE & CUTOUT PBR VOXEL PASS ====================
-  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer));
+  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer), -0.45);
   if (albedoSample.a < 0.45) discard;
 
   vec3 albedo = albedoSample.rgb * vTint;
-  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer));
+  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer), -0.35);
   float roughness = clamp(pbr.r, 0.08, 0.98);
   float specularStr = pbr.g;
   float emissive = pbr.b;
   float microAO = pbr.a;
 
   // Normal map with smooth distance attenuation (crisp micro-relief close up, clean afar)
-  vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer)).xyz * 2.0 - 1.0;
-  float bumpFade = 1.0 - smoothstep(18.0, 56.0, dist);
-  mapN.xy *= 0.85 * bumpFade;
+  vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer), -0.35).xyz * 2.0 - 1.0;
+  float bumpFade = 1.0 - smoothstep(22.0, 64.0, dist);
+  mapN.xy *= 0.92 * bumpFade;
   mat3 TBN = computeTBN(Ngeom);
   vec3 N = normalize(TBN * normalize(mapN));
 
@@ -660,9 +660,9 @@ out vec4 fragColor;
 void main() {
   vec3 col = texture(uSceneTex, vUv).rgb;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  // Soft threshold bloom extraction
-  float knee = 0.25;
-  float thresh = 0.88;
+  // Soft threshold bloom extraction (only true emissives & sun glint bloom — zero daylight haze!)
+  float knee = 0.22;
+  float thresh = 1.04;
   float soft = clamp((lum - thresh + knee) / (2.0 * knee), 0.0, 1.0);
   float contrib = max(lum - thresh, soft * soft * knee) / max(lum, 0.0001);
   vec3 bloom = col * contrib;
@@ -710,7 +710,7 @@ void main() {
 }
 `;
 
-// Post-Processing: Final ACES Filmic Tone Mapping + Vignette + Underwater Refraction + Color Grading
+// Post-Processing: 5-Tap CAS Sharpening + ACES Filmic Tone Mapping + Underwater Refraction
 export const COMPOSITE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uSceneTex;
@@ -720,6 +720,8 @@ uniform float uExposure;
 uniform float uUnderwater;
 uniform float uDamageFlash;
 uniform float uTime;
+uniform vec2 uTexelSize;
+uniform float uSharpness;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -731,6 +733,23 @@ vec3 acesFilm(vec3 x) {
   const float d = 0.59;
   const float e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+// Contrast Adaptive Sharpening (CAS) — razor-crisp voxel edges & texture detail without dark halos
+vec3 sampleCAS(vec2 uv) {
+  vec3 c = texture(uSceneTex, uv).rgb;
+  if (uSharpness <= 0.01) return c;
+  vec3 n = texture(uSceneTex, clamp(uv + vec2(0.0, -uTexelSize.y), 0.001, 0.999)).rgb;
+  vec3 s = texture(uSceneTex, clamp(uv + vec2(0.0,  uTexelSize.y), 0.001, 0.999)).rgb;
+  vec3 w = texture(uSceneTex, clamp(uv + vec2(-uTexelSize.x, 0.0), 0.001, 0.999)).rgb;
+  vec3 e = texture(uSceneTex, clamp(uv + vec2( uTexelSize.x, 0.0), 0.001, 0.999)).rgb;
+  vec3 mn = min(c, min(min(n, s), min(w, e)));
+  vec3 mx = max(c, max(max(n, s), max(w, e)));
+  vec3 amp = clamp(min(mn, 2.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+  amp = sqrt(amp);
+  float peak = -1.0 / mix(8.0, 4.8, clamp(uSharpness, 0.0, 1.0));
+  vec3 wgt = amp * peak;
+  return max((c + (n + s + w + e) * wgt) / (1.0 + 4.0 * wgt), vec3(0.0));
 }
 
 void main() {
@@ -746,7 +765,7 @@ void main() {
     hdr.g = texture(uSceneTex, clamp(uv, 0.001, 0.999)).g;
     hdr.b = texture(uSceneTex, clamp(uv - radial, 0.001, 0.999)).b;
   } else {
-    hdr = texture(uSceneTex, clamp(uv, 0.001, 0.999)).rgb;
+    hdr = sampleCAS(clamp(uv, 0.001, 0.999));
   }
 
   vec3 bloom = texture(uBloomTex, clamp(uv, 0.001, 0.999)).rgb;
@@ -765,14 +784,14 @@ void main() {
   // ACES Filmic Tonemapping
   col = acesFilm(col * uExposure);
 
-  // Subtle vibrant console saturation boost
+  // Crisp console saturation & micro-contrast pop
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(luma), col, 1.10);
+  col = mix(vec3(luma), col, 1.09);
 
-  // Cinematic gentle vignette (deeper ocean-lens frame underwater)
+  // Subtle vignette (cleaner open edges above water, deep ocean-lens frame underwater)
   vec2 vig = vUv * 2.0 - 1.0;
-  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.24 : 0.16);
-  col *= clamp(v, 0.65, 1.0);
+  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.22 : 0.11);
+  col *= clamp(v, 0.72, 1.0);
 
   // Subtle red damage vignette flash
   if (uDamageFlash > 0.01) {

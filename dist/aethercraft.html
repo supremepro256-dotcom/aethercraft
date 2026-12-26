@@ -1146,25 +1146,92 @@ html, body {
   #touch-action-pad { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 88px); right: 10px; grid-template-columns: 54px 54px; grid-template-rows: 54px 54px; gap: 8px; }
 }
 
-/* Landscape Phone Layout: Compact hotbar in center flanked by Left Joystick & Right Action Pad! */
-@media (max-height: 500px) and (min-width: 560px) {
-  #title-screen { padding: 12px 20px; }
-  .title-hero h1 { font-size: 32px; margin: 2px 0; }
-  .title-desc { display: none; }
-  .title-card { padding: 12px 16px; gap: 8px; }
+/* Landscape Phone Layout: 2-column zero-scroll Title Screen + Handheld Console HUD! */
+@media (orientation: landscape) and (max-height: 540px) {
+  #title-screen {
+    padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    overflow: hidden;
+    gap: 8px;
+  }
+  .console-badge { padding: 4px 10px; font-size: 10px; }
+  .title-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 390px);
+    gap: 18px;
+    align-items: center;
+    max-width: 100%;
+    width: 100%;
+  }
+  .title-eyebrow { font-size: 10px; margin-bottom: 4px; letter-spacing: 0.20em; }
+  .title-hero h1 { font-size: clamp(24px, 3.8vw, 36px); letter-spacing: 0.08em; margin: 0 0 6px 0; }
+  .title-desc {
+    display: block;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    max-width: 340px;
+  }
+  .title-card { width: 100%; max-width: none; padding: 12px 14px; gap: 9px; border-radius: 12px; }
+  .field-label { font-size: 10px; margin-bottom: 4px; }
+  .text-input { padding: 7px 10px; font-size: 12px; }
+  .seg-btn { padding: 7px 8px; font-size: 11px; }
+  .btn-primary { padding: 10px 16px; font-size: 12px; }
+  .btn-secondary { padding: 8px 11px; font-size: 11px; }
+  .title-footer { flex-direction: row; font-size: 10px; }
+  #hud-top-left {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    max-width: calc(64vw - 16px);
+  }
+  #hud-top-right {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+  .qa-btn { padding: 5px 8px; font-size: 10.5px; }
   #hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
   #hotbar { gap: 2px; padding: 3px; }
-  #hotbar .slot { width: 34px; height: 34px; }
-  #hotbar .slot img { width: 24px; height: 24px; }
+  #hotbar .slot { width: 36px; height: 36px; }
+  #hotbar .slot img { width: 25px; height: 25px; }
   #held-label { font-size: 10px; min-height: 12px; }
-  #vitals-bar { font-size: 10px; }
-  .bar-outer { width: 72px; }
-  #compass-wrap { top: 44px; width: 210px; height: 24px; }
-  #mob-hp-bar { top: 74px; width: 192px; padding: 4px 10px; }
-  #touch-joy-zone { bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: 114px; height: 114px; }
-  #touch-joy-base { width: 100px; height: 100px; }
-  #touch-joy-knob { width: 40px; height: 40px; }
-  #touch-action-pad { bottom: max(10px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); grid-template-columns: 52px 52px; grid-template-rows: 52px 52px; gap: 8px; }
+  #vitals-bar { font-size: 10px; gap: 10px; }
+  .bar-outer { width: 78px; }
+  #compass-wrap {
+    display: flex;
+    top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+    width: 224px;
+    height: 24px;
+  }
+  #mob-hp-bar { top: calc(max(8px, env(safe-area-inset-top)) + 66px); width: 196px; padding: 4px 10px; }
+  #discovery-banner { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
+  #toast { bottom: 104px; font-size: 12px; }
+  #touch-joy-zone {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: max(14px, env(safe-area-inset-left));
+    width: 118px;
+    height: 118px;
+  }
+  #touch-joy-base { width: 104px; height: 104px; }
+  #touch-joy-knob { width: 42px; height: 42px; }
+  #touch-action-pad {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: 54px 54px;
+    grid-template-rows: 54px 54px;
+    gap: 8px;
+  }
+  .modal-backdrop { padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+  .modal-panel { width: min(860px, 96vw); max-height: 94dvh; padding: 12px 16px; gap: 10px; overflow-y: auto; }
+  .modal-header { padding-bottom: 8px; }
+  .modal-header h2 { font-size: 15px; }
+  .craft-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .settings-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .setting-item { padding: 8px 10px; gap: 4px; }
+  .recipe-list, .catalog-grid { max-height: 200px; }
+  .map-layout { grid-template-columns: 220px 1fr; gap: 14px; }
+  #atlas-canvas { width: 220px; height: 220px; }
+  .tp-list { max-height: 210px; }
 }
 
   </style>
@@ -3588,7 +3655,7 @@ class TextureAtlas {
   uploadToGL(gl) {
     const extAniso = gl.getExtension('EXT_texture_filter_anisotropic') ||
       gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
-    const maxAniso = extAniso ? Math.min(8, gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+    const maxAniso = extAniso ? Math.min(16, gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
 
     const createArrayTex = (data, srgb = false, nearestMag = true) => {
       const tex = gl.createTexture();
@@ -6372,20 +6439,20 @@ void main() {
   }
 
   // ==================== OPAQUE & CUTOUT PBR VOXEL PASS ====================
-  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer));
+  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer), -0.45);
   if (albedoSample.a < 0.45) discard;
 
   vec3 albedo = albedoSample.rgb * vTint;
-  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer));
+  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer), -0.35);
   float roughness = clamp(pbr.r, 0.08, 0.98);
   float specularStr = pbr.g;
   float emissive = pbr.b;
   float microAO = pbr.a;
 
   // Normal map with smooth distance attenuation (crisp micro-relief close up, clean afar)
-  vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer)).xyz * 2.0 - 1.0;
-  float bumpFade = 1.0 - smoothstep(18.0, 56.0, dist);
-  mapN.xy *= 0.85 * bumpFade;
+  vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer), -0.35).xyz * 2.0 - 1.0;
+  float bumpFade = 1.0 - smoothstep(22.0, 64.0, dist);
+  mapN.xy *= 0.92 * bumpFade;
   mat3 TBN = computeTBN(Ngeom);
   vec3 N = normalize(TBN * normalize(mapN));
 
@@ -6739,9 +6806,9 @@ out vec4 fragColor;
 void main() {
   vec3 col = texture(uSceneTex, vUv).rgb;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  // Soft threshold bloom extraction
-  float knee = 0.25;
-  float thresh = 0.88;
+  // Soft threshold bloom extraction (only true emissives & sun glint bloom — zero daylight haze!)
+  float knee = 0.22;
+  float thresh = 1.04;
   float soft = clamp((lum - thresh + knee) / (2.0 * knee), 0.0, 1.0);
   float contrib = max(lum - thresh, soft * soft * knee) / max(lum, 0.0001);
   vec3 bloom = col * contrib;
@@ -6789,7 +6856,7 @@ void main() {
 }
 `;
 
-// Post-Processing: Final ACES Filmic Tone Mapping + Vignette + Underwater Refraction + Color Grading
+// Post-Processing: 5-Tap CAS Sharpening + ACES Filmic Tone Mapping + Underwater Refraction
 const COMPOSITE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uSceneTex;
@@ -6799,6 +6866,8 @@ uniform float uExposure;
 uniform float uUnderwater;
 uniform float uDamageFlash;
 uniform float uTime;
+uniform vec2 uTexelSize;
+uniform float uSharpness;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -6810,6 +6879,23 @@ vec3 acesFilm(vec3 x) {
   const float d = 0.59;
   const float e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+// Contrast Adaptive Sharpening (CAS) — razor-crisp voxel edges & texture detail without dark halos
+vec3 sampleCAS(vec2 uv) {
+  vec3 c = texture(uSceneTex, uv).rgb;
+  if (uSharpness <= 0.01) return c;
+  vec3 n = texture(uSceneTex, clamp(uv + vec2(0.0, -uTexelSize.y), 0.001, 0.999)).rgb;
+  vec3 s = texture(uSceneTex, clamp(uv + vec2(0.0,  uTexelSize.y), 0.001, 0.999)).rgb;
+  vec3 w = texture(uSceneTex, clamp(uv + vec2(-uTexelSize.x, 0.0), 0.001, 0.999)).rgb;
+  vec3 e = texture(uSceneTex, clamp(uv + vec2( uTexelSize.x, 0.0), 0.001, 0.999)).rgb;
+  vec3 mn = min(c, min(min(n, s), min(w, e)));
+  vec3 mx = max(c, max(max(n, s), max(w, e)));
+  vec3 amp = clamp(min(mn, 2.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+  amp = sqrt(amp);
+  float peak = -1.0 / mix(8.0, 4.8, clamp(uSharpness, 0.0, 1.0));
+  vec3 wgt = amp * peak;
+  return max((c + (n + s + w + e) * wgt) / (1.0 + 4.0 * wgt), vec3(0.0));
 }
 
 void main() {
@@ -6825,7 +6911,7 @@ void main() {
     hdr.g = texture(uSceneTex, clamp(uv, 0.001, 0.999)).g;
     hdr.b = texture(uSceneTex, clamp(uv - radial, 0.001, 0.999)).b;
   } else {
-    hdr = texture(uSceneTex, clamp(uv, 0.001, 0.999)).rgb;
+    hdr = sampleCAS(clamp(uv, 0.001, 0.999));
   }
 
   vec3 bloom = texture(uBloomTex, clamp(uv, 0.001, 0.999)).rgb;
@@ -6844,14 +6930,14 @@ void main() {
   // ACES Filmic Tonemapping
   col = acesFilm(col * uExposure);
 
-  // Subtle vibrant console saturation boost
+  // Crisp console saturation & micro-contrast pop
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(luma), col, 1.10);
+  col = mix(vec3(luma), col, 1.09);
 
-  // Cinematic gentle vignette (deeper ocean-lens frame underwater)
+  // Subtle vignette (cleaner open edges above water, deep ocean-lens frame underwater)
   vec2 vig = vUv * 2.0 - 1.0;
-  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.24 : 0.16);
-  col *= clamp(v, 0.65, 1.0);
+  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.22 : 0.11);
+  col *= clamp(v, 0.72, 1.0);
 
   // Subtle red damage vignette flash
   if (uDamageFlash > 0.01) {
@@ -7090,16 +7176,17 @@ class Renderer {
     this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
 
-    // Graphics settings (default Ultra Console on GPU, smooth 60 FPS tuned on mobile & Software WebGL)
+    // Graphics settings (crisp native Retina HiDPI on real GPUs & phones, fast tuned on Software WebGL)
     this.settings = {
       quality: 'ultra',
       shadows: true,
-      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1024 : 1536),
+      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1280 : 2048),
       bloom: true,
       godRays: !this.isMobile,
       renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 5 : 6),
       fov: this.isMobile ? 76 : 72,
-      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 1.5),
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.85 : 2.0),
+      sharpness: this.isSoftwareGPU ? 0.55 : 0.68,
     };
 
     this._shadowDirty = true;
@@ -7394,24 +7481,28 @@ class Renderer {
   applyQualityPreset(preset) {
     this.settings.quality = preset;
     const sw = this.isSoftwareGPU;
+    const dpr = window.devicePixelRatio || 1;
     if (preset === 'ultra') {
       this.settings.shadows = true;
-      this.settings.shadowSize = sw ? 768 : 1536;
+      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1280 : 2048);
       this.settings.bloom = true;
-      this.settings.godRays = true;
-      this.settings.pixelRatio = sw ? 0.72 : Math.min(window.devicePixelRatio || 1, 1.5);
+      this.settings.godRays = !this.isMobile;
+      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.85 : 2.0);
+      this.settings.sharpness = sw ? 0.55 : 0.68;
     } else if (preset === 'high') {
       this.settings.shadows = true;
       this.settings.shadowSize = sw ? 512 : 1024;
       this.settings.bloom = true;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.65 : Math.min(window.devicePixelRatio || 1, 1.25);
+      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.5);
+      this.settings.sharpness = 0.60;
     } else {
       this.settings.shadows = false;
       this.settings.shadowSize = 512;
       this.settings.bloom = false;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.6 : 1.0;
+      this.settings.pixelRatio = sw ? 0.6 : Math.min(dpr, 1.15);
+      this.settings.sharpness = 0.50;
     }
     this._shadowDirty = true;
     this._initShadowFBO(this.settings.shadowSize);
@@ -7420,8 +7511,10 @@ class Renderer {
 
   resize() {
     const dpr = this.settings.pixelRatio;
-    const w = Math.max(2, Math.floor(this.canvas.clientWidth * dpr));
-    const h = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
+    const cw = this.canvas.clientWidth || window.innerWidth;
+    const ch = this.canvas.clientHeight || window.innerHeight;
+    const w = Math.max(2, Math.round(cw * dpr));
+    const h = Math.max(2, Math.round(ch * dpr));
     if (w !== this.width || h !== this.height || !this.sceneFbo) {
       this.width = w;
       this.height = h;
@@ -7583,6 +7676,7 @@ class Renderer {
       skeleton: { name: 'Mine Skeleton',     hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
     };
     const sp = specs[kind] || specs.sheep;
+    const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
     return {
       kind,
       name: sp.name,
@@ -7592,8 +7686,16 @@ class Renderer {
       radius: sp.radius,
       height: sp.height,
       x, y, z,
+      visualY: y,
       vx: 0, vy: 0, vz: 0,
-      yaw: Math.random() * Math.PI * 2,
+      moveVx: 0, moveVz: 0,
+      speedSmooth: 0,
+      onGround: true,
+      yaw: initYaw,
+      targetYaw: initYaw,
+      turnDir: Math.random() < 0.5 ? 1 : -1,
+      steerCooldown: 0,
+      jumpCooldown: 0,
       phase: Math.random() * 6.28,
       walkTimer: 2 + Math.random() * 4,
       moving: true,
@@ -7736,7 +7838,30 @@ class Renderer {
       }
     }
 
-    // Tick entity AI, knockback physics & melee combat
+    // Smooth physics-driven entity AI, steering, inertia, step-hopping & melee combat
+    const mdt = Math.min(dt, 0.05);
+    const wrapAngle = (a) => {
+      let d = (a + Math.PI) % (Math.PI * 2);
+      if (d < 0) d += Math.PI * 2;
+      return d - Math.PI;
+    };
+    const lerpAngle = (cur, target, alpha) => cur + wrapAngle(target - cur) * Math.min(1, Math.max(0, alpha));
+    const isSolid = (bx, by, bz) => Boolean(BLOCKS[world.getBlock(bx, by, bz)]?.solid);
+    const isHazard = (b) => b === B.WATER || b === B.LAVA;
+    const isBodyBlocked = (wx, wy, wz, rad, h) => {
+      const y0 = Math.floor(wy + 0.12);
+      const y1 = Math.floor(wy + Math.min(h - 0.14, 1.05));
+      const xs = [Math.floor(wx - rad), Math.floor(wx + rad)];
+      const zs = [Math.floor(wz - rad), Math.floor(wz + rad)];
+      for (let ix = 0; ix < 2; ix++) {
+        for (let iz = 0; iz < 2; iz++) {
+          if (isSolid(xs[ix], y0, zs[iz])) return true;
+          if (y1 !== y0 && isSolid(xs[ix], y1, zs[iz])) return true;
+        }
+      }
+      return false;
+    };
+
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
       const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
@@ -7744,96 +7869,247 @@ class Renderer {
         this.entities.splice(i, 1);
         continue;
       }
-      e.phase += dt * (e.fleeTimer > 0 ? 11.0 : 6.0);
-      if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
-      if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - dt);
-      if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+      if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+      if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
+      if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
+      if (e.jumpCooldown > 0) e.jumpCooldown = Math.max(0, e.jumpCooldown - mdt);
+      if (e.steerCooldown > 0) e.steerCooldown = Math.max(0, e.steerCooldown - mdt);
+      if (e.visualY === undefined) e.visualY = e.y;
+      if (e.targetYaw === undefined) e.targetYaw = e.yaw;
+      if (e.moveVx === undefined) { e.moveVx = 0; e.moveVz = 0; e.speedSmooth = 0; }
 
-      // Apply knockback & gravity velocity
-      const hasKnock = Math.abs(e.vx) > 0.08 || Math.abs(e.vz) > 0.08 || Math.abs(e.vy) > 0.08;
-      if (hasKnock) {
-        const kx = e.x + e.vx * dt;
-        const kz = e.z + e.vz * dt;
-        if (!BLOCKS[world.getBlock(Math.floor(kx), Math.floor(e.y + 0.3), Math.floor(e.z))]?.solid) e.x = kx;
-        if (!BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.3), Math.floor(kz))]?.solid) e.z = kz;
-        e.vx *= Math.max(0, 1 - dt * 5.2);
-        e.vz *= Math.max(0, 1 - dt * 5.2);
-        if (e.kind !== 'bird' && e.kind !== 'fish') {
-          e.vy -= 18.0 * dt;
-          const ky = e.y + e.vy * dt;
-          if (e.vy < 0 && BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(ky), Math.floor(e.z))]?.solid) {
-            e.y = Math.floor(ky) + 1.0;
-            e.vy = 0;
-          } else {
-            e.y = Math.max(2, ky);
-          }
-        } else {
-          e.y += e.vy * dt;
-          e.vy *= Math.max(0, 1 - dt * 4.0);
-        }
-      }
+      const knockDamp = Math.exp(-5.4 * mdt);
 
       if (e.kind === 'fish') {
-        e.yaw += e.turn * dt;
-        if (Math.random() < dt * 0.5) e.turn = (Math.random() - 0.5) * 1.4;
-        const sp = e.fleeTimer > 0 ? e.speed * 2.2 : e.speed;
-        const nx = e.x + Math.sin(e.yaw) * sp * dt;
-        const nz = e.z + Math.cos(e.yaw) * sp * dt;
-        const ny = Math.min(SEA_LEVEL - 0.65, e.y + Math.sin(e.phase * 0.4) * 0.22 * dt);
+        // Silky underwater steering with look-ahead avoidance and smooth glide inertia
+        if (Math.random() < mdt * 0.65) e.turn = (Math.random() - 0.5) * 1.15;
+        e.targetYaw += (e.turn || 0) * mdt;
+        const lookDist = 0.95;
+        const lx = e.x + Math.sin(e.yaw) * lookDist;
+        const lz = e.z + Math.cos(e.yaw) * lookDist;
+        if (world.getBlock(Math.floor(lx), Math.floor(e.y), Math.floor(lz)) !== B.WATER && e.steerCooldown <= 0) {
+          e.targetYaw = e.yaw + (e.turnDir || 1) * (1.4 + Math.random() * 0.9);
+          e.steerCooldown = 0.55;
+        }
+        e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-4.8 * mdt));
+        const sp = e.fleeTimer > 0 ? (e.speed || 2.0) * 2.1 : (e.speed || 2.0);
+        const alpha = 1 - Math.exp(-5.0 * mdt);
+        e.moveVx += (Math.sin(e.yaw) * sp - e.moveVx) * alpha;
+        e.moveVz += (Math.cos(e.yaw) * sp - e.moveVz) * alpha;
+        const nx = e.x + (e.moveVx + e.vx) * mdt;
+        const nz = e.z + (e.moveVz + e.vz) * mdt;
+        const ny = Math.min(SEA_LEVEL - 0.65, e.y + (Math.sin(e.phase * 0.42) * 0.24 + e.vy) * mdt);
         if (world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)) === B.WATER) {
           e.x = nx; e.y = ny; e.z = nz;
         } else {
-          e.yaw += Math.PI * 0.75;
+          e.moveVx *= 0.35;
+          e.moveVz *= 0.35;
+          e.targetYaw += (e.turnDir || 1) * 1.8 * mdt * 4;
         }
+        e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= Math.exp(-4.2 * mdt);
+        const actualSp = Math.hypot(e.moveVx, e.moveVz);
+        e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-8.0 * mdt));
+        e.phase += mdt * (2.6 + e.speedSmooth * 3.2);
+        e.visualY += (e.y - e.visualY) * (1 - Math.exp(-14.0 * mdt));
       } else if (e.kind === 'bird') {
-        e.yaw += e.turn * dt;
-        e.x += Math.sin(e.yaw) * e.speed * dt;
-        e.z += Math.cos(e.yaw) * e.speed * dt;
-        e.y += Math.sin(e.phase * 0.35) * 0.4 * dt;
+        // Smooth thermal soaring with gentle curving paths & altitude glide
+        if (Math.random() < mdt * 0.35) e.turn = (Math.random() - 0.5) * 0.65;
+        e.targetYaw += (e.turn || 0.25) * mdt;
+        e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-3.2 * mdt));
+        const sp = e.fleeTimer > 0 ? (e.speed || 5.0) * 1.45 : (e.speed || 5.0);
+        const alpha = 1 - Math.exp(-4.0 * mdt);
+        e.moveVx += (Math.sin(e.yaw) * sp - e.moveVx) * alpha;
+        e.moveVz += (Math.cos(e.yaw) * sp - e.moveVz) * alpha;
+        e.x += (e.moveVx + e.vx) * mdt;
+        e.z += (e.moveVz + e.vz) * mdt;
+        e.y += (Math.sin(e.phase * 0.38) * 0.42 + e.vy) * mdt;
+        e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= Math.exp(-4.0 * mdt);
+        e.speedSmooth += (sp - e.speedSmooth) * alpha;
+        e.phase += mdt * 5.2;
+        e.visualY += (e.y - e.visualY) * (1 - Math.exp(-12.0 * mdt));
       } else {
-        let moveSpeed = 1.45;
+        // Ground wildlife & hostile mobs: smooth steering, inertia, wall sliding, step-hop & gravity
+        let desiredSpeed = 1.55;
         const dyP = Math.abs((playerPos[1] - 1.5) - e.y);
+        let turnSpeed = 4.6;
 
         if (e.hostile && distPlayer < 16 && dyP < 5) {
-          // Chase player & strike if in melee reach (Survival mode)
-          e.yaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+          e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
           e.moving = distPlayer > 1.35;
-          moveSpeed = e.kind === 'spider' ? 3.1 : 2.35;
+          desiredSpeed = e.kind === 'spider' ? 3.15 : 2.35;
+          turnSpeed = 9.5;
           if (player && !player.creative && distPlayer < 1.85 && dyP < 1.8 && e.attackCooldown <= 0) {
             e.attackCooldown = 1.25;
             player.takeDamage(e.kind === 'zombie' ? 3 : 2);
           }
         } else if (e.fleeTimer > 0) {
-          // Flee away from player when struck!
-          e.yaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
+          e.targetYaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
           e.moving = true;
-          moveSpeed = 3.8;
+          desiredSpeed = 3.75;
+          turnSpeed = 9.0;
         } else {
-          e.walkTimer -= dt;
+          e.walkTimer -= mdt;
           if (e.walkTimer <= 0) {
             e.moving = !e.moving;
-            e.walkTimer = e.moving ? (2 + Math.random() * 4) : (1.5 + Math.random() * 3);
-            e.yaw += (Math.random() - 0.5) * 2.2;
+            e.walkTimer = e.moving ? (2.4 + Math.random() * 4.2) : (1.6 + Math.random() * 3.0);
+            if (e.moving) {
+              e.targetYaw = e.yaw + (Math.random() - 0.5) * 2.4;
+              e.turnDir = Math.random() < 0.5 ? 1 : -1;
+            }
+          } else if (e.moving) {
+            // Subtle organic meandering drift while grazing/strolling
+            e.targetYaw += Math.sin(e.phase * 0.21 + (e.maxHp || 8)) * 0.28 * mdt;
           }
         }
 
-        if (e.moving && Math.abs(e.vx) < 1.0 && Math.abs(e.vz) < 1.0) {
-          const nx = e.x + Math.sin(e.yaw) * moveSpeed * dt;
-          const nz = e.z + Math.cos(e.yaw) * moveSpeed * dt;
-          const bHere = world.getBlock(Math.floor(nx), Math.floor(e.y), Math.floor(nz));
-          const bAbove = world.getBlock(Math.floor(nx), Math.floor(e.y + 1), Math.floor(nz));
-          const bBelow = world.getBlock(Math.floor(nx), Math.floor(e.y - 1), Math.floor(nz));
-          if (bHere === B.WATER || bBelow === B.WATER || bHere === B.LAVA || bBelow === B.LAVA) {
-            e.yaw += Math.PI * 0.7;
-          } else if (bHere !== B.AIR && BLOCKS[bHere]?.solid && (!BLOCKS[bAbove]?.solid)) {
-            e.x = nx; e.z = nz; e.y += 1;
-          } else if (!BLOCKS[bHere]?.solid) {
-            e.x = nx; e.z = nz;
-            if (!BLOCKS[bBelow]?.solid && e.y > 2) e.y -= 1;
-          } else {
-            e.yaw += 1.5;
+        // Smooth shortest-arc angular turn (zero abrupt yaw snapping!)
+        e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-turnSpeed * mdt));
+
+        // Gentle look-ahead hazard & obstacle steering before bumping into walls/water
+        const physR = Math.min(0.30, (e.radius || 0.6) * 0.44);
+        const fwdX = Math.sin(e.yaw);
+        const fwdZ = Math.cos(e.yaw);
+        let speedScale = 1.0;
+
+        if (e.moving) {
+          const probeDist = 0.72 + physR;
+          const px = Math.floor(e.x + fwdX * probeDist);
+          const pz = Math.floor(e.z + fwdZ * probeDist);
+          const py = Math.floor(e.y + 0.05);
+          const bAhead = world.getBlock(px, py, pz);
+          const bAbove = world.getBlock(px, py + 1, pz);
+          const bHead = world.getBlock(px, py + 2, pz);
+          const bBelow = world.getBlock(px, py - 1, pz);
+          const bBelow2 = world.getBlock(px, py - 2, pz);
+
+          const tallWall = Boolean(BLOCKS[bAhead]?.solid && (BLOCKS[bAbove]?.solid || (e.height > 1.25 && BLOCKS[bHead]?.solid)));
+          const hazardAhead = isHazard(bAhead) || isHazard(bBelow);
+          const steepDrop = !e.hostile && e.fleeTimer <= 0 && !BLOCKS[bBelow]?.solid && !BLOCKS[bBelow2]?.solid;
+
+          if (hazardAhead || tallWall || steepDrop) {
+            if (e.steerCooldown <= 0) {
+              e.targetYaw = e.yaw + (e.turnDir || 1) * (1.35 + Math.random() * 0.85);
+              e.steerCooldown = 0.55;
+            }
+            speedScale = 0.25;
+          } else if (BLOCKS[bAhead]?.solid && !BLOCKS[bAbove]?.solid && e.onGround && e.jumpCooldown <= 0) {
+            // Smooth parabolic hop up a 1-block ledge instead of instant teleport!
+            e.vy = 6.95;
+            e.onGround = false;
+            e.jumpCooldown = 0.42;
           }
         }
+
+        // Smooth horizontal acceleration & deceleration (slow gently during sharp turns)
+        const angleErr = Math.abs(wrapAngle(e.targetYaw - e.yaw));
+        const turnSlow = Math.max(0.22, Math.cos(Math.min(angleErr, Math.PI * 0.5)));
+        const targetVx = e.moving ? fwdX * desiredSpeed * speedScale * turnSlow : 0;
+        const targetVz = e.moving ? fwdZ * desiredSpeed * speedScale * turnSlow : 0;
+        const accelAlpha = 1 - Math.exp(-(e.onGround ? 8.5 : 3.5) * mdt);
+        e.moveVx += (targetVx - e.moveVx) * accelAlpha;
+        e.moveVz += (targetVz - e.moveVz) * accelAlpha;
+
+        // Per-axis solid collision with smooth wall-sliding & ledge step-hop assist
+        const totalVx = e.moveVx + e.vx;
+        const totalVz = e.moveVz + e.vz;
+
+        const nx = e.x + totalVx * mdt;
+        if (!isBodyBlocked(nx, e.y, e.z, physR, e.height)) {
+          e.x = nx;
+        } else {
+          if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(nx, e.y + 1.02, e.z, physR, e.height)) {
+            e.vy = 6.95;
+            e.onGround = false;
+            e.jumpCooldown = 0.42;
+          } else {
+            e.moveVx *= 0.25;
+            e.vx *= 0.25;
+            if (e.steerCooldown <= 0) {
+              e.targetYaw = e.yaw + (e.turnDir || 1) * 1.45;
+              e.steerCooldown = 0.45;
+            }
+          }
+        }
+
+        const nz = e.z + totalVz * mdt;
+        if (!isBodyBlocked(e.x, e.y, nz, physR, e.height)) {
+          e.z = nz;
+        } else {
+          if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(e.x, e.y + 1.02, nz, physR, e.height)) {
+            e.vy = 6.95;
+            e.onGround = false;
+            e.jumpCooldown = 0.42;
+          } else {
+            e.moveVz *= 0.25;
+            e.vz *= 0.25;
+            if (e.steerCooldown <= 0) {
+              e.targetYaw = e.yaw + (e.turnDir || 1) * 1.45;
+              e.steerCooldown = 0.45;
+            }
+          }
+        }
+
+        // Smooth knockback exponential decay
+        e.vx *= knockDamp;
+        e.vz *= knockDamp;
+
+        // Buoyancy if knocked into water + continuous smooth gravity & solid ground landing
+        const inWater = world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.35), Math.floor(e.z)) === B.WATER;
+        if (inWater) {
+          e.vy = Math.min(2.6, e.vy + 14.5 * mdt);
+          e.moveVx *= 0.92;
+          e.moveVz *= 0.92;
+        } else {
+          e.vy = Math.max(-24.0, e.vy - 19.5 * mdt);
+        }
+
+        const ny = e.y + e.vy * mdt;
+        const xs = [Math.floor(e.x - physR), Math.floor(e.x + physR)];
+        const zs = [Math.floor(e.z - physR), Math.floor(e.z + physR)];
+        if (e.vy <= 0) {
+          const fy = Math.floor(ny);
+          let hitFloor = false;
+          for (let ix = 0; ix < 2 && !hitFloor; ix++) {
+            for (let iz = 0; iz < 2 && !hitFloor; iz++) {
+              if (isSolid(xs[ix], fy, zs[iz])) hitFloor = true;
+            }
+          }
+          if (hitFloor) {
+            e.y = fy + 1.0;
+            e.vy = 0;
+            e.onGround = true;
+          } else {
+            e.y = Math.max(2, ny);
+            e.onGround = false;
+          }
+        } else {
+          const cy = Math.floor(ny + e.height);
+          let hitCeil = false;
+          for (let ix = 0; ix < 2 && !hitCeil; ix++) {
+            for (let iz = 0; iz < 2 && !hitCeil; iz++) {
+              if (isSolid(xs[ix], cy, zs[iz])) hitCeil = true;
+            }
+          }
+          if (hitCeil) {
+            e.vy = 0;
+          } else {
+            e.y = Math.max(2, ny);
+          }
+          e.onGround = false;
+        }
+
+        // Gentle un-stick if spawned slightly intersecting a terrain block
+        if (isSolid(Math.floor(e.x), Math.floor(e.y + 0.05), Math.floor(e.z)) && !isSolid(Math.floor(e.x), Math.floor(e.y + 1.05), Math.floor(e.z))) {
+          e.y += mdt * 8.0;
+        }
+
+        // Ultra-fluid visual elevation interpolation & speed-proportional gait phase
+        if (Math.abs(e.y - e.visualY) > 2.5) e.visualY = e.y;
+        else e.visualY += (e.y - e.visualY) * (1 - Math.exp(-18.0 * mdt));
+
+        const actualSp = Math.hypot(e.moveVx, e.moveVz);
+        e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-10.0 * mdt));
+        e.phase += mdt * (0.9 + e.speedSmooth * 3.8);
       }
     }
   }
@@ -7936,6 +8212,8 @@ class Renderer {
     const view = M4.lookAt(M4.create(), camPos, lookTarget, [0, 1, 0]);
     const viewProj = M4.multiply(M4.create(), proj, view);
     const invViewProj = M4.invert(M4.create(), viewProj);
+    this.lastInvViewProj = invViewProj;
+    this.lastCamPos = camPos;
     const frustum = extractFrustum(viewProj);
 
     // Collect visible chunks & sort front-to-back for Early-Z fragment rejection!
@@ -8037,8 +8315,8 @@ class Renderer {
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
 
-    const fogEnd = Math.max(48, (this.settings.renderDistance - 0.35) * CHUNK_SIZE);
-    const fogStart = fogEnd * 0.42;
+    const fogEnd = Math.max(52, (this.settings.renderDistance - 0.25) * CHUNK_SIZE);
+    const fogStart = fogEnd * 0.62;
 
     // Check if held item emits real-time dynamic hand light!
     const heldDef = heldItem ? BLOCKS[heldItem.id] : null;
@@ -8172,7 +8450,7 @@ class Renderer {
       }
     }
 
-    // ==================== PASS 4: ACES FILMIC COMPOSITE ====================
+    // ==================== PASS 4: CAS SHARPENING + ACES FILMIC COMPOSITE ====================
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
     gl.disable(gl.DEPTH_TEST);
@@ -8181,11 +8459,13 @@ class Renderer {
     gl.uniform1i(this.progComposite.u.uSceneTex, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.bloomTexA);
     gl.uniform1i(this.progComposite.u.uBloomTex, 1);
-    gl.uniform1f(this.progComposite.u.uBloomStrength, this.settings.bloom ? 0.44 : 0.0);
-    gl.uniform1f(this.progComposite.u.uExposure, 1.08);
+    gl.uniform1f(this.progComposite.u.uBloomStrength, this.settings.bloom ? 0.24 : 0.0);
+    gl.uniform1f(this.progComposite.u.uExposure, 1.10);
     gl.uniform1f(this.progComposite.u.uUnderwater, underwater ? 1.0 : 0.0);
     gl.uniform1f(this.progComposite.u.uDamageFlash, this.damageFlash);
     gl.uniform1f(this.progComposite.u.uTime, time);
+    gl.uniform2f(this.progComposite.u.uTexelSize, 1.0 / this.width, 1.0 / this.height);
+    gl.uniform1f(this.progComposite.u.uSharpness, this.settings.sharpness ?? 0.65);
 
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -8227,89 +8507,103 @@ class Renderer {
       pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
     }
 
-    // Living Wildlife & Hostile Mob Entities (with red combat hit-flash!)
+    // Living Wildlife & Hostile Mob Entities (smoothed visualY, velocity-scaled gait & hit-flash!)
     for (const e of this.entities) {
       const hurt = e.hurtTimer > 0;
       const tint = (c) => hurt ? [1.0, 0.24, 0.20] : c;
       const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
       const rx = Math.cos(e.yaw), rz = -Math.sin(e.yaw);
+      const ey = e.visualY ?? e.y;
+      const strideAmt = Math.min(1.0, (e.speedSmooth ?? 0) / 1.45);
+      const walkBob = Math.abs(Math.sin(e.phase)) * 0.042 * strideAmt + Math.sin(time * 2.1 + e.x * 0.7 + e.z * 0.5) * 0.012;
 
       if (e.kind === 'fish') {
-        const wag = Math.sin(e.phase * 2.6) * 0.28;
-        pushBox(verts, e.x, e.y, e.z, 0.14, 0.22, 0.44, e.yaw, tint(e.color));
-        pushBox(verts, e.x + fx * 0.04, e.y + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, tint(e.accent || e.color));
-        pushBox(verts, e.x - fx * 0.28, e.y, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, tint(e.accent || e.color));
+        const wag = Math.sin(e.phase * 2.2) * (0.16 + 0.18 * strideAmt);
+        pushBox(verts, e.x, ey, e.z, 0.14, 0.22, 0.44, e.yaw, tint(e.color));
+        pushBox(verts, e.x + fx * 0.04, ey + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, tint(e.accent || e.color));
+        pushBox(verts, e.x - fx * 0.28, ey, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, tint(e.accent || e.color));
       } else if (e.kind === 'bird') {
-        const flap = Math.sin(e.phase * 2.2) * 0.25;
-        pushBox(verts, e.x, e.y, e.z, 0.32, 0.22, 0.55, e.yaw, tint(e.color));
-        pushBox(verts, e.x + rx * 0.45, e.y + flap, e.z + rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
-        pushBox(verts, e.x - rx * 0.45, e.y + flap, e.z - rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+        const flap = Math.sin(e.phase * 2.0) * 0.24;
+        const bodyLift = -flap * 0.16;
+        pushBox(verts, e.x, ey + bodyLift, e.z, 0.32, 0.22, 0.55, e.yaw, tint(e.color));
+        pushBox(verts, e.x + rx * 0.45, ey + bodyLift + flap, e.z + rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+        pushBox(verts, e.x - rx * 0.45, ey + bodyLift + flap, e.z - rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
       } else if (e.kind === 'zombie') {
-        const swing = e.moving ? Math.sin(e.phase) * 0.16 : 0;
+        const swing = Math.sin(e.phase) * 0.18 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
+        const armSway = Math.cos(e.phase) * 0.04 * strideAmt;
         const skin = tint([0.34, 0.62, 0.32]);
         const shirt = tint([0.16, 0.52, 0.58]);
         const pants = tint([0.24, 0.24, 0.46]);
         // Head + outstretched arms + torso + legs
-        pushBox(verts, e.x, e.y + 1.56, e.z, 0.46, 0.46, 0.46, e.yaw, skin);
-        pushBox(verts, e.x, e.y + 1.00, e.z, 0.50, 0.66, 0.28, e.yaw, shirt);
-        pushBox(verts, e.x + fx * 0.36 + rx * 0.34, e.y + 1.18, e.z + fz * 0.36 + rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
-        pushBox(verts, e.x + fx * 0.36 - rx * 0.34, e.y + 1.18, e.z + fz * 0.36 - rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
-        pushBox(verts, e.x + rx * 0.13 + fx * swing, e.y + 0.34, e.z + rz * 0.13 + fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
-        pushBox(verts, e.x - rx * 0.13 - fx * swing, e.y + 0.34, e.z - rz * 0.13 - fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+        pushBox(verts, e.x, ey + 1.56 + walkBob, e.z, 0.46, 0.46, 0.46, e.yaw, skin);
+        pushBox(verts, e.x, ey + 1.00 + walkBob, e.z, 0.50, 0.66, 0.28, e.yaw, shirt);
+        pushBox(verts, e.x + fx * 0.36 + rx * 0.34, ey + 1.18 + walkBob + armSway, e.z + fz * 0.36 + rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
+        pushBox(verts, e.x + fx * 0.36 - rx * 0.34, ey + 1.18 + walkBob - armSway, e.z + fz * 0.36 - rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
+        pushBox(verts, e.x + rx * 0.13 + fx * swing, ey + 0.34 + liftA, e.z + rz * 0.13 + fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+        pushBox(verts, e.x - rx * 0.13 - fx * swing, ey + 0.34 + liftB, e.z - rz * 0.13 - fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
       } else if (e.kind === 'skeleton') {
-        const swing = e.moving ? Math.sin(e.phase) * 0.16 : 0;
+        const swing = Math.sin(e.phase) * 0.18 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
+        const armSway = Math.cos(e.phase) * 0.035 * strideAmt;
         const bone = tint([0.88, 0.87, 0.82]);
         const rib = tint([0.62, 0.62, 0.58]);
-        pushBox(verts, e.x, e.y + 1.56, e.z, 0.44, 0.44, 0.44, e.yaw, bone);
-        pushBox(verts, e.x, e.y + 1.02, e.z, 0.42, 0.62, 0.22, e.yaw, rib);
-        pushBox(verts, e.x + fx * 0.28 + rx * 0.30, e.y + 1.16, e.z + fz * 0.28 + rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
-        pushBox(verts, e.x + fx * 0.28 - rx * 0.30, e.y + 1.16, e.z + fz * 0.28 - rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
-        pushBox(verts, e.x + rx * 0.12 + fx * swing, e.y + 0.34, e.z + rz * 0.12 + fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
-        pushBox(verts, e.x - rx * 0.12 - fx * swing, e.y + 0.34, e.z - rz * 0.12 - fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+        pushBox(verts, e.x, ey + 1.56 + walkBob, e.z, 0.44, 0.44, 0.44, e.yaw, bone);
+        pushBox(verts, e.x, ey + 1.02 + walkBob, e.z, 0.42, 0.62, 0.22, e.yaw, rib);
+        pushBox(verts, e.x + fx * 0.28 + rx * 0.30, ey + 1.16 + walkBob + armSway, e.z + fz * 0.28 + rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
+        pushBox(verts, e.x + fx * 0.28 - rx * 0.30, ey + 1.16 + walkBob - armSway, e.z + fz * 0.28 - rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
+        pushBox(verts, e.x + rx * 0.12 + fx * swing, ey + 0.34 + liftA, e.z + rz * 0.12 + fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+        pushBox(verts, e.x - rx * 0.12 - fx * swing, ey + 0.34 + liftB, e.z - rz * 0.12 - fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
       } else if (e.kind === 'spider') {
         const bodyCol = tint([0.18, 0.17, 0.22]);
         const legCol = tint([0.12, 0.11, 0.16]);
-        // Wide thorax + rear abdomen + glowing crimson eyes + 8 skittering legs
-        pushBox(verts, e.x + fx * 0.22, e.y + 0.42, e.z + fz * 0.22, 0.46, 0.36, 0.48, e.yaw, bodyCol);
-        pushBox(verts, e.x - fx * 0.36, e.y + 0.48, e.z - fz * 0.36, 0.64, 0.46, 0.64, e.yaw, bodyCol);
-        pushBox(emVerts, e.x + fx * 0.46 + rx * 0.12, e.y + 0.46, e.z + fz * 0.46 + rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
-        pushBox(emVerts, e.x + fx * 0.46 - rx * 0.12, e.y + 0.46, e.z + fz * 0.46 - rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
+        // Wide thorax + rear abdomen + glowing crimson eyes + smooth skittering legs
+        pushBox(verts, e.x + fx * 0.22, ey + 0.42 + walkBob * 0.6, e.z + fz * 0.22, 0.46, 0.36, 0.48, e.yaw, bodyCol);
+        pushBox(verts, e.x - fx * 0.36, ey + 0.48 + walkBob * 0.6, e.z - fz * 0.36, 0.64, 0.46, 0.64, e.yaw, bodyCol);
+        pushBox(emVerts, e.x + fx * 0.46 + rx * 0.12, ey + 0.46 + walkBob * 0.6, e.z + fz * 0.46 + rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
+        pushBox(emVerts, e.x + fx * 0.46 - rx * 0.12, ey + 0.46 + walkBob * 0.6, e.z + fz * 0.46 - rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
         for (let li = -1; li <= 1; li++) {
-          const sk = Math.sin(e.phase * 1.6 + li * 1.4) * 0.08;
-          pushBox(verts, e.x + fx * (li * 0.25) + rx * 0.56, e.y + 0.26 + sk, e.z + fz * (li * 0.25) + rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
-          pushBox(verts, e.x + fx * (li * 0.25) - rx * 0.56, e.y + 0.26 - sk, e.z + fz * (li * 0.25) - rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+          const sk = Math.sin(e.phase * 1.5 + li * 1.45) * 0.075 * strideAmt;
+          const skF = Math.cos(e.phase * 1.5 + li * 1.45) * 0.06 * strideAmt;
+          pushBox(verts, e.x + fx * (li * 0.25 + skF) + rx * 0.56, ey + 0.26 + sk, e.z + fz * (li * 0.25 + skF) + rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+          pushBox(verts, e.x + fx * (li * 0.25 - skF) - rx * 0.56, ey + 0.26 - sk, e.z + fz * (li * 0.25 - skF) - rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
         }
       } else {
-        const legSwing = e.moving ? Math.sin(e.phase) * 0.14 : 0;
+        const legSwing = Math.sin(e.phase) * 0.16 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.045 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.045 * strideAmt;
         const isPig = e.kind === 'pig';
         const isCow = e.kind === 'cow';
         const headCol = tint(e.kind === 'deer' ? [0.58, 0.38, 0.22] : isCow ? [0.30, 0.20, 0.14] : isPig ? [0.96, 0.66, 0.68] : [0.28, 0.26, 0.26]);
-        const bodyY = isPig ? 0.54 : 0.68;
+        const bodyY = (isPig ? 0.54 : 0.68) + walkBob;
+        const headY = (e.kind === 'deer' ? 1.12 : isPig ? 0.68 : 0.88) + walkBob * 1.15;
         // Body
-        pushBox(verts, e.x, e.y + bodyY, e.z, isCow ? 0.64 : 0.56, isPig ? 0.44 : 0.48, isPig ? 0.86 : 0.96, e.yaw, tint(e.color));
+        pushBox(verts, e.x, ey + bodyY, e.z, isCow ? 0.64 : 0.56, isPig ? 0.44 : 0.48, isPig ? 0.86 : 0.96, e.yaw, tint(e.color));
         // Cow white coat patches
         if (isCow) {
-          pushBox(verts, e.x + rx * 0.08, e.y + 0.72, e.z + rz * 0.08, 0.66, 0.24, 0.36, e.yaw, tint([0.92, 0.92, 0.90]));
+          pushBox(verts, e.x + rx * 0.08, ey + 0.72 + walkBob, e.z + rz * 0.08, 0.66, 0.24, 0.36, e.yaw, tint([0.92, 0.92, 0.90]));
         }
         // Head
-        pushBox(verts, e.x + fx * 0.54, e.y + (e.kind === 'deer' ? 1.12 : isPig ? 0.68 : 0.88), e.z + fz * 0.54, 0.34, 0.34, 0.38, e.yaw, headCol);
+        pushBox(verts, e.x + fx * 0.54, ey + headY, e.z + fz * 0.54, 0.34, 0.34, 0.38, e.yaw, headCol);
         // Pig snout / Cow horns / Deer antlers
         if (isPig) {
-          pushBox(verts, e.x + fx * 0.75, e.y + 0.62, e.z + fz * 0.75, 0.20, 0.15, 0.12, e.yaw, tint([0.88, 0.50, 0.54]));
+          pushBox(verts, e.x + fx * 0.75, ey + 0.62 + walkBob * 1.15, e.z + fz * 0.75, 0.20, 0.15, 0.12, e.yaw, tint([0.88, 0.50, 0.54]));
         } else if (isCow) {
-          pushBox(verts, e.x + fx * 0.54 + rx * 0.20, e.y + 1.08, e.z + fz * 0.54 + rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
-          pushBox(verts, e.x + fx * 0.54 - rx * 0.20, e.y + 1.08, e.z + fz * 0.54 - rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
+          pushBox(verts, e.x + fx * 0.54 + rx * 0.20, ey + 1.08 + walkBob * 1.15, e.z + fz * 0.54 + rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
+          pushBox(verts, e.x + fx * 0.54 - rx * 0.20, ey + 1.08 + walkBob * 1.15, e.z + fz * 0.54 - rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
         } else if (e.kind === 'deer') {
-          pushBox(verts, e.x + fx * 0.55, e.y + 1.42, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, tint([0.82, 0.76, 0.64]));
+          pushBox(verts, e.x + fx * 0.55, ey + 1.42 + walkBob * 1.15, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, tint([0.82, 0.76, 0.64]));
         }
-        // 4 Legs
+        // 4 Legs aligned cleanly along forward heading (fx, fz) with natural diagonal gait!
         const lx = rx * 0.18, lz = rz * 0.18;
         const legH = isPig ? 0.34 : 0.48;
         const legY = legH * 0.5;
-        pushBox(verts, e.x + fx * 0.28 + lx, e.y + legY, e.z + fz * 0.28 + lz + legSwing, 0.14, legH, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x + fx * 0.28 - lx, e.y + legY, e.z + fz * 0.28 - lz - legSwing, 0.14, legH, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x - fx * 0.28 + lx, e.y + legY, e.z - fz * 0.28 + lz - legSwing, 0.14, legH, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x - fx * 0.28 - lx, e.y + legY, e.z - fz * 0.28 - lz + legSwing, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * (0.28 + legSwing) + lx, ey + legY + liftA, e.z + fz * (0.28 + legSwing) + lz, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * (0.28 - legSwing) - lx, ey + legY + liftB, e.z + fz * (0.28 - legSwing) - lz, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * (-0.28 - legSwing) + lx, ey + legY + liftB, e.z + fz * (-0.28 - legSwing) + lz, 0.14, legH, 0.14, e.yaw, headCol);
+        pushBox(verts, e.x + fx * (-0.28 + legSwing) - lx, ey + legY + liftA, e.z + fz * (-0.28 + legSwing) - lz, 0.14, legH, 0.14, e.yaw, headCol);
       }
     }
 
@@ -10171,12 +10465,14 @@ class UIManager {
         </div>
 
         <div class="title-hero">
-          <div class="title-eyebrow">Open-World Voxel Sandbox</div>
-          <h1>AETHERCRAFT</h1>
-          <p class="title-desc">
-            Explore seven sculpted biomes, raid Abandoned Mineshafts, battle cave mobs,
-            scan for diamond & emerald veins, and build anything under real-time lighting.
-          </p>
+          <div class="title-copy">
+            <div class="title-eyebrow">Open-World Voxel Sandbox</div>
+            <h1>AETHERCRAFT</h1>
+            <p class="title-desc">
+              Explore seven sculpted biomes, raid Abandoned Mineshafts, battle cave mobs,
+              scan for diamond & emerald veins, and build anything under real-time lighting.
+            </p>
+          </div>
 
           <div class="title-card glass">
             <div>
@@ -10456,7 +10752,7 @@ class UIManager {
       btn.textContent = 'Install App';
       btn.classList.remove('hidden');
     } else if (this.game.isMobile) {
-      btn.textContent = 'Fullscreen';
+      btn.textContent = 'Landscape';
       btn.classList.remove('hidden');
     } else {
       btn.classList.add('hidden');
@@ -11462,7 +11758,9 @@ class UIManager {
         </div>
 
         <div class="setting-item">
-          <div class="setting-row"><span>Audio Volume</span><span id="val-vol">${Math.round(this.game.audio.volume * 100)}%</span></div>
+          <div class="setting-row"><span>Image Clarity (CAS)</span><span id="val-shrp">${Math.round((s.sharpness ?? 0.65) * 100)}%</span></div>
+          <input class="range-slider" id="sl-shrp" type="range" min="0" max="1" step="0.05" value="${s.sharpness ?? 0.65}" />
+          <div class="setting-row" style="margin-top:4px;"><span>Audio Volume</span><span id="val-vol">${Math.round(this.game.audio.volume * 100)}%</span></div>
           <input class="range-slider" id="sl-vol" type="range" min="0" max="1" step="0.05" value="${this.game.audio.volume}" />
         </div>
 
@@ -11484,6 +11782,7 @@ class UIManager {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-secondary" id="btn-save">Save World</button>
           <button class="btn-secondary" id="btn-open-share" style="border-color:rgba(232,184,92,0.55);color:#ffd98a;">Share World</button>
+          ${(this.game.isMobile || this.game.touchControlsEnabled || window.innerWidth <= 960) ? `<button class="btn-secondary" id="btn-landscape-mode" style="border-color:rgba(109,226,245,0.55);color:#a8f1fc;">Landscape Mode</button>` : ''}
           ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : 'Fullscreen'}</button>` : ''}
           <button class="btn-secondary" id="btn-golden">Golden Sunset</button>
           <button class="btn-secondary" id="btn-noon">Crisp Noon</button>
@@ -11512,6 +11811,10 @@ class UIManager {
       s.fov = parseInt(e.target.value, 10);
       document.getElementById('val-fov').textContent = `${s.fov}°`;
     });
+    this.elModal.querySelector('#sl-shrp').addEventListener('input', (e) => {
+      s.sharpness = parseFloat(e.target.value);
+      document.getElementById('val-shrp').textContent = `${Math.round(s.sharpness * 100)}%`;
+    });
     this.elModal.querySelector('#sl-vol').addEventListener('input', (e) => {
       this.game.audio.setVolume(parseFloat(e.target.value));
       document.getElementById('val-vol').textContent = `${Math.round(this.game.audio.volume * 100)}%`;
@@ -11535,6 +11838,17 @@ class UIManager {
     this.elModal.querySelector('#btn-open-share').addEventListener('click', () => {
       this.openModal('share');
     });
+    const landBtn = this.elModal.querySelector('#btn-landscape-mode');
+    if (landBtn) {
+      landBtn.addEventListener('click', async () => {
+        const res = await this.game.lockLandscapeMode();
+        this.showToast(res === 'locked'
+          ? 'Landscape Mode Locked!'
+          : res === 'already'
+            ? 'Landscape Fullscreen Active'
+            : 'Rotate your phone sideways for Landscape Mode');
+      });
+    }
     const fsBtn = this.elModal.querySelector('#btn-fullscreen-app');
     if (fsBtn) {
       fsBtn.addEventListener('click', () => this.game.promptInstallOrFullscreen());
@@ -11749,15 +12063,34 @@ class AethercraftGame {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
-  requestFullscreenMode() {
+  async requestFullscreenMode() {
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
     if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
       try {
         const p = req.call(el, { navigationUI: 'hide' });
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.then === 'function') await p;
       } catch {}
     }
+    if (this.isMobile && screen.orientation && typeof screen.orientation.lock === 'function') {
+      try {
+        await screen.orientation.lock('landscape');
+      } catch {}
+    }
+    this.renderer.resize();
+  }
+
+  async lockLandscapeMode() {
+    await this.requestFullscreenMode();
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      try {
+        await screen.orientation.lock('landscape');
+        this.renderer.resize();
+        return 'locked';
+      } catch {}
+    }
+    this.renderer.resize();
+    return window.innerWidth >= window.innerHeight ? 'already' : 'manual';
   }
 
   async promptInstallOrFullscreen() {
@@ -11772,11 +12105,17 @@ class AethercraftGame {
         return;
       } catch {}
     }
-    this.requestFullscreenMode();
+    const mode = await this.lockLandscapeMode();
     if (this.isIOS() && !this.isStandaloneApp()) {
-      this.ui?.showToast('iPhone/iPad: Tap Share ⬆ → "Add to Home Screen" for full screen!');
+      this.ui?.showToast(mode === 'manual'
+        ? 'Rotate phone sideways · Tap Share ⬆ → "Add to Home Screen" for full screen!'
+        : 'iPhone/iPad: Tap Share ⬆ → "Add to Home Screen" for full screen!');
+    } else if (mode === 'locked') {
+      this.ui?.showToast('Fullscreen Landscape Active!');
+    } else if (mode === 'manual') {
+      this.ui?.showToast('Rotate your phone sideways for Landscape Mode');
     } else if (!this.isStandaloneApp()) {
-      this.ui?.showToast('Entered Fullscreen · Tip: Use browser menu → "Add to Home screen"');
+      this.ui?.showToast('Fullscreen Landscape Active · Tip: Add to Home Screen');
     }
   }
 
@@ -11911,8 +12250,13 @@ class AethercraftGame {
     this.ui.closeModal();
     this.ui.hideTitle();
     this.ui.refreshHotbar();
+    this.ui.syncTouchControlsVisibility();
     this.ui.showToast('Shared World Loaded!');
-    this.requestPointerLock();
+    if (this.isMobile) {
+      this.requestFullscreenMode();
+    } else {
+      this.requestPointerLock();
+    }
   }
 
   loadSavedWorld(quality) {
@@ -12267,8 +12611,19 @@ class AethercraftGame {
     this.canvas.addEventListener('touchcancel', endCanvasTouch, { passive: true });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    const onViewportResize = () => {
+      this.renderer.resize();
+      setTimeout(() => this.renderer.resize(), 120);
+      setTimeout(() => this.renderer.resize(), 320);
+    };
     window.addEventListener('resize', () => this.renderer.resize());
-    window.addEventListener('orientationchange', () => setTimeout(() => this.renderer.resize(), 120));
+    window.addEventListener('orientationchange', onViewportResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this.renderer.resize());
+    }
+    if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+      screen.orientation.addEventListener('change', onViewportResize);
+    }
   }
 
   _triggerPrimaryUse() {

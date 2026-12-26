@@ -108,15 +108,34 @@ export class AethercraftGame {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
-  requestFullscreenMode() {
+  async requestFullscreenMode() {
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
     if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
       try {
         const p = req.call(el, { navigationUI: 'hide' });
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.then === 'function') await p;
       } catch {}
     }
+    if (this.isMobile && screen.orientation && typeof screen.orientation.lock === 'function') {
+      try {
+        await screen.orientation.lock('landscape');
+      } catch {}
+    }
+    this.renderer.resize();
+  }
+
+  async lockLandscapeMode() {
+    await this.requestFullscreenMode();
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      try {
+        await screen.orientation.lock('landscape');
+        this.renderer.resize();
+        return 'locked';
+      } catch {}
+    }
+    this.renderer.resize();
+    return window.innerWidth >= window.innerHeight ? 'already' : 'manual';
   }
 
   async promptInstallOrFullscreen() {
@@ -131,11 +150,17 @@ export class AethercraftGame {
         return;
       } catch {}
     }
-    this.requestFullscreenMode();
+    const mode = await this.lockLandscapeMode();
     if (this.isIOS() && !this.isStandaloneApp()) {
-      this.ui?.showToast('iPhone/iPad: Tap Share ⬆ → "Add to Home Screen" for full screen!');
+      this.ui?.showToast(mode === 'manual'
+        ? 'Rotate phone sideways · Tap Share ⬆ → "Add to Home Screen" for full screen!'
+        : 'iPhone/iPad: Tap Share ⬆ → "Add to Home Screen" for full screen!');
+    } else if (mode === 'locked') {
+      this.ui?.showToast('Fullscreen Landscape Active!');
+    } else if (mode === 'manual') {
+      this.ui?.showToast('Rotate your phone sideways for Landscape Mode');
     } else if (!this.isStandaloneApp()) {
-      this.ui?.showToast('Entered Fullscreen · Tip: Use browser menu → "Add to Home screen"');
+      this.ui?.showToast('Fullscreen Landscape Active · Tip: Add to Home Screen');
     }
   }
 
@@ -270,8 +295,13 @@ export class AethercraftGame {
     this.ui.closeModal();
     this.ui.hideTitle();
     this.ui.refreshHotbar();
+    this.ui.syncTouchControlsVisibility();
     this.ui.showToast('Shared World Loaded!');
-    this.requestPointerLock();
+    if (this.isMobile) {
+      this.requestFullscreenMode();
+    } else {
+      this.requestPointerLock();
+    }
   }
 
   loadSavedWorld(quality) {
@@ -626,8 +656,19 @@ export class AethercraftGame {
     this.canvas.addEventListener('touchcancel', endCanvasTouch, { passive: true });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    const onViewportResize = () => {
+      this.renderer.resize();
+      setTimeout(() => this.renderer.resize(), 120);
+      setTimeout(() => this.renderer.resize(), 320);
+    };
     window.addEventListener('resize', () => this.renderer.resize());
-    window.addEventListener('orientationchange', () => setTimeout(() => this.renderer.resize(), 120));
+    window.addEventListener('orientationchange', onViewportResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this.renderer.resize());
+    }
+    if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+      screen.orientation.addEventListener('change', onViewportResize);
+    }
   }
 
   _triggerPrimaryUse() {

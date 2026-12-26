@@ -34,12 +34,14 @@ export class UIManager {
         </div>
 
         <div class="title-hero">
-          <div class="title-eyebrow">Open-World Voxel Sandbox</div>
-          <h1>AETHERCRAFT</h1>
-          <p class="title-desc">
-            Explore seven sculpted biomes, raid Abandoned Mineshafts, battle cave mobs,
-            scan for diamond & emerald veins, and build anything under real-time lighting.
-          </p>
+          <div class="title-copy">
+            <div class="title-eyebrow">Open-World Voxel Sandbox</div>
+            <h1>AETHERCRAFT</h1>
+            <p class="title-desc">
+              Explore seven sculpted biomes, raid Abandoned Mineshafts, battle cave mobs,
+              scan for diamond & emerald veins, and build anything under real-time lighting.
+            </p>
+          </div>
 
           <div class="title-card glass">
             <div>
@@ -319,7 +321,7 @@ export class UIManager {
       btn.textContent = 'Install App';
       btn.classList.remove('hidden');
     } else if (this.game.isMobile) {
-      btn.textContent = 'Fullscreen';
+      btn.textContent = 'Landscape';
       btn.classList.remove('hidden');
     } else {
       btn.classList.add('hidden');
@@ -1325,7 +1327,9 @@ export class UIManager {
         </div>
 
         <div class="setting-item">
-          <div class="setting-row"><span>Audio Volume</span><span id="val-vol">${Math.round(this.game.audio.volume * 100)}%</span></div>
+          <div class="setting-row"><span>Image Clarity (CAS)</span><span id="val-shrp">${Math.round((s.sharpness ?? 0.65) * 100)}%</span></div>
+          <input class="range-slider" id="sl-shrp" type="range" min="0" max="1" step="0.05" value="${s.sharpness ?? 0.65}" />
+          <div class="setting-row" style="margin-top:4px;"><span>Audio Volume</span><span id="val-vol">${Math.round(this.game.audio.volume * 100)}%</span></div>
           <input class="range-slider" id="sl-vol" type="range" min="0" max="1" step="0.05" value="${this.game.audio.volume}" />
         </div>
 
@@ -1347,6 +1351,7 @@ export class UIManager {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-secondary" id="btn-save">Save World</button>
           <button class="btn-secondary" id="btn-open-share" style="border-color:rgba(232,184,92,0.55);color:#ffd98a;">Share World</button>
+          ${(this.game.isMobile || this.game.touchControlsEnabled || window.innerWidth <= 960) ? `<button class="btn-secondary" id="btn-landscape-mode" style="border-color:rgba(109,226,245,0.55);color:#a8f1fc;">Landscape Mode</button>` : ''}
           ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : 'Fullscreen'}</button>` : ''}
           <button class="btn-secondary" id="btn-golden">Golden Sunset</button>
           <button class="btn-secondary" id="btn-noon">Crisp Noon</button>
@@ -1375,6 +1380,10 @@ export class UIManager {
       s.fov = parseInt(e.target.value, 10);
       document.getElementById('val-fov').textContent = `${s.fov}°`;
     });
+    this.elModal.querySelector('#sl-shrp').addEventListener('input', (e) => {
+      s.sharpness = parseFloat(e.target.value);
+      document.getElementById('val-shrp').textContent = `${Math.round(s.sharpness * 100)}%`;
+    });
     this.elModal.querySelector('#sl-vol').addEventListener('input', (e) => {
       this.game.audio.setVolume(parseFloat(e.target.value));
       document.getElementById('val-vol').textContent = `${Math.round(this.game.audio.volume * 100)}%`;
@@ -1398,6 +1407,17 @@ export class UIManager {
     this.elModal.querySelector('#btn-open-share').addEventListener('click', () => {
       this.openModal('share');
     });
+    const landBtn = this.elModal.querySelector('#btn-landscape-mode');
+    if (landBtn) {
+      landBtn.addEventListener('click', async () => {
+        const res = await this.game.lockLandscapeMode();
+        this.showToast(res === 'locked'
+          ? 'Landscape Mode Locked!'
+          : res === 'already'
+            ? 'Landscape Fullscreen Active'
+            : 'Rotate your phone sideways for Landscape Mode');
+      });
+    }
     const fsBtn = this.elModal.querySelector('#btn-fullscreen-app');
     if (fsBtn) {
       fsBtn.addEventListener('click', () => this.game.promptInstallOrFullscreen());
