@@ -68,6 +68,7 @@ export class Player {
     this.attackCooldown = 0;
     this.notePitch = 0;
     this.miningPos = null;
+    this.miningHint = null;
     this.breakProgress = 0;
     this.hitSoundTimer = 0;
     this.swingProg = 0;
@@ -79,6 +80,15 @@ export class Player {
 
     // Active primed TNT queue
     this.primedTnt = [];
+  }
+
+  // Authentic Minecraft reach distances (4.5m Survival / 5.0m Creative blocks; 3.2m Survival melee)
+  getBlockReach() {
+    return this.creative ? 5.0 : 4.5;
+  }
+
+  getMeleeReach(isTouchTap = false) {
+    return this.creative ? 4.5 : (isTouchTap ? 3.5 : 3.2);
   }
 
   getEyePos() {
@@ -93,8 +103,8 @@ export class Player {
     ];
   }
 
-  // Fast 3D Amanatides-Woo DDA Voxel Raycast (exact block + hit face normal!)
-  raycast(maxDist = 6.2) {
+  // Fast 3D Amanatides-Woo DDA Voxel Raycast (exact block + hit face normal, authentic Minecraft reach!)
+  raycast(maxDist = this.getBlockReach()) {
     const [ox, oy, oz] = this.getEyePos();
     const [dx, dy, dz] = this.getForward();
 
@@ -140,7 +150,7 @@ export class Player {
   }
 
   // Solid-only occlusion raycast so Tall Grass, Flowers, Rails, Torches & Cobwebs NEVER block hitting mobs!
-  raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist = 6.2) {
+  raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist = 5.0) {
     let bx = Math.floor(ox);
     let by = Math.floor(oy);
     let bz = Math.floor(oz);
@@ -171,13 +181,13 @@ export class Player {
     return maxDist;
   }
 
-  // True 3D Ray-AABB mob hitbox check + melee swing cone assist (never blocked by tall grass or flowers!)
-  raycastEntity(maxDist = 6.2, customOrigin = null, customDir = null, useConeAssist = true) {
+  // True 3D Ray-AABB mob hitbox check + close-range melee assist (authentic Minecraft ~3.2m melee reach!)
+  raycastEntity(maxDist = this.getMeleeReach(), customOrigin = null, customDir = null, useConeAssist = true) {
     const ents = this.renderer?.entities;
     if (!ents || ents.length === 0) return null;
     const [ox, oy, oz] = customOrigin || this.getEyePos();
     const [dx, dy, dz] = customDir || this.getForward();
-    const wallLimit = this.raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist) + 0.35;
+    const wallLimit = this.raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist) + 0.10;
 
     let best = null;
     let bestDist = Math.min(maxDist, wallLimit);
@@ -190,11 +200,11 @@ export class Player {
       const e = ents[i];
       if (!e || e.hp <= 0) continue;
       const h = e.height || 1.1;
-      const r = (e.radius || 0.65) + 0.36;
+      const r = (e.radius || 0.62) + 0.14;
       const minX = e.x - r, maxX = e.x + r;
       const minZ = e.z - r, maxZ = e.z + r;
-      const minY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y - h * 0.65) : (e.y - 0.18);
-      const maxY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y + h * 0.65) : (e.y + h + 0.34);
+      const minY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y - h * 0.58) : (e.y - 0.08);
+      const maxY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y + h * 0.58) : (e.y + h + 0.14);
 
       const tx1 = (minX - ox) * invX, tx2 = (maxX - ox) * invX;
       const ty1 = (minY - oy) * invY, ty2 = (maxY - oy) * invY;
@@ -211,10 +221,10 @@ export class Player {
     }
     if (best || !useConeAssist) return best;
 
-    // 2. Generous close-range melee swing cone assist (makes combat crisp on moving mobs & mobile touch!)
+    // 2. Tight close-range melee swing assist (prevents glancing misses on fast-moving mobs without long-range sniping!)
     let coneBest = null;
     let coneScore = 1e9;
-    const coneRange = Math.min(5.6, maxDist);
+    const coneRange = Math.min(3.0, maxDist);
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
       if (!e || e.hp <= 0) continue;
@@ -225,11 +235,10 @@ export class Player {
       if (dist < 0.2 || dist > coneRange) continue;
       const ux = vx / dist, uy = vy / dist, uz = vz / dist;
       const dot = ux * dx + uy * dy + uz * dz;
-      // Within ~18° of aim direction (wider at point-blank < 2.6m)
-      const minDot = dist < 2.6 ? 0.86 : 0.945;
+      const minDot = dist < 1.9 ? 0.88 : 0.955;
       if (dot < minDot) continue;
       const solidD = this.raycastSolidDist(ox, oy, oz, ux, uy, uz, dist);
-      if (solidD + 0.45 < dist) continue;
+      if (solidD + 0.14 < dist) continue;
       const score = dist * (1.2 - dot);
       if (score < coneScore) {
         coneScore = score;
@@ -245,11 +254,11 @@ export class Player {
     if (clientX != null && clientY != null && this.renderer?.screenPointToRay) {
       const ray = this.renderer.screenPointToRay(clientX, clientY);
       if (ray) {
-        target = this.raycastEntity(6.8, ray.origin, ray.dir, true);
+        target = this.raycastEntity(this.getMeleeReach(true), ray.origin, ray.dir, true);
       }
     }
     if (!target) {
-      target = this.targetEntity || this.raycastEntity(6.2, null, null, true);
+      target = this.targetEntity || this.raycastEntity(this.getMeleeReach(false), null, null, true);
     }
     if (target) {
       return this.attackEntity(target);
@@ -591,32 +600,82 @@ export class Player {
       }
     }
 
-    // Raycast target block & living mob hitboxes (with solid-only occlusion + melee cone!)
-    this.targetHit = this.raycast(6.2);
-    this.targetEntity = this.raycastEntity(6.2, null, null, true);
+    // Raycast target block (4.5m Survival / 5.0m Creative) & living mob hitboxes (3.2m Survival melee!)
+    this.targetHit = this.raycast(this.getBlockReach());
+    this.targetEntity = this.raycastEntity(this.getMeleeReach(false), null, null, true);
 
     // Attack Mobs OR Mine Blocks (Hold Left Mouse, 'F', or Touch HIT button)
     if (!uiOpen && (input.mining || input.touchMining || input.keys.KeyF)) {
       if (this.targetEntity) {
         this.breakProgress = 0;
         this.miningPos = null;
+        this.miningHint = null;
         this.attackEntity(this.targetEntity);
       } else if (this.targetHit) {
         this._processMining(clampedDt);
       } else {
         this.breakProgress = 0;
         this.miningPos = null;
+        this.miningHint = null;
       }
     } else {
       this.breakProgress = 0;
       this.miningPos = null;
+      this.miningHint = null;
     }
+  }
+
+  // Exact Minecraft block-breaking time calculation (hardness * 1.5 / speed if harvestable, hardness * 5.0 if not)
+  getMiningProfile(blockId) {
+    const def = BLOCKS[blockId];
+    if (!def || def.hardness >= 900) return null;
+    const held = this.inv.getHeld();
+    const tool = held ? ITEMS[held.id] : null;
+
+    const isPreferred = Boolean(tool && tool.toolType && def.tool === tool.toolType);
+    const canHarvest = !def.minTier || (isPreferred && tool.tier >= def.minTier);
+
+    let speedMult = 1.0;
+    if (tool && tool.toolType === 'sword' && blockId === B.COBWEB) {
+      speedMult = 15.0; // Authentic Minecraft: Sword slices Cobwebs 15x faster!
+    } else if (tool && tool.toolType === 'sword' && (def.mat === MAT.LEAVES || blockId === B.BAMBOO)) {
+      speedMult = 1.5;
+    } else if (isPreferred && canHarvest) {
+      speedMult = tool.speed || 2.0;
+    }
+
+    // Authentic Minecraft penalties for mining while mid-air or submerged
+    if (!this.creative) {
+      if (!this.onGround && !this.flying) speedMult *= 0.5;
+      if (this.headUnderwater) speedMult *= 0.4;
+    }
+
+    const baseMult = canHarvest ? 1.5 : 5.0;
+    const timeNeeded = this.creative
+      ? 0.06
+      : (def.hardness <= 0.01 ? 0.05 : Math.max(0.05, (def.hardness * baseMult) / Math.max(0.2, speedMult)));
+
+    return {
+      def,
+      tool,
+      name: def.name,
+      isPreferred,
+      canHarvest,
+      preferredTool: def.tool,
+      minTier: def.minTier || 0,
+      timeNeeded,
+    };
   }
 
   _processMining(dt) {
     const hit = this.targetHit;
-    const def = BLOCKS[hit.id];
-    if (!def || def.hardness >= 900) return;
+    const profile = this.getMiningProfile(hit.id);
+    if (!profile) {
+      this.miningHint = null;
+      return;
+    }
+    const { def, tool, canHarvest, timeNeeded } = profile;
+    this.miningHint = profile;
 
     const key = `${hit.x},${hit.y},${hit.z}`;
     if (this.miningPos !== key) {
@@ -626,16 +685,6 @@ export class Player {
 
     if (!this.swinging) this.triggerSwing();
 
-    // Calculate mining speed based on held tool type & tier
-    let mult = 1.0;
-    const held = this.inv.getHeld();
-    const tool = held ? ITEMS[held.id] : null;
-    if (tool && tool.toolType) {
-      if (def.tool === tool.toolType || def.tool === 'any') mult = tool.speed;
-      else mult = 1.25;
-    }
-
-    const timeNeeded = this.creative ? 0.08 : Math.max(0.08, (def.hardness * 1.25) / mult);
     this.breakProgress += dt / timeNeeded;
 
     this.hitSoundTimer -= dt;
@@ -648,15 +697,15 @@ export class Player {
     if (this.breakProgress >= 1.0) {
       this.breakProgress = 0;
       this.miningPos = null;
+      this.miningHint = null;
       this.audio.playBreak(def.mat);
       this.renderer.spawnBlockParticles(hit.x, hit.y, hit.z, hit.id, 16);
       this.world.setBlock(hit.x, hit.y, hit.z, B.AIR, true);
 
       if (!this.creative) {
-        // Harvest item drops
+        // Harvest item drops (strictly respects authentic Minecraft harvest tiers!)
         const dropId = def.drop;
         const dropCount = def.dropCount || 1;
-        const canHarvest = !def.minTier || (tool && tool.toolType === def.tool && tool.tier >= def.minTier);
         if (canHarvest && dropId && dropId !== B.AIR) {
           this.inv.add(dropId, dropCount);
         } else if (!canHarvest && this.onToast) {
@@ -679,7 +728,9 @@ export class Player {
             if (this.onToast) this.onToast(`Sifted ${getDef(bonus)?.name} from Gravel!`);
           }
         }
-        this.inv.damageHeldTool(1);
+        if (tool && tool.maxDurability) {
+          this.inv.damageHeldTool(1);
+        }
         if (this.onInventoryChanged) this.onInventoryChanged();
       }
     }

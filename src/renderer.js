@@ -229,17 +229,17 @@ export class Renderer {
     this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
 
-    // Graphics settings (crisp authentic Minecraft visuals tuned for silky 60+ FPS on PC & mobile)
+    // Graphics settings (Ultra-Shaders quality on hardware GPUs, fast responsive path on software rasterizers)
     this.settings = {
       quality: 'ultra',
       shadows: true,
-      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1024 : 1536),
+      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1280 : 2048),
       bloom: true,
       godRays: !this.isMobile,
-      renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 5 : 6),
+      renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 6 : 7),
       fov: this.isMobile ? 76 : 72,
-      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.45 : 1.5),
-      sharpness: 0.45,
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.65 : 1.75),
+      sharpness: 0.52,
     };
 
     // Pre-allocated scratch matrices & dynamic mesh buffers (zero per-frame GC stalls!)
@@ -548,18 +548,18 @@ export class Renderer {
     const dpr = window.devicePixelRatio || 1;
     if (preset === 'ultra') {
       this.settings.shadows = true;
-      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1024 : 1536);
+      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1280 : 2048);
       this.settings.bloom = true;
       this.settings.godRays = !this.isMobile;
-      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.45 : 1.5);
-      this.settings.sharpness = 0.45;
+      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.65 : 1.75);
+      this.settings.sharpness = 0.52;
     } else if (preset === 'high') {
       this.settings.shadows = true;
-      this.settings.shadowSize = sw ? 512 : 1024;
+      this.settings.shadowSize = sw ? 512 : 1280;
       this.settings.bloom = true;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.25);
-      this.settings.sharpness = 0.40;
+      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.35);
+      this.settings.sharpness = 0.45;
     } else {
       this.settings.shadows = false;
       this.settings.shadowSize = 512;
@@ -579,8 +579,8 @@ export class Renderer {
     const ch = this.canvas.clientHeight || window.innerHeight;
     let w = Math.max(2, Math.round(cw * dpr));
     let h = Math.max(2, Math.round(ch * dpr));
-    // Cap total rendered pixels (~1080p budget) so 4K/Retina monitors stay silky 60+ FPS while 16x16 voxel art stays razor-sharp!
-    const maxPixels = this.isSoftwareGPU ? 640000 : 2100000;
+    // Crisp QHD 1440p budget on PC GPUs, 1080p budget on mobile, fast budget on software rasterizer
+    const maxPixels = this.isSoftwareGPU ? 640000 : (this.isMobile ? 2100000 : 3686400);
     if (w * h > maxPixels) {
       const scale = Math.sqrt(maxPixels / (w * h));
       w = Math.max(2, Math.round(w * scale));
@@ -943,6 +943,7 @@ export class Renderer {
       if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
       if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
       if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
+      if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - mdt);
       if (e.jumpCooldown > 0) e.jumpCooldown = Math.max(0, e.jumpCooldown - mdt);
       if (e.steerCooldown > 0) e.steerCooldown = Math.max(0, e.steerCooldown - mdt);
       if (e.visualY === undefined) e.visualY = e.y;
@@ -1001,17 +1002,34 @@ export class Renderer {
       } else {
         // Ground wildlife & hostile mobs: smooth steering, inertia, wall sliding, step-hop & gravity
         let desiredSpeed = 1.55;
-        const dyP = Math.abs((playerPos[1] - 1.5) - e.y);
+        const playerFeetY = player ? player.y : (playerPos[1] - 1.62);
+        const dyP = Math.abs(playerFeetY - e.y);
         let turnSpeed = 4.6;
 
         if (e.hostile && distPlayer < 16 && dyP < 5) {
           e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
-          e.moving = distPlayer > 1.35;
+          const stopDist = e.kind === 'spider' ? 1.15 : 1.05;
+          const meleeReach = e.kind === 'spider' ? 1.42 : 1.32;
+          e.moving = distPlayer > stopDist;
           desiredSpeed = e.kind === 'spider' ? 3.15 : 2.35;
           turnSpeed = 9.5;
-          if (player && !player.creative && distPlayer < 1.85 && dyP < 1.8 && e.attackCooldown <= 0) {
-            e.attackCooldown = 1.25;
-            player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+          // Authentic Minecraft melee hit check: must be adjacent, same elevation band, AND clear solid line-of-sight!
+          if (player && !player.creative && distPlayer < meleeReach && dyP < 1.15 && e.attackCooldown <= 0) {
+            const mobChestY = e.y + Math.min(1.15, (e.height || 1.2) * 0.62);
+            const playerTorsoY = playerFeetY + 0.92;
+            const dx3 = playerPos[0] - e.x;
+            const dy3 = playerTorsoY - mobChestY;
+            const dz3 = playerPos[2] - e.z;
+            const dist3d = Math.hypot(dx3, dy3, dz3);
+            if (dist3d < 1.55) {
+              const invD = 1 / Math.max(0.001, dist3d);
+              const clearDist = player.raycastSolidDist(e.x, mobChestY, e.z, dx3 * invD, dy3 * invD, dz3 * invD, dist3d);
+              if (clearDist + 0.18 >= dist3d) {
+                e.attackCooldown = 1.25;
+                e.attackAnim = 0.28;
+                player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+              }
+            }
           }
         } else if (e.fleeTimer > 0) {
           e.targetYaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
@@ -1291,7 +1309,7 @@ export class Renderer {
     const visibleChunks = [];
     const shadowChunks = [];
     const maxDist = (this.settings.renderDistance + 1.2) * CHUNK_SIZE;
-    const shadowDist = this.isSoftwareGPU ? 42 : 58;
+    const shadowDist = this.isSoftwareGPU ? 42 : 64;
     for (const ch of world.chunks.values()) {
       if (!ch.generated) continue;
       const cx0 = ch.cx * CHUNK_SIZE;
@@ -1310,7 +1328,7 @@ export class Renderer {
 
     // Smart dirty-checked directional shadow map (redraws ONLY when chunks change, player moves >0.55m, or sun shifts!)
     this._frameCounter++;
-    const shadowRange = this.isSoftwareGPU ? 40 : 50;
+    const shadowRange = this.isSoftwareGPU ? 40 : 54;
     const lightDir = sky.lightDir;
     const movedShadow = Math.hypot(pos[0] - this._lastShadowPos[0], pos[1] - this._lastShadowPos[1], pos[2] - this._lastShadowPos[2]) > (this.isSoftwareGPU ? 0.75 : 0.55);
     const sunChanged = Math.abs(lightDir[1] - this._lastShadowSunY) > 0.008;
@@ -1417,6 +1435,7 @@ export class Renderer {
     gl.uniform1f(wu.uTime, time);
     gl.uniform1f(wu.uShadowsEnabled, this.settings.shadows ? 1.0 : 0.0);
     gl.uniform1f(wu.uShadowTexelSize, 1.0 / this.shadowSize);
+    gl.uniform1f(wu.uShadowHigh, (!this.isSoftwareGPU && this.settings.quality !== 'performance') ? 1.0 : 0.0);
     gl.uniform3fv(wu.uHandLightPos, [pos[0] + forward[0] * 0.6, pos[1] - 0.15, pos[2] + forward[2] * 0.6]);
     gl.uniform1f(wu.uHandLightPower, handLightPower);
     gl.uniform1i(wu.uIsWaterPass, 0);
@@ -1429,7 +1448,7 @@ export class Renderer {
     }
 
     // 2C. Living Ambient Wildlife, Third-Person Avatar & 3D Particles
-    this._renderDynamicObjects(viewProj, sky, pos, yaw, thirdPerson, time);
+    this._renderDynamicObjects(viewProj, sky, pos, yaw, thirdPerson, time, camPos, fogStart, fogEnd);
 
     // 2D. 3D Volumetric-Look Drifting Clouds
     gl.enable(gl.BLEND);
@@ -1532,20 +1551,20 @@ export class Renderer {
     gl.uniform1i(this.progComposite.u.uSceneTex, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.bloomTexA);
     gl.uniform1i(this.progComposite.u.uBloomTex, 1);
-    gl.uniform1f(this.progComposite.u.uBloomStrength, this.settings.bloom ? 0.24 : 0.0);
-    gl.uniform1f(this.progComposite.u.uExposure, 1.10);
+    gl.uniform1f(this.progComposite.u.uBloomStrength, this.settings.bloom ? 0.28 : 0.0);
+    gl.uniform1f(this.progComposite.u.uExposure, 1.12);
     gl.uniform1f(this.progComposite.u.uUnderwater, underwater ? 1.0 : 0.0);
     gl.uniform1f(this.progComposite.u.uDamageFlash, this.damageFlash);
     gl.uniform1f(this.progComposite.u.uTime, time);
     gl.uniform2f(this.progComposite.u.uTexelSize, 1.0 / this.width, 1.0 / this.height);
-    gl.uniform1f(this.progComposite.u.uSharpness, this.settings.sharpness ?? 0.65);
+    gl.uniform1f(this.progComposite.u.uSharpness, this.settings.sharpness ?? 0.52);
 
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.bindVertexArray(null);
   }
 
-  _renderDynamicObjects(viewProj, sky, playerPos, playerYaw, thirdPerson, time) {
+  _renderDynamicObjects(viewProj, sky, playerPos, playerYaw, thirdPerson, time, camPos, fogStart, fogEnd) {
     const gl = this.gl;
     const verts = { buf: this._dynBuf, len: 0 };
     const emVerts = { buf: this._emBuf, len: 0 };
@@ -1607,7 +1626,7 @@ export class Renderer {
       pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
     }
 
-    // Living Wildlife & Hostile Mob Entities (smoothed visualY, velocity-scaled gait & hit-flash!)
+    // Living Wildlife & Hostile Mob Entities (detailed voxel anatomy, expressive eyes, smooth gait & hit-flash!)
     for (const e of this.entities) {
       const hurt = e.hurtTimer > 0;
       const tint = (c) => hurt ? [1.0, 0.24, 0.20] : c;
@@ -1615,104 +1634,345 @@ export class Renderer {
       const rx = Math.cos(e.yaw), rz = -Math.sin(e.yaw);
       const ey = e.visualY ?? e.y;
       const strideAmt = Math.min(1.0, (e.speedSmooth ?? 0) / 1.45);
-      const walkBob = Math.abs(Math.sin(e.phase)) * 0.042 * strideAmt + Math.sin(time * 2.1 + e.x * 0.7 + e.z * 0.5) * 0.012;
+      const breath = Math.sin(time * 2.5 + e.x * 0.7 + e.z * 0.5) * 0.012;
+      const walkBob = Math.abs(Math.sin(e.phase)) * 0.042 * strideAmt + breath;
+      const lunge = (e.attackAnim || 0) > 0 ? Math.sin((e.attackAnim / 0.28) * Math.PI) * 0.22 : 0;
+
+      // Local-space helper: +right (X), +up (Y), +fwd (Z) aligned cleanly with mob yaw
+      const part = (arr, right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
+        pushBox(arr, e.x + rx * right + fx * fwd, ey + up, e.z + rz * right + fz * fwd, sx, sy, sz, e.yaw + yawOff, col);
+      };
+      const whiteEye = tint([0.97, 0.97, 0.98]);
+      const darkPupil = tint([0.06, 0.06, 0.08]);
 
       if (e.kind === 'fish') {
-        const wag = Math.sin(e.phase * 2.2) * (0.16 + 0.18 * strideAmt);
-        pushBox(verts, e.x, ey, e.z, 0.14, 0.22, 0.44, e.yaw, tint(e.color));
-        pushBox(verts, e.x + fx * 0.04, ey + 0.13, e.z + fz * 0.04, 0.05, 0.10, 0.24, e.yaw, tint(e.accent || e.color));
-        pushBox(verts, e.x - fx * 0.28, ey, e.z - fz * 0.28, 0.06, 0.20, 0.18, e.yaw + wag, tint(e.accent || e.color));
+        const wag = Math.sin(e.phase * 2.4) * (0.16 + 0.20 * strideAmt);
+        const body = tint(e.color);
+        const acc = tint(e.accent || [0.98, 0.96, 0.94]);
+        // Tapered tropical body + vertical stripe + dorsal/pectoral/forked tail fins + side eyes!
+        part(verts, 0, 0, 0.02, 0.14, 0.22, 0.38, body);
+        part(verts, 0, 0, 0.22, 0.11, 0.16, 0.10, body); // Snout
+        part(verts, 0, 0, 0.02, 0.152, 0.225, 0.10, acc); // Tropical stripe
+        part(verts, 0, 0.13, -0.02, 0.035, 0.10, 0.24, acc); // Dorsal fin
+        part(verts, 0, -0.12, -0.02, 0.035, 0.07, 0.16, acc); // Ventral fin
+        part(verts, 0.09, -0.03, 0.06, 0.07, 0.08, 0.10, acc, 0.25); // Right pectoral
+        part(verts, -0.09, -0.03, 0.06, 0.07, 0.08, 0.10, acc, -0.25); // Left pectoral
+        part(verts, 0, 0, -0.26, 0.045, 0.22, 0.18, acc, wag); // Wagging tail fin
+        // Crisp eyes on both sides of head
+        part(verts, 0.068, 0.035, 0.16, 0.025, 0.062, 0.062, whiteEye);
+        part(verts, -0.068, 0.035, 0.16, 0.025, 0.062, 0.062, whiteEye);
+        part(verts, 0.078, 0.035, 0.168, 0.018, 0.036, 0.036, darkPupil);
+        part(verts, -0.078, 0.035, 0.168, 0.018, 0.036, 0.036, darkPupil);
       } else if (e.kind === 'bird') {
-        const flap = Math.sin(e.phase * 2.0) * 0.24;
-        const bodyLift = -flap * 0.16;
-        pushBox(verts, e.x, ey + bodyLift, e.z, 0.32, 0.22, 0.55, e.yaw, tint(e.color));
-        pushBox(verts, e.x + rx * 0.45, ey + bodyLift + flap, e.z + rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
-        pushBox(verts, e.x - rx * 0.45, ey + bodyLift + flap, e.z - rz * 0.45, 0.65, 0.08, 0.28, e.yaw, tint(e.color));
+        const flap = Math.sin(e.phase * 2.0) * 0.22;
+        const lift = -flap * 0.15;
+        const white = tint(e.color);
+        const slate = tint([0.42, 0.48, 0.56]);
+        const tip = tint([0.16, 0.18, 0.22]);
+        const beak = tint([0.96, 0.72, 0.18]);
+        // Body, head, golden beak, eyes, fanned tail & 2-segment wings with dark wingtips
+        part(verts, 0, lift, 0, 0.28, 0.20, 0.52, white);
+        part(verts, 0, lift + 0.06, -0.02, 0.26, 0.10, 0.36, slate); // Mantle back
+        part(verts, 0, lift + 0.07, 0.30, 0.20, 0.18, 0.22, white); // Head
+        part(verts, 0, lift + 0.04, 0.47, 0.08, 0.06, 0.16, beak); // Beak
+        part(verts, 0.102, lift + 0.10, 0.34, 0.02, 0.045, 0.045, darkPupil); // Right eye
+        part(verts, -0.102, lift + 0.10, 0.34, 0.02, 0.045, 0.045, darkPupil); // Left eye
+        part(verts, 0, lift + 0.02, -0.34, 0.26, 0.05, 0.20, white); // Tail fan
+        part(verts, 0.34, lift + flap * 0.65, 0.02, 0.42, 0.068, 0.26, white); // Inner wings
+        part(verts, -0.34, lift + flap * 0.65, 0.02, 0.42, 0.068, 0.26, white);
+        part(verts, 0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip); // Connected wingtips
+        part(verts, -0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip);
       } else if (e.kind === 'zombie') {
-        const swing = Math.sin(e.phase) * 0.18 * strideAmt;
+        const swing = Math.sin(e.phase) * 0.19 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
         const armSway = Math.cos(e.phase) * 0.04 * strideAmt;
-        const skin = tint([0.34, 0.62, 0.32]);
-        const shirt = tint([0.16, 0.52, 0.58]);
-        const pants = tint([0.24, 0.24, 0.46]);
-        // Head + outstretched arms + torso + legs
-        pushBox(verts, e.x, ey + 1.56 + walkBob, e.z, 0.46, 0.46, 0.46, e.yaw, skin);
-        pushBox(verts, e.x, ey + 1.00 + walkBob, e.z, 0.50, 0.66, 0.28, e.yaw, shirt);
-        pushBox(verts, e.x + fx * 0.36 + rx * 0.34, ey + 1.18 + walkBob + armSway, e.z + fz * 0.36 + rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
-        pushBox(verts, e.x + fx * 0.36 - rx * 0.34, ey + 1.18 + walkBob - armSway, e.z + fz * 0.36 - rz * 0.34, 0.18, 0.18, 0.64, e.yaw, skin);
-        pushBox(verts, e.x + rx * 0.13 + fx * swing, ey + 0.34 + liftA, e.z + rz * 0.13 + fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
-        pushBox(verts, e.x - rx * 0.13 - fx * swing, ey + 0.34 + liftB, e.z - rz * 0.13 - fz * swing, 0.20, 0.68, 0.22, e.yaw, pants);
+        const skin = tint([0.35, 0.59, 0.31]);
+        const skinDark = tint([0.23, 0.43, 0.21]);
+        const hair = tint([0.16, 0.29, 0.15]);
+        const shirt = tint([0.15, 0.50, 0.56]);
+        const belt = tint([0.22, 0.18, 0.16]);
+        const pants = tint([0.22, 0.23, 0.44]);
+        const boot = tint([0.16, 0.15, 0.18]);
+        const hy = 1.57 + walkBob;
+        // Head + hair cap + furrowed brow + deep-set glowing eyes + nose + snarling mouth
+        part(verts, 0, hy, lunge * 0.3, 0.46, 0.46, 0.46, skin);
+        part(verts, 0, hy + 0.20, lunge * 0.3 - 0.02, 0.48, 0.10, 0.48, hair);
+        part(verts, 0, hy + 0.09, lunge * 0.3 + 0.235, 0.38, 0.05, 0.03, skinDark); // Brow ridge
+        part(verts, 0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil); // Eye sockets
+        part(verts, -0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil);
+        part(emVerts, 0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]); // Glowing pupils
+        part(emVerts, -0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]);
+        part(verts, 0, hy - 0.035, lunge * 0.3 + 0.236, 0.075, 0.055, 0.025, skinDark); // Nose
+        part(verts, 0, hy - 0.11, lunge * 0.3 + 0.236, 0.19, 0.055, 0.025, tint([0.14, 0.22, 0.13])); // Mouth
+        // Tunic torso + dark belt + sleeves + outstretched lunge arms + hands
+        part(verts, 0, 1.00 + walkBob, 0, 0.50, 0.66, 0.28, shirt);
+        part(verts, 0, 0.72 + walkBob, 0, 0.52, 0.09, 0.30, belt);
+        part(verts, 0.34, 1.22 + walkBob + armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt); // Sleeves
+        part(verts, -0.34, 1.22 + walkBob - armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt);
+        part(verts, 0.34, 1.20 + walkBob + armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin); // Forearms
+        part(verts, -0.34, 1.20 + walkBob - armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin);
+        part(verts, 0.34, 1.20 + walkBob + armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark); // Hands
+        part(verts, -0.34, 1.20 + walkBob - armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark);
+        // Legs + boots
+        part(verts, 0.13, 0.38 + liftA, swing, 0.20, 0.56, 0.22, pants);
+        part(verts, -0.13, 0.38 + liftB, -swing, 0.20, 0.56, 0.22, pants);
+        part(verts, 0.13, 0.08 + liftA, swing + 0.02, 0.21, 0.16, 0.25, boot);
+        part(verts, -0.13, 0.08 + liftB, -swing + 0.02, 0.21, 0.16, 0.25, boot);
       } else if (e.kind === 'skeleton') {
-        const swing = Math.sin(e.phase) * 0.18 * strideAmt;
+        const swing = Math.sin(e.phase) * 0.19 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
         const armSway = Math.cos(e.phase) * 0.035 * strideAmt;
-        const bone = tint([0.88, 0.87, 0.82]);
-        const rib = tint([0.62, 0.62, 0.58]);
-        pushBox(verts, e.x, ey + 1.56 + walkBob, e.z, 0.44, 0.44, 0.44, e.yaw, bone);
-        pushBox(verts, e.x, ey + 1.02 + walkBob, e.z, 0.42, 0.62, 0.22, e.yaw, rib);
-        pushBox(verts, e.x + fx * 0.28 + rx * 0.30, ey + 1.16 + walkBob + armSway, e.z + fz * 0.28 + rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
-        pushBox(verts, e.x + fx * 0.28 - rx * 0.30, ey + 1.16 + walkBob - armSway, e.z + fz * 0.28 - rz * 0.30, 0.11, 0.11, 0.58, e.yaw, bone);
-        pushBox(verts, e.x + rx * 0.12 + fx * swing, ey + 0.34 + liftA, e.z + rz * 0.12 + fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
-        pushBox(verts, e.x - rx * 0.12 - fx * swing, ey + 0.34 + liftB, e.z - rz * 0.12 - fz * swing, 0.12, 0.68, 0.12, e.yaw, bone);
+        const bone = tint([0.90, 0.89, 0.83]);
+        const boneShade = tint([0.74, 0.73, 0.68]);
+        const bowWood = tint([0.52, 0.34, 0.16]);
+        const hy = 1.57 + walkBob;
+        // Sculpted skull + deep black eye sockets + faint soul glint + nasal cavity + teeth jaw
+        part(verts, 0, hy, lunge * 0.25, 0.44, 0.44, 0.44, bone);
+        part(verts, 0.105, hy + 0.025, lunge * 0.25 + 0.224, 0.11, 0.09, 0.03, darkPupil);
+        part(verts, -0.105, hy + 0.025, lunge * 0.25 + 0.224, 0.11, 0.09, 0.03, darkPupil);
+        part(emVerts, 0.105, hy + 0.025, lunge * 0.25 + 0.234, 0.032, 0.032, 0.016, hurt ? [1.0, 0.3, 0.2] : [0.70, 0.88, 1.0]);
+        part(emVerts, -0.105, hy + 0.025, lunge * 0.25 + 0.234, 0.032, 0.032, 0.016, hurt ? [1.0, 0.3, 0.2] : [0.70, 0.88, 1.0]);
+        part(verts, 0, hy - 0.045, lunge * 0.25 + 0.224, 0.065, 0.055, 0.03, tint([0.16, 0.16, 0.18])); // Nasal cavity
+        part(verts, 0, hy - 0.13, lunge * 0.25 + 0.224, 0.24, 0.048, 0.03, tint([0.14, 0.14, 0.15])); // Grinning jaw
+        // Anatomical spine, 3 distinct rib bars, shoulder collar & pelvis
+        part(verts, 0, 1.02 + walkBob, -0.02, 0.11, 0.66, 0.11, boneShade); // Spine
+        part(verts, 0, 1.24 + walkBob, 0.01, 0.44, 0.075, 0.20, bone); // Rib 1 / Collar
+        part(verts, 0, 1.10 + walkBob, 0.02, 0.40, 0.065, 0.21, bone); // Rib 2
+        part(verts, 0, 0.96 + walkBob, 0.02, 0.36, 0.065, 0.19, bone); // Rib 3
+        part(verts, 0, 0.72 + walkBob, 0, 0.38, 0.10, 0.20, boneShade); // Pelvis
+        // Bony arms + sculpted wooden bow held forward
+        part(verts, 0.29, 1.18 + walkBob + armSway, 0.28 + lunge, 0.105, 0.105, 0.56, bone);
+        part(verts, -0.29, 1.18 + walkBob - armSway, 0.26 + lunge, 0.105, 0.105, 0.54, bone);
+        part(verts, 0.30, 1.20 + walkBob + armSway, 0.62 + lunge, 0.045, 0.42, 0.05, bowWood); // Bow grip
+        part(verts, 0.30, 1.44 + walkBob + armSway, 0.55 + lunge, 0.04, 0.16, 0.05, bowWood); // Upper bow limb
+        part(verts, 0.30, 0.96 + walkBob + armSway, 0.55 + lunge, 0.04, 0.16, 0.05, bowWood); // Lower bow limb
+        part(verts, 0.30, 1.20 + walkBob + armSway, 0.50 + lunge, 0.016, 0.58, 0.016, whiteEye); // Bowstring
+        // Femur legs + feet
+        part(verts, 0.12, 0.35 + liftA, swing, 0.11, 0.66, 0.11, bone);
+        part(verts, -0.12, 0.35 + liftB, -swing, 0.11, 0.66, 0.11, bone);
+        part(verts, 0.12, 0.04 + liftA, swing + 0.04, 0.12, 0.07, 0.18, boneShade);
+        part(verts, -0.12, 0.04 + liftB, -swing + 0.04, 0.12, 0.07, 0.18, boneShade);
       } else if (e.kind === 'spider') {
-        const bodyCol = tint([0.18, 0.17, 0.22]);
-        const legCol = tint([0.12, 0.11, 0.16]);
-        // Wide thorax + rear abdomen + glowing crimson eyes + smooth skittering legs
-        pushBox(verts, e.x + fx * 0.22, ey + 0.42 + walkBob * 0.6, e.z + fz * 0.22, 0.46, 0.36, 0.48, e.yaw, bodyCol);
-        pushBox(verts, e.x - fx * 0.36, ey + 0.48 + walkBob * 0.6, e.z - fz * 0.36, 0.64, 0.46, 0.64, e.yaw, bodyCol);
-        pushBox(emVerts, e.x + fx * 0.46 + rx * 0.12, ey + 0.46 + walkBob * 0.6, e.z + fz * 0.46 + rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
-        pushBox(emVerts, e.x + fx * 0.46 - rx * 0.12, ey + 0.46 + walkBob * 0.6, e.z + fz * 0.46 - rz * 0.12, 0.08, 0.08, 0.06, e.yaw, [1.0, 0.12, 0.12]);
-        for (let li = -1; li <= 1; li++) {
-          const sk = Math.sin(e.phase * 1.5 + li * 1.45) * 0.075 * strideAmt;
-          const skF = Math.cos(e.phase * 1.5 + li * 1.45) * 0.06 * strideAmt;
-          pushBox(verts, e.x + fx * (li * 0.25 + skF) + rx * 0.56, ey + 0.26 + sk, e.z + fz * (li * 0.25 + skF) + rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
-          pushBox(verts, e.x + fx * (li * 0.25 - skF) - rx * 0.56, ey + 0.26 - sk, e.z + fz * (li * 0.25 - skF) - rz * 0.56, 0.58, 0.10, 0.10, e.yaw, legCol);
+        const bodyCol = tint([0.19, 0.18, 0.23]);
+        const bandCol = tint([0.11, 0.10, 0.14]);
+        const legCol = tint([0.14, 0.13, 0.17]);
+        const by = walkBob * 0.6;
+        // 3-part arachnid anatomy: head, narrow waist, banded abdomen + dark mandibles + 8 glowing crimson eyes!
+        part(verts, 0, 0.44 + by, 0.36 + lunge, 0.42, 0.36, 0.38, bodyCol); // Head
+        part(verts, 0, 0.42 + by, 0.04 + lunge * 0.5, 0.32, 0.28, 0.28, bandCol); // Thorax waist
+        part(verts, 0, 0.50 + by, -0.44, 0.64, 0.48, 0.68, bodyCol); // Abdomen
+        part(verts, 0, 0.52 + by, -0.44, 0.66, 0.14, 0.20, bandCol); // Abdomen stripe
+        part(verts, 0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol); // Fangs
+        part(verts, -0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol);
+        // 8 Glowing deep-crimson eyes (2 large main + 2 outer + 4 lower micro-eyes)
+        const eyeRed = [0.88, 0.015, 0.015];
+        part(emVerts, 0.075, 0.49 + by, 0.56 + lunge, 0.075, 0.075, 0.04, eyeRed);
+        part(emVerts, -0.075, 0.49 + by, 0.56 + lunge, 0.075, 0.075, 0.04, eyeRed);
+        part(emVerts, 0.165, 0.48 + by, 0.55 + lunge, 0.055, 0.055, 0.04, eyeRed);
+        part(emVerts, -0.165, 0.48 + by, 0.55 + lunge, 0.055, 0.055, 0.04, eyeRed);
+        part(emVerts, 0.052, 0.40 + by, 0.56 + lunge, 0.042, 0.042, 0.035, eyeRed);
+        part(emVerts, -0.052, 0.40 + by, 0.56 + lunge, 0.042, 0.042, 0.035, eyeRed);
+        part(emVerts, 0.132, 0.40 + by, 0.555 + lunge, 0.042, 0.042, 0.035, eyeRed);
+        part(emVerts, -0.132, 0.40 + by, 0.555 + lunge, 0.042, 0.042, 0.035, eyeRed);
+        // 8 Two-segment articulated arched legs (4 per side)
+        const legZ = [0.24, 0.06, -0.14, -0.34];
+        for (let li = 0; li < 4; li++) {
+          const ph = e.phase * 1.6 + li * 1.45;
+          const skR = Math.sin(ph) * 0.075 * strideAmt;
+          const skL = -skR;
+          const sfR = Math.cos(ph) * 0.06 * strideAmt;
+          const z0 = legZ[li];
+          // Right femur + tibia
+          part(verts, 0.40, 0.46 + skR * 0.5, z0 + sfR, 0.38, 0.09, 0.09, legCol);
+          part(verts, 0.64, 0.24 + skR, z0 + sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
+          // Left femur + tibia
+          part(verts, -0.40, 0.46 + skL * 0.5, z0 - sfR, 0.38, 0.09, 0.09, legCol);
+          part(verts, -0.64, 0.24 + skL, z0 - sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
         }
-      } else {
+      } else if (e.kind === 'sheep') {
+        const legSwing = Math.sin(e.phase) * 0.15 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.045 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.045 * strideAmt;
+        const wool = tint([0.94, 0.92, 0.87]);
+        const woolAlt = tint([0.85, 0.82, 0.77]);
+        const face = tint([0.30, 0.26, 0.24]);
+        const muzzle = tint([0.82, 0.67, 0.62]);
+        const hoof = tint([0.16, 0.14, 0.14]);
+        const by = 0.72 + walkBob;
+        const hy = 0.92 + walkBob * 1.15;
+        // Fluffy thick wool body + crest + neck ruff + wool tail
+        part(verts, 0, by, 0, 0.68, 0.56, 1.02, wool);
+        part(verts, 0, by + 0.28, 0.02, 0.54, 0.11, 0.82, woolAlt);
+        part(verts, 0, by + 0.12, 0.44, 0.46, 0.40, 0.22, wool);
+        part(verts, 0, by + 0.10, -0.54, 0.18, 0.18, 0.16, woolAlt);
+        // Face + woolly forehead crown + ears + pink nose/muzzle + crisp white-and-black eyes!
+        part(verts, 0, hy, 0.64, 0.34, 0.34, 0.40, face);
+        part(verts, 0, hy + 0.16, 0.58, 0.36, 0.10, 0.32, wool); // Forehead tuft
+        part(verts, 0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face); // Ears
+        part(verts, -0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face);
+        part(verts, 0, hy - 0.08, 0.84, 0.22, 0.14, 0.07, muzzle); // Muzzle
+        part(verts, 0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil); // Nostrils
+        part(verts, -0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil);
+        part(verts, 0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye); // Eyes
+        part(verts, -0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye);
+        part(verts, 0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil); // Pupils
+        part(verts, -0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil);
+        // 4 Legs: woolly thighs + dark shins + hooves
+        const legs = [[0.19, 0.28 + legSwing, liftA], [-0.19, 0.28 - legSwing, liftB], [0.19, -0.28 - legSwing, liftB], [-0.19, -0.28 + legSwing, liftA]];
+        for (const [lx, lz, lf] of legs) {
+          part(verts, lx, 0.42 + lf, lz, 0.17, 0.16, 0.17, woolAlt);
+          part(verts, lx, 0.21 + lf, lz, 0.13, 0.28, 0.13, face);
+          part(verts, lx, 0.045 + lf, lz, 0.14, 0.09, 0.14, hoof);
+        }
+      } else if (e.kind === 'cow') {
         const legSwing = Math.sin(e.phase) * 0.16 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.045 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.045 * strideAmt;
-        const isPig = e.kind === 'pig';
-        const isCow = e.kind === 'cow';
-        const headCol = tint(e.kind === 'deer' ? [0.58, 0.38, 0.22] : isCow ? [0.30, 0.20, 0.14] : isPig ? [0.96, 0.66, 0.68] : [0.28, 0.26, 0.26]);
-        const bodyY = (isPig ? 0.54 : 0.68) + walkBob;
-        const headY = (e.kind === 'deer' ? 1.12 : isPig ? 0.68 : 0.88) + walkBob * 1.15;
-        // Body
-        pushBox(verts, e.x, ey + bodyY, e.z, isCow ? 0.64 : 0.56, isPig ? 0.44 : 0.48, isPig ? 0.86 : 0.96, e.yaw, tint(e.color));
-        // Cow white coat patches
-        if (isCow) {
-          pushBox(verts, e.x + rx * 0.08, ey + 0.72 + walkBob, e.z + rz * 0.08, 0.66, 0.24, 0.36, e.yaw, tint([0.92, 0.92, 0.90]));
+        const hide = tint([0.36, 0.24, 0.16]);
+        const patch = tint([0.93, 0.91, 0.87]);
+        const muzzle = tint([0.78, 0.70, 0.66]);
+        const horn = tint([0.88, 0.85, 0.78]);
+        const udder = tint([0.92, 0.66, 0.70]);
+        const hoof = tint([0.15, 0.13, 0.12]);
+        const by = 0.76 + walkBob;
+        const hy = 0.98 + walkBob * 1.15;
+        // Muscular body + spotted patches + udder + swishing tail
+        part(verts, 0, by, 0, 0.68, 0.56, 1.10, hide);
+        part(verts, 0.06, by + 0.06, 0.10, 0.70, 0.28, 0.40, patch);
+        part(verts, -0.08, by + 0.02, -0.28, 0.70, 0.24, 0.30, patch);
+        part(verts, 0, by - 0.30, -0.22, 0.26, 0.10, 0.26, udder);
+        part(verts, 0, by - 0.06, -0.60, 0.07, 0.36, 0.07, hide, Math.sin(time * 3.0 + e.x) * 0.22);
+        part(verts, 0, by - 0.24, -0.61, 0.10, 0.12, 0.10, hoof);
+        // Sculpted cow head + cream forehead blaze + curved ivory horns + ears + pale muzzle + nostrils + eyes!
+        part(verts, 0, hy, 0.68, 0.40, 0.38, 0.38, hide);
+        part(verts, 0, hy + 0.08, 0.874, 0.11, 0.14, 0.025, patch); // Forehead blaze
+        part(verts, 0, hy - 0.09, 0.91, 0.32, 0.18, 0.13, muzzle); // Broad muzzle
+        part(verts, 0.085, hy - 0.06, 0.98, 0.048, 0.045, 0.025, darkPupil); // Nostrils
+        part(verts, -0.085, hy - 0.06, 0.98, 0.048, 0.045, 0.025, darkPupil);
+        part(verts, 0, hy - 0.145, 0.975, 0.17, 0.026, 0.02, tint([0.32, 0.22, 0.22])); // Mouth line
+        part(verts, 0.14, hy + 0.035, 0.875, 0.095, 0.072, 0.03, whiteEye); // Eyes
+        part(verts, -0.14, hy + 0.035, 0.875, 0.095, 0.072, 0.03, whiteEye);
+        part(verts, 0.155, hy + 0.032, 0.888, 0.052, 0.054, 0.025, darkPupil); // Pupils
+        part(verts, -0.155, hy + 0.032, 0.888, 0.052, 0.054, 0.025, darkPupil);
+        part(verts, 0.22, hy + 0.18, 0.68, 0.065, 0.11, 0.065, horn); // Horns
+        part(verts, -0.22, hy + 0.18, 0.68, 0.065, 0.11, 0.065, horn);
+        part(verts, 0.24, hy + 0.26, 0.71, 0.05, 0.09, 0.05, horn);
+        part(verts, -0.24, hy + 0.26, 0.71, 0.05, 0.09, 0.05, horn);
+        part(verts, 0.25, hy + 0.06, 0.62, 0.12, 0.07, 0.10, hide); // Ears
+        part(verts, -0.25, hy + 0.06, 0.62, 0.12, 0.07, 0.10, hide);
+        // 4 Legs + dark hooves
+        const legs = [[0.20, 0.34 + legSwing, liftA], [-0.20, 0.34 - legSwing, liftB], [0.20, -0.34 - legSwing, liftB], [-0.20, -0.34 + legSwing, liftA]];
+        for (const [lx, lz, lf] of legs) {
+          part(verts, lx, 0.28 + lf, lz, 0.15, 0.42, 0.15, hide);
+          part(verts, lx, 0.05 + lf, lz, 0.16, 0.10, 0.16, hoof);
         }
-        // Head
-        pushBox(verts, e.x + fx * 0.54, ey + headY, e.z + fz * 0.54, 0.34, 0.34, 0.38, e.yaw, headCol);
-        // Pig snout / Cow horns / Deer antlers
-        if (isPig) {
-          pushBox(verts, e.x + fx * 0.75, ey + 0.62 + walkBob * 1.15, e.z + fz * 0.75, 0.20, 0.15, 0.12, e.yaw, tint([0.88, 0.50, 0.54]));
-        } else if (isCow) {
-          pushBox(verts, e.x + fx * 0.54 + rx * 0.20, ey + 1.08 + walkBob * 1.15, e.z + fz * 0.54 + rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
-          pushBox(verts, e.x + fx * 0.54 - rx * 0.20, ey + 1.08 + walkBob * 1.15, e.z + fz * 0.54 - rz * 0.20, 0.07, 0.14, 0.07, e.yaw, tint([0.86, 0.84, 0.78]));
-        } else if (e.kind === 'deer') {
-          pushBox(verts, e.x + fx * 0.55, ey + 1.42 + walkBob * 1.15, e.z + fz * 0.55, 0.48, 0.18, 0.08, e.yaw, tint([0.82, 0.76, 0.64]));
+      } else if (e.kind === 'pig') {
+        const legSwing = Math.sin(e.phase) * 0.14 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.04 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.04 * strideAmt;
+        const pink = tint([0.95, 0.64, 0.66]);
+        const pinkDeep = tint([0.88, 0.52, 0.56]);
+        const nostrilCol = tint([0.40, 0.16, 0.18]);
+        const hoof = tint([0.52, 0.30, 0.32]);
+        const by = 0.56 + walkBob;
+        const hy = 0.70 + walkBob * 1.15;
+        // Body + curly tail
+        part(verts, 0, by, 0, 0.58, 0.46, 0.90, pink);
+        part(verts, 0, by + 0.06, -0.49, 0.10, 0.10, 0.10, pinkDeep);
+        // Head + protruding snout + 2 nostrils + floppy ears + classic wide-set pig eyes!
+        part(verts, 0, hy, 0.54, 0.40, 0.38, 0.38, pink);
+        part(verts, 0, hy - 0.07, 0.78, 0.22, 0.15, 0.12, pinkDeep); // Snout
+        part(verts, 0.056, hy - 0.065, 0.845, 0.042, 0.052, 0.025, nostrilCol); // Nostrils
+        part(verts, -0.056, hy - 0.065, 0.845, 0.042, 0.052, 0.025, nostrilCol);
+        part(verts, 0.135, hy + 0.045, 0.735, 0.095, 0.07, 0.03, whiteEye); // Eyes
+        part(verts, -0.135, hy + 0.045, 0.735, 0.095, 0.07, 0.03, whiteEye);
+        part(verts, 0.158, hy + 0.045, 0.748, 0.048, 0.054, 0.025, darkPupil); // Pupils
+        part(verts, -0.158, hy + 0.045, 0.748, 0.048, 0.054, 0.025, darkPupil);
+        part(verts, 0.22, hy + 0.13, 0.54, 0.10, 0.10, 0.12, pinkDeep); // Ears
+        part(verts, -0.22, hy + 0.13, 0.54, 0.10, 0.10, 0.12, pinkDeep);
+        // 4 Short sturdy legs + hooves
+        const legs = [[0.17, 0.28 + legSwing, liftA], [-0.17, 0.28 - legSwing, liftB], [0.17, -0.28 - legSwing, liftB], [-0.17, -0.28 + legSwing, liftA]];
+        for (const [lx, lz, lf] of legs) {
+          part(verts, lx, 0.20 + lf, lz, 0.15, 0.28, 0.15, pink);
+          part(verts, lx, 0.04 + lf, lz, 0.155, 0.08, 0.155, hoof);
         }
-        // 4 Legs aligned cleanly along forward heading (fx, fz) with natural diagonal gait!
-        const lx = rx * 0.18, lz = rz * 0.18;
-        const legH = isPig ? 0.34 : 0.48;
-        const legY = legH * 0.5;
-        pushBox(verts, e.x + fx * (0.28 + legSwing) + lx, ey + legY + liftA, e.z + fz * (0.28 + legSwing) + lz, 0.14, legH, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x + fx * (0.28 - legSwing) - lx, ey + legY + liftB, e.z + fz * (0.28 - legSwing) - lz, 0.14, legH, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x + fx * (-0.28 - legSwing) + lx, ey + legY + liftB, e.z + fz * (-0.28 - legSwing) + lz, 0.14, legH, 0.14, e.yaw, headCol);
-        pushBox(verts, e.x + fx * (-0.28 + legSwing) - lx, ey + legY + liftA, e.z + fz * (-0.28 + legSwing) - lz, 0.14, legH, 0.14, e.yaw, headCol);
+      } else {
+        // Forest Deer (slender chestnut body, cream belly & spots, upright neck, muzzle, expressive eyes, ears & branching antlers!)
+        const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
+        const coat = tint([0.62, 0.40, 0.23]);
+        const coatDark = tint([0.48, 0.30, 0.17]);
+        const cream = tint([0.90, 0.84, 0.74]);
+        const antler = tint([0.84, 0.78, 0.66]);
+        const hoof = tint([0.16, 0.14, 0.13]);
+        const by = 0.80 + walkBob;
+        const hy = 1.26 + walkBob * 1.15;
+        // Graceful body + cream belly + subtle fawn spots + white tail
+        part(verts, 0, by, 0, 0.46, 0.44, 0.98, coat);
+        part(verts, 0, by - 0.19, 0, 0.38, 0.12, 0.82, cream);
+        part(verts, 0.235, by + 0.08, -0.10, 0.025, 0.08, 0.10, cream); // Fawn spots
+        part(verts, -0.235, by + 0.08, -0.10, 0.025, 0.08, 0.10, cream);
+        part(verts, 0.235, by + 0.04, -0.28, 0.025, 0.07, 0.08, cream);
+        part(verts, -0.235, by + 0.04, -0.28, 0.025, 0.07, 0.08, cream);
+        part(verts, 0, by + 0.08, -0.53, 0.13, 0.18, 0.12, cream); // White tail
+        // Upright slender neck + cream throat
+        part(verts, 0, by + 0.26, 0.40, 0.22, 0.38, 0.24, coat);
+        part(verts, 0, by + 0.24, 0.51, 0.14, 0.28, 0.05, cream);
+        // Sculpted deer head + tapered snout + black nose + expressive eyes (visible front & side!) + ears + branching antlers
+        part(verts, 0, hy, 0.52, 0.28, 0.26, 0.34, coat);
+        part(verts, 0, hy - 0.05, 0.74, 0.18, 0.15, 0.18, coatDark); // Snout
+        part(verts, 0, hy - 0.03, 0.835, 0.10, 0.07, 0.045, darkPupil); // Black nose
+        // Expressive eyes on front-corners of head with white sparkle highlight
+        part(verts, 0.12, hy + 0.035, 0.675, 0.072, 0.068, 0.068, darkPupil);
+        part(verts, -0.12, hy + 0.035, 0.675, 0.072, 0.068, 0.068, darkPupil);
+        part(verts, 0.142, hy + 0.05, 0.692, 0.035, 0.032, 0.035, whiteEye); // Eye sparkle
+        part(verts, -0.142, hy + 0.05, 0.692, 0.035, 0.032, 0.035, whiteEye);
+        // Alert ears with cream inner ear
+        part(verts, 0.18, hy + 0.14, 0.44, 0.10, 0.14, 0.07, coatDark);
+        part(verts, -0.18, hy + 0.14, 0.44, 0.10, 0.14, 0.07, coatDark);
+        part(verts, 0.18, hy + 0.13, 0.47, 0.06, 0.09, 0.03, cream);
+        part(verts, -0.18, hy + 0.13, 0.47, 0.06, 0.09, 0.03, cream);
+        // Branching 2-tier antlers
+        part(verts, 0.10, hy + 0.20, 0.50, 0.045, 0.16, 0.045, antler);
+        part(verts, -0.10, hy + 0.20, 0.50, 0.045, 0.16, 0.045, antler);
+        part(verts, 0.19, hy + 0.30, 0.51, 0.18, 0.045, 0.045, antler);
+        part(verts, -0.19, hy + 0.30, 0.51, 0.18, 0.045, 0.045, antler);
+        part(verts, 0.27, hy + 0.39, 0.52, 0.04, 0.16, 0.04, antler);
+        part(verts, -0.27, hy + 0.39, 0.52, 0.04, 0.16, 0.04, antler);
+        part(verts, 0.16, hy + 0.38, 0.56, 0.038, 0.13, 0.038, antler);
+        part(verts, -0.16, hy + 0.38, 0.56, 0.038, 0.13, 0.038, antler);
+        // 4 Slender legs + hooves
+        const legs = [[0.15, 0.32 + legSwing, liftA], [-0.15, 0.32 - legSwing, liftB], [0.15, -0.32 - legSwing, liftB], [-0.15, -0.32 + legSwing, liftA]];
+        for (const [lx, lz, lf] of legs) {
+          part(verts, lx, 0.32 + lf, lz, 0.11, 0.50, 0.11, coatDark);
+          part(verts, lx, 0.045 + lf, lz, 0.12, 0.09, 0.12, hoof);
+        }
       }
     }
 
-    // Third-person explorer avatar
+    // Detailed third-person explorer avatar (with hair, eyes, sleeves, belt & legs!)
     if (thirdPerson) {
       const fy = playerPos[1] - 1.62;
-      pushBox(verts, playerPos[0], fy + 1.56, playerPos[2], 0.46, 0.46, 0.46, playerYaw, [0.88, 0.72, 0.58]); // Head
-      pushBox(verts, playerPos[0], fy + 1.02, playerPos[2], 0.52, 0.66, 0.30, playerYaw, [0.18, 0.46, 0.58]); // Tunic
-      pushBox(verts, playerPos[0], fy + 0.36, playerPos[2], 0.46, 0.68, 0.26, playerYaw, [0.24, 0.26, 0.32]); // Trousers
+      const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
+      const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
+      const pPart = (right, up, fwd, sx, sy, sz, col) => {
+        pushBox(verts, playerPos[0] + prx * right + pfx * fwd, fy + up, playerPos[2] + prz * right + pfz * fwd, sx, sy, sz, playerYaw, col);
+      };
+      pPart(0, 1.56, 0, 0.46, 0.46, 0.46, [0.88, 0.72, 0.58]); // Head
+      pPart(0, 1.76, -0.02, 0.48, 0.11, 0.48, [0.24, 0.16, 0.10]); // Hair
+      pPart(0.105, 1.58, 0.234, 0.095, 0.065, 0.025, [0.97, 0.97, 0.98]); // Eyes
+      pPart(-0.105, 1.58, 0.234, 0.095, 0.065, 0.025, [0.97, 0.97, 0.98]);
+      pPart(0.095, 1.58, 0.244, 0.048, 0.052, 0.02, [0.16, 0.36, 0.62]); // Blue pupils
+      pPart(-0.095, 1.58, 0.244, 0.048, 0.052, 0.02, [0.16, 0.36, 0.62]);
+      pPart(0, 1.02, 0, 0.50, 0.66, 0.28, [0.16, 0.48, 0.60]); // Tunic
+      pPart(0, 0.72, 0, 0.52, 0.08, 0.30, [0.26, 0.18, 0.12]); // Belt
+      pPart(0.34, 1.04, 0, 0.18, 0.60, 0.20, [0.16, 0.48, 0.60]); // Arms
+      pPart(-0.34, 1.04, 0, 0.18, 0.60, 0.20, [0.16, 0.48, 0.60]);
+      pPart(0.13, 0.36, 0, 0.20, 0.66, 0.22, [0.24, 0.26, 0.36]); // Legs
+      pPart(-0.13, 0.36, 0, 0.20, 0.66, 0.22, [0.24, 0.26, 0.36]);
     }
 
     this._dynBuf = verts.buf;
@@ -1726,18 +1986,24 @@ export class Renderer {
     gl.uniform3fv(su.uSunDir, sky.lightDir);
     gl.uniform3fv(su.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
     const amb = 0.28 + 0.42 * sky.dayFactor;
-    gl.uniform3fv(su.uAmbient, [amb, amb * 1.02, amb * 1.08]);
+    gl.uniform3fv(su.uAmbient, [amb, amb * 1.03, amb * 1.10]);
+    gl.uniform3fv(su.uSkyHorizon, sky.skyHorizon);
+    gl.uniform3fv(su.uCamPos, camPos || playerPos);
+    gl.uniform1f(su.uFogStart, fogStart ?? 40.0);
+    gl.uniform1f(su.uFogEnd, fogEnd ?? 110.0);
     gl.uniform1f(su.uAlpha, 1.0);
     gl.bindVertexArray(this.dynVao);
 
     if (verts.len > 0) {
+      gl.uniform1f(su.uRimPower, 0.26);
       gl.uniform1f(su.uEmissive, 0.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
       gl.bufferData(gl.ARRAY_BUFFER, verts.buf.subarray(0, verts.len), gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, verts.len / 9);
     }
     if (emVerts.len > 0) {
-      gl.uniform1f(su.uEmissive, 1.8);
+      gl.uniform1f(su.uRimPower, 0.0);
+      gl.uniform1f(su.uEmissive, 1.85);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
       gl.bufferData(gl.ARRAY_BUFFER, emVerts.buf.subarray(0, emVerts.len), gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, emVerts.len / 9);
@@ -1756,6 +2022,11 @@ export class Renderer {
     gl.uniform3fv(su.uSunDir, [0, 1, 0]);
     gl.uniform3fv(su.uSunColor, [0, 0, 0]);
     gl.uniform3fv(su.uAmbient, [0.95, 0.92, 0.85]);
+    gl.uniform3fv(su.uSkyHorizon, [1, 1, 1]);
+    gl.uniform3fv(su.uCamPos, [0, 0, 0]);
+    gl.uniform1f(su.uFogStart, 9000.0);
+    gl.uniform1f(su.uFogEnd, 9999.0);
+    gl.uniform1f(su.uRimPower, 0.0);
     gl.uniform1f(su.uEmissive, 0.25);
     gl.uniform1f(su.uAlpha, 0.72);
 
@@ -1897,16 +2168,25 @@ export class Renderer {
     const su = this.progSolid.u;
     gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
     gl.uniform3fv(su.uSunDir, [0.45, 0.72, 0.52]);
+    gl.uniform3fv(su.uCamPos, [0, 0, 0]);
+    gl.uniform1f(su.uFogStart, 9000.0);
+    gl.uniform1f(su.uFogEnd, 9999.0);
+    gl.uniform1f(su.uRimPower, def && def.toolType ? 0.14 : 0.05);
     gl.uniform1f(su.uAlpha, 1.0);
     gl.bindVertexArray(this.cubeVao);
 
-    const vmSunScale = Math.min(0.85, sky.sunIntensity * 0.58);
-    const vmAmbScale = 0.26 + 0.30 * sky.dayFactor;
+    const vmSunScale = Math.min(0.82, sky.sunIntensity * 0.54);
+    const vmAmbScale = 0.25 + 0.28 * sky.dayFactor;
     for (const part of parts) {
       let m = M4.translate(M4.create(), base, ...part.pos);
       m = M4.scale(m, m, ...part.scale);
       gl.uniformMatrix4fv(su.uModel, false, m);
       gl.uniform1f(su.uEmissive, part.em || 0.0);
+      gl.uniform3fv(su.uSkyHorizon, [
+        sky.skyHorizon[0] * part.col[0],
+        sky.skyHorizon[1] * part.col[1],
+        sky.skyHorizon[2] * part.col[2],
+      ]);
       gl.uniform3fv(su.uSunColor, [
         sky.sunColor[0] * vmSunScale * part.col[0],
         sky.sunColor[1] * vmSunScale * part.col[1],

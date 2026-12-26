@@ -697,10 +697,13 @@ export class UIManager {
       }
     }
 
-    // Mining ring progress
+    // Mining ring progress (color-coded: emerald = ideal tool, gold = hand/slow, crimson = wrong tool / no drop)
     if (p.breakProgress > 0.02) {
       el.ring.classList.add('active');
       el.arc.setAttribute('stroke-dashoffset', String(94.25 * (1 - Math.min(1, p.breakProgress))));
+      const mh = p.miningHint;
+      const ringCol = mh && !mh.canHarvest ? '#f26457' : (mh?.isPreferred ? '#62d68a' : '#e8b85c');
+      el.arc.setAttribute('stroke', ringCol);
     } else if (el.ring.classList.contains('active')) {
       el.ring.classList.remove('active');
     }
@@ -729,7 +732,20 @@ export class UIManager {
     const capHit = this.game.touchControlsEnabled ? 'HIT' : 'LMB';
     const capUse = this.game.touchControlsEnabled ? 'USE' : 'RMB';
     let promptHtml = '';
-    if (p.targetEntity) {
+    if (p.breakProgress > 0.02 && p.miningHint && !p.creative) {
+      const mh = p.miningHint;
+      const tStr = mh.timeNeeded >= 10 ? `${Math.round(mh.timeNeeded)}s` : `${mh.timeNeeded.toFixed(1)}s`;
+      if (!mh.canHarvest) {
+        const tierNames = ['', 'Wooden', 'Stone', 'Iron', 'Diamond'];
+        const need = tierNames[mh.minTier] || 'Better';
+        promptHtml = `<span class="key-cap" style="border-color:rgba(242,100,87,0.7);color:#ff9085">NO DROP</span>${mh.name} · Needs ${need} Pickaxe (${tStr})`;
+      } else if (!mh.isPreferred && mh.preferredTool && mh.preferredTool !== 'any' && mh.timeNeeded >= 1.2) {
+        const toolLabel = mh.preferredTool.charAt(0).toUpperCase() + mh.preferredTool.slice(1);
+        promptHtml = `<span class="key-cap">SLOW</span>Mining ${mh.name} · Use ${toolLabel} (${tStr})`;
+      } else {
+        promptHtml = `<span class="key-cap">MINE</span>${mh.name} (${tStr})`;
+      }
+    } else if (p.targetEntity) {
       promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
     } else if (heldDef?.special === 'scanner') {
       promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
