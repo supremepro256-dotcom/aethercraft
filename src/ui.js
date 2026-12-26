@@ -581,100 +581,148 @@ export class UIManager {
     this.elCursor.innerHTML = `<img src="${url}" />${this.cursorItem.count > 1 ? `<span>${this.cursorItem.count}</span>` : ''}`;
   }
 
-  // ---- Per-Frame HUD Update (Compass, Telemetry, Vitals, Crosshair Prompt) ----
+  // ---- Per-Frame HUD Update (Zero-Thrash Cached DOM, Dirty Checks & Smart Compass Redraw!) ----
   updateHUD(fps, timeOfDay) {
     const p = this.game.player;
     const world = this.game.world;
+    const now = performance.now();
 
-    // Mode pill
-    const modeDot = document.getElementById('mode-dot');
-    const modeText = document.getElementById('mode-text');
-    modeDot.className = p.creative ? 'dot creative' : 'dot';
-    modeText.textContent = p.creative ? (p.flying ? 'CREATIVE · FLYING' : 'CREATIVE') : 'SURVIVAL';
+    if (!this._hudEls) {
+      this._hudEls = {
+        modeDot: document.getElementById('mode-dot'),
+        modeText: document.getElementById('mode-text'),
+        pointerHint: document.getElementById('pointer-hint'),
+        teleBiome: document.getElementById('tele-biome'),
+        teleCoords: document.getElementById('tele-coords'),
+        vitals: document.getElementById('vitals-bar'),
+        hpFill: document.getElementById('hp-fill'),
+        foodFill: document.getElementById('food-fill'),
+        oxyTrack: document.getElementById('oxy-track'),
+        oxyFill: document.getElementById('oxy-fill'),
+        cross: document.getElementById('crosshair'),
+        hitPop: document.getElementById('hit-damage-pop'),
+        ring: document.getElementById('mining-ring'),
+        arc: document.getElementById('mining-arc'),
+        mobBar: document.getElementById('mob-hp-bar'),
+        mobTop: document.querySelector('#mob-hp-bar .mob-hp-top'),
+        mobName: document.getElementById('mob-hp-name'),
+        mobVal: document.getElementById('mob-hp-val'),
+        mobFill: document.getElementById('mob-hp-fill'),
+        ctxPrompt: document.getElementById('context-prompt'),
+      };
+      this._hudCache = {
+        modeStr: '', teleStr: '', biomeStr: '', ctxHtml: '',
+        hpW: '', foodW: '', oxyW: '', mobKey: '',
+        lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9,
+      };
+    }
+    const el = this._hudEls;
+    const c = this._hudCache;
 
-    // Pointer lock fallback hint (hidden on mobile touch controls)
-    document.getElementById('pointer-hint').classList.toggle('hidden', this.game.isPointerLocked || this.game.touchControlsEnabled || this.activeModal !== null);
+    // Mode pill (dirty-checked)
+    const modeStr = p.creative ? (p.flying ? 'CREATIVE · FLYING' : 'CREATIVE') : 'SURVIVAL';
+    if (c.modeStr !== modeStr) {
+      c.modeStr = modeStr;
+      el.modeDot.className = p.creative ? 'dot creative' : 'dot';
+      el.modeText.textContent = modeStr;
+      el.vitals.style.visibility = p.creative ? 'hidden' : 'visible';
+    }
 
-    // Biome & Discovery Banner
-    const bio = world.getBiomeAt(Math.floor(p.x), Math.floor(p.z));
-    if (bio.id !== this.lastBiomeId) {
-      if (this.lastBiomeId !== -1 && !this.game.onTitleScreen) {
-        this.showDiscovery('Entering Biome', bio.name, bio.subtitle);
+    // Pointer lock fallback hint
+    const hideHint = this.game.isPointerLocked || this.game.touchControlsEnabled || this.activeModal !== null;
+    el.pointerHint.classList.toggle('hidden', hideHint);
+
+    // Throttled 5.5Hz tick for biome lookup, structure discovery scan & coordinates/FPS text
+    if (now - c.lastSlowTick > 180) {
+      c.lastSlowTick = now;
+      const bio = world.getBiomeAt(Math.floor(p.x), Math.floor(p.z));
+      if (bio.id !== this.lastBiomeId) {
+        if (this.lastBiomeId !== -1 && !this.game.onTitleScreen) {
+          this.showDiscovery('Entering Biome', bio.name, bio.subtitle);
+        }
+        this.lastBiomeId = bio.id;
       }
-      this.lastBiomeId = bio.id;
-    }
+      if (c.biomeStr !== bio.name) {
+        c.biomeStr = bio.name;
+        el.teleBiome.textContent = bio.name;
+      }
 
-    // Check proximity to structures for discovery celebration!
-    const nearby = world.structures.getNearbyStructures(p.x, p.z, 2);
-    for (const st of nearby) {
-      const dist = Math.hypot(st.x - p.x, st.z - p.z);
-      const skey = `${st.x},${st.z}`;
-      if (dist < 18 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
-        world.discoveredStructures.add(skey);
-        this.game.audio.playDiscovery();
-        this.showDiscovery('Landmark Discovered', st.type, 'Explore & Search for Treasure Chests');
+      c.nearby = world.structures.getNearbyStructures(p.x, p.z, 2);
+      for (const st of c.nearby) {
+        const dist = Math.hypot(st.x - p.x, st.z - p.z);
+        const skey = `${st.x},${st.z}`;
+        if (dist < 18 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
+          world.discoveredStructures.add(skey);
+          this.game.audio.playDiscovery();
+          this.showDiscovery('Landmark Discovered', st.type, 'Explore & Search for Treasure Chests');
+        }
+      }
+
+      const phase = timeOfDay < 0.22 || timeOfDay > 0.80 ? 'Night'
+        : timeOfDay < 0.34 ? 'Dawn'
+        : timeOfDay < 0.68 ? 'Day' : 'Sunset';
+      const teleStr = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} · ${phase} · ${Math.round(fps)} FPS`;
+      if (c.teleStr !== teleStr) {
+        c.teleStr = teleStr;
+        el.teleCoords.textContent = teleStr;
       }
     }
 
-    // Telemetry text
-    const phase = timeOfDay < 0.22 || timeOfDay > 0.80 ? 'Night'
-      : timeOfDay < 0.34 ? 'Dawn'
-      : timeOfDay < 0.68 ? 'Day' : 'Sunset';
-    document.getElementById('tele-biome').textContent = bio.name;
-    document.getElementById('tele-coords').textContent = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} · ${phase} · ${Math.round(fps)} FPS`;
-
-    // Vitals bars
-    const vitals = document.getElementById('vitals-bar');
-    vitals.style.visibility = p.creative ? 'hidden' : 'visible';
-    document.getElementById('hp-fill').style.width = `${(p.health / p.maxHealth) * 100}%`;
-    document.getElementById('food-fill').style.width = `${(p.hunger / p.maxHunger) * 100}%`;
-    const oxyTrack = document.getElementById('oxy-track');
-    oxyTrack.classList.toggle('hidden', p.oxygen >= p.maxOxygen - 0.1);
-    document.getElementById('oxy-fill').style.width = `${(p.oxygen / p.maxOxygen) * 100}%`;
-
-    // Crosshair Mob Target Lock, Instant Hit Flash & Floating Damage Number!
-    const crossEl = document.getElementById('crosshair');
-    if (crossEl) {
-      crossEl.classList.toggle('on-mob', Boolean(p.targetEntity));
-      crossEl.classList.toggle('hit-flash', p.hitMarkerTimer > 0);
+    // Vitals bars (only mutate styles when values actually change)
+    if (!p.creative) {
+      const hpW = `${Math.round((p.health / p.maxHealth) * 100)}%`;
+      if (c.hpW !== hpW) { c.hpW = hpW; el.hpFill.style.width = hpW; }
+      const foodW = `${Math.round((p.hunger / p.maxHunger) * 100)}%`;
+      if (c.foodW !== foodW) { c.foodW = foodW; el.foodFill.style.width = foodW; }
+      const hideOxy = p.oxygen >= p.maxOxygen - 0.1;
+      el.oxyTrack.classList.toggle('hidden', hideOxy);
+      if (!hideOxy) {
+        const oxyW = `${Math.round((p.oxygen / p.maxOxygen) * 100)}%`;
+        if (c.oxyW !== oxyW) { c.oxyW = oxyW; el.oxyFill.style.width = oxyW; }
+      }
     }
-    const popEl = document.getElementById('hit-damage-pop');
-    if (popEl) {
+
+    // Crosshair Mob Target Lock, Instant Hit Flash & Floating Damage Number
+    if (el.cross) {
+      el.cross.classList.toggle('on-mob', Boolean(p.targetEntity));
+      el.cross.classList.toggle('hit-flash', p.hitMarkerTimer > 0);
+    }
+    if (el.hitPop) {
       if (p.lastDamagePopup && p.lastDamagePopup.timer > 0) {
-        popEl.textContent = p.lastDamagePopup.text;
-        popEl.classList.toggle('crit', Boolean(p.lastDamagePopup.crit));
-        popEl.classList.add('show');
+        if (el.hitPop.textContent !== p.lastDamagePopup.text) el.hitPop.textContent = p.lastDamagePopup.text;
+        el.hitPop.classList.toggle('crit', Boolean(p.lastDamagePopup.crit));
+        el.hitPop.classList.add('show');
       } else {
-        popEl.classList.remove('show');
+        el.hitPop.classList.remove('show');
       }
     }
 
     // Mining ring progress
-    const ring = document.getElementById('mining-ring');
-    const arc = document.getElementById('mining-arc');
     if (p.breakProgress > 0.02) {
-      ring.classList.add('active');
-      arc.setAttribute('stroke-dashoffset', String(94.25 * (1 - Math.min(1, p.breakProgress))));
-    } else {
-      ring.classList.remove('active');
+      el.ring.classList.add('active');
+      el.arc.setAttribute('stroke-dashoffset', String(94.25 * (1 - Math.min(1, p.breakProgress))));
+    } else if (el.ring.classList.contains('active')) {
+      el.ring.classList.remove('active');
     }
 
-    // Live Mob Target Health Bar HUD!
-    const mobBar = document.getElementById('mob-hp-bar');
+    // Live Mob Target Health Bar HUD (dirty-checked)
     const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
-    if (activeMob && mobBar) {
-      mobBar.classList.add('show');
-      const topRow = mobBar.querySelector('.mob-hp-top');
-      if (topRow) topRow.classList.toggle('hostile', Boolean(activeMob.hostile));
-      document.getElementById('mob-hp-name').textContent = activeMob.name;
-      document.getElementById('mob-hp-val').textContent = `${Math.ceil(activeMob.hp)} / ${activeMob.maxHp} HP`;
-      document.getElementById('mob-hp-fill').style.width = `${Math.max(0, Math.min(100, (activeMob.hp / activeMob.maxHp) * 100))}%`;
-    } else if (mobBar) {
-      mobBar.classList.remove('show');
+    if (activeMob && el.mobBar) {
+      el.mobBar.classList.add('show');
+      const mobKey = `${activeMob.name}|${Math.ceil(activeMob.hp)}|${activeMob.maxHp}|${activeMob.hostile}`;
+      if (c.mobKey !== mobKey) {
+        c.mobKey = mobKey;
+        if (el.mobTop) el.mobTop.classList.toggle('hostile', Boolean(activeMob.hostile));
+        el.mobName.textContent = activeMob.name;
+        el.mobVal.textContent = `${Math.ceil(activeMob.hp)} / ${activeMob.maxHp} HP`;
+        el.mobFill.style.width = `${Math.max(0, Math.min(100, (activeMob.hp / activeMob.maxHp) * 100))}%`;
+      }
+    } else if (el.mobBar && c.mobKey !== '') {
+      c.mobKey = '';
+      el.mobBar.classList.remove('show');
     }
 
-    // Context action prompt for mobs, special ore tools & interactive blocks
-    const ctxPrompt = document.getElementById('context-prompt');
+    // Context action prompt (only touches innerHTML when prompt actually changes!)
     const hit = p.targetHit;
     const held = this.game.inventory.getHeld();
     const heldDef = held ? getDef(held.id) : null;
@@ -700,15 +748,23 @@ export class UIManager {
       else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
       else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
-    if (promptHtml) {
-      ctxPrompt.innerHTML = promptHtml;
-      ctxPrompt.classList.add('show');
-    } else {
-      ctxPrompt.classList.remove('show');
+    if (c.ctxHtml !== promptHtml) {
+      c.ctxHtml = promptHtml;
+      if (promptHtml) {
+        el.ctxPrompt.innerHTML = promptHtml;
+        el.ctxPrompt.classList.add('show');
+      } else {
+        el.ctxPrompt.classList.remove('show');
+      }
     }
 
-    // Draw Console Compass Bar with structure markers!
-    this._drawCompass(p, nearby);
+    // Only redraw 2D Compass Canvas when camera heading or position noticeably changes!
+    if (Math.abs(p.yaw - c.lastYaw) > 0.004 || Math.abs(p.x - c.lastCx) > 0.5 || Math.abs(p.z - c.lastCz) > 0.5) {
+      c.lastYaw = p.yaw;
+      c.lastCx = p.x;
+      c.lastCz = p.z;
+      this._drawCompass(p, c.nearby);
+    }
 
     // Refresh furnace modal live progress if currently open
     if (this.activeModal === 'furnace') this._updateFurnaceLiveBars();
@@ -1352,7 +1408,7 @@ export class UIManager {
           <button class="btn-secondary" id="btn-save">Save World</button>
           <button class="btn-secondary" id="btn-open-share" style="border-color:rgba(232,184,92,0.55);color:#ffd98a;">Share World</button>
           ${(this.game.isMobile || this.game.touchControlsEnabled || window.innerWidth <= 960) ? `<button class="btn-secondary" id="btn-landscape-mode" style="border-color:rgba(109,226,245,0.55);color:#a8f1fc;">Landscape Mode</button>` : ''}
-          ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : 'Fullscreen'}</button>` : ''}
+          ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : (this.game.isFullscreenActive() ? 'Exit Fullscreen' : (this.game.isMobile ? 'Fullscreen' : 'Fullscreen (F11)'))}</button>` : ''}
           <button class="btn-secondary" id="btn-golden">Golden Sunset</button>
           <button class="btn-secondary" id="btn-noon">Crisp Noon</button>
           <button class="btn-secondary" id="btn-night">Starry Night</button>

@@ -56,12 +56,13 @@ function mixColor(c1, c2, t) {
   ];
 }
 
-// Compute Sobel tangent-space normal map from 32x32 height buffer (wrapped seamlessly)
-function heightToNormal(heightBuf, strength = 2.6) {
-  const out = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
-  const at = (x, y) => heightBuf[((y + TEX_SIZE) & 31) * TEX_SIZE + ((x + TEX_SIZE) & 31)];
-  for (let y = 0; y < TEX_SIZE; y++) {
-    for (let x = 0; x < TEX_SIZE; x++) {
+// Compute subtle tangent-space normal map from height buffer (wrapped seamlessly)
+function heightToNormal(heightBuf, strength = 1.15, size = TEX_SIZE) {
+  const out = new Uint8Array(size * size * 4);
+  const mask = size - 1;
+  const at = (x, y) => heightBuf[((y + size) & mask) * size + ((x + size) & mask)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
       const tl = at(x - 1, y - 1), t = at(x, y - 1), tr = at(x + 1, y - 1);
       const l = at(x - 1, y), r = at(x + 1, y);
       const bl = at(x - 1, y + 1), b = at(x, y + 1), br = at(x + 1, y + 1);
@@ -72,7 +73,7 @@ function heightToNormal(heightBuf, strength = 2.6) {
       let nz = 1.0;
       const inv = 1.0 / Math.hypot(nx, ny, nz);
       nx *= inv; ny *= inv; nz *= inv;
-      const idx = (y * TEX_SIZE + x) * 4;
+      const idx = (y * size + x) * 4;
       out[idx] = clamp(Math.round((nx * 0.5 + 0.5) * 255));
       out[idx + 1] = clamp(Math.round((ny * 0.5 + 0.5) * 255));
       out[idx + 2] = clamp(Math.round((nz * 0.5 + 0.5) * 255));
@@ -82,14 +83,14 @@ function heightToNormal(heightBuf, strength = 2.6) {
   return out;
 }
 
-// Per-layer procedural builder: returns { albedo(RGBA), height(Float32), pbr(RGBA: rough, spec, emissive, ao) }
+// Per-layer procedural builder: authentic 16x16 Minecraft pixel-art textures!
 function makeTile(layerId) {
-  const N = TEX_SIZE;
+  const N = TEX_SIZE; // 32 internal canvas -> quantized crisply to 16x16 Minecraft texels!
   const albedo = new Uint8Array(N * N * 4);
   const height = new Float32Array(N * N);
   const pbr = new Uint8Array(N * N * 4);
 
-  const set = (x, y, r, g, b, a = 255, h = 0.5, rough = 0.85, spec = 0.08, emissive = 0.0, ao = 1.0) => {
+  const set = (x, y, r, g, b, a = 255, h = 0.5, rough = 0.90, spec = 0.04, emissive = 0.0, ao = 1.0) => {
     const i = (y * N + x);
     const i4 = i * 4;
     albedo[i4] = clamp(Math.round(r));
@@ -103,99 +104,146 @@ function makeTile(layerId) {
     pbr[i4 + 3] = clamp(Math.round(ao * 255));
   };
 
-  // Helper generators
-  const genStoneBase = (x, y, seed, baseCol = [128, 132, 138], contrast = 28) => {
-    const n1 = fbmTile(x, y, 4, seed, 3);
-    const n2 = fbmTile(x, y, 8, seed + 91, 2);
-    const speck = thash(x >> 1, y >> 1, seed + 7) * 0.14;
-    const v = (n1 * 0.65 + n2 * 0.35 - 0.5) * contrast + (speck - 0.07) * 24;
+  // Authentic 16x16 Minecraft pixel writer (fills exact 2x2 macro-pixel cell)
+  const set16 = (gx, gy, r, g, b, a = 255, h = 0.5, rough = 0.92, spec = 0.03, emissive = 0.0, ao = 1.0) => {
+    const x0 = gx << 1, y0 = gy << 1;
+    set(x0, y0, r, g, b, a, h, rough, spec, emissive, ao);
+    set(x0 + 1, y0, r, g, b, a, h, rough, spec, emissive, ao);
+    set(x0, y0 + 1, r, g, b, a, h, rough, spec, emissive, ao);
+    set(x0 + 1, y0 + 1, r, g, b, a, h, rough, spec, emissive, ao);
+  };
+
+  // Authentic Minecraft 16x16 layered stone pixel palette (horizontal rock streaks)
+  const genStonePixel16 = (gx, gy, seed = 101, baseCol = [125, 125, 125]) => {
+    const band = thash(gx >> 1, gy, seed + 13);
+    const streak = thash((gx + ((gy & 1) * 3)) >> 2, gy, seed + 41);
+    const fine = thash(gx, gy, seed + 7);
+    const v = band * 0.45 + streak * 0.35 + fine * 0.20;
+    // Quantize cleanly into 5 classic Minecraft stone shades
+    const delta = v < 0.16 ? -24 : v < 0.38 ? -12 : v < 0.68 ? 0 : v < 0.87 ? 12 : 22;
     return {
-      r: baseCol[0] + v,
-      g: baseCol[1] + v,
-      b: baseCol[2] + v * 1.04,
-      h: 0.45 + n1 * 0.3 + n2 * 0.15,
+      r: baseCol[0] + delta,
+      g: baseCol[1] + delta,
+      b: baseCol[2] + delta,
+      h: 0.45 + (delta + 24) * 0.008,
     };
   };
 
-  const genOre = (oreCol, glowCol, seed, emissiveAmt = 0.0, specAmt = 0.72) => {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const st = genStoneBase(x, y, 101);
-        const vn = fbmTile(x, y, 8, seed, 2);
-        const cr = thash((x / 2) | 0, (y / 2) | 0, seed + 17);
-        const inVein = vn > 0.67 && cr > 0.36;
-        if (inVein) {
-          const facet = (vn - 0.67) * 3.0;
-          const c = mixColor(oreCol, glowCol, Math.min(1, facet * 1.1));
-          set(x, y, c[0], c[1], c[2], 255, 0.8 + facet * 0.2, 0.22, specAmt, emissiveAmt * (0.65 + facet * 0.35), 1.0);
+  // Legacy 32x32 helper mapped cleanly onto 16x16 pixels for workbench/furnace/carved stone
+  const genStoneBase = (x, y, seed, baseCol = [126, 126, 128]) => genStonePixel16(x >> 1, y >> 1, seed, baseCol);
+
+  // Authentic 16x16 Minecraft Ore Block (classic chunky 2-4px ore clusters embedded in stone!)
+  const genOre = (oreCol, glowCol, seed, emissiveAmt = 0.0, specAmt = 0.58) => {
+    // 6 deterministic chunky ore pocket centers on the 16x16 grid
+    const pockets = [];
+    for (let i = 0; i < 6; i++) {
+      pockets.push([
+        1 + Math.floor(thash(i, 1, seed) * 14),
+        1 + Math.floor(thash(i, 2, seed) * 14),
+      ]);
+    }
+    const isOre = (gx, gy) => {
+      for (let i = 0; i < pockets.length; i++) {
+        const dx = gx - pockets[i][0];
+        const dy = gy - pockets[i][1];
+        if (dx === 0 && dy === 0) return 2; // bright gem/ore core pixel
+        if (Math.abs(dx) + Math.abs(dy) === 1 && thash(gx, gy, seed + i * 17) > 0.38) return 1;
+        if (dx === 1 && dy === 1 && thash(gx, gy, seed + 99) > 0.58) return 1;
+      }
+      return 0;
+    };
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
+        const o = isOre(gx, gy);
+        if (o > 0) {
+          const bright = o === 2 || thash(gx, gy, seed + 73) > 0.62;
+          const c = bright ? glowCol : oreCol;
+          set16(gx, gy, c[0], c[1], c[2], 255, bright ? 0.72 : 0.62, 0.32, specAmt, emissiveAmt * (bright ? 1.0 : 0.65), 1.0);
         } else {
-          set(x, y, st.r, st.g, st.b, 255, st.h, 0.84, 0.10, 0.0, 0.94);
+          const st = genStonePixel16(gx, gy, 101);
+          const nearOre = isOre((gx + 1) & 15, gy) || isOre((gx + 15) & 15, gy) || isOre(gx, (gy + 1) & 15) || isOre(gx, (gy + 15) & 15);
+          const rim = nearOre ? 0.86 : 1.0;
+          set16(gx, gy, st.r * rim, st.g * rim, st.b * rim, 255, st.h, 0.90, 0.04, 0.0, nearOre ? 0.88 : 0.96);
         }
       }
     }
   };
 
+  // Authentic 16x16 Minecraft Log Bark (chunky vertical bark ridges & classic Birch horizontal dashes!)
   const genLogBark = (dark, mid, light, seed, birch = false) => {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
         if (birch) {
-          const n = fbmTile(x, y, 4, seed, 3);
-          const streak = fbmTile(x * 0.4, y * 2.5, 4, seed + 55, 2);
-          const mark = streak > 0.72 && (y % 7 < 2 || y % 11 === 4);
-          const col = mark ? [42, 44, 48] : mixColor(mid, light, n);
-          set(x, y, col[0], col[1], col[2], 255, mark ? 0.3 : 0.6 + n * 0.2, mark ? 0.92 : 0.78, 0.08, 0, mark ? 0.72 : 1.0);
-        } else {
-          const ridge = Math.sin((x / N) * Math.PI * 12 + fbmTile(x, y, 4, seed, 2) * 3.5) * 0.5 + 0.5;
-          const fine = fbmTile(x, y * 0.5, 8, seed + 23, 2);
-          const t = ridge * 0.65 + fine * 0.35;
-          const c = t < 0.42 ? mixColor(dark, mid, t / 0.42) : mixColor(mid, light, (t - 0.42) / 0.58);
-          set(x, y, c[0], c[1], c[2], 255, 0.2 + t * 0.7, 0.88, 0.06, 0, 0.75 + t * 0.25);
-        }
-      }
-    }
-  };
-
-  const genLeaves = (cDark, cMid, cBright, seed, blossom = false) => {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const n1 = fbmTile(x, y, 8, seed, 3);
-        const n2 = tileNoise(x * 0.35, y * 0.35, 16, seed + 41);
-        const hole = n1 < 0.27 && n2 < 0.42;
-        if (hole) {
-          set(x, y, cDark[0], cDark[1], cDark[2], 0, 0.1, 0.9, 0.04, 0, 0.6);
-        } else {
-          const t = Math.min(1, Math.max(0, (n1 - 0.25) * 1.45));
-          let c = t < 0.5 ? mixColor(cDark, cMid, t * 2) : mixColor(cMid, cBright, (t - 0.5) * 2);
-          if (blossom && thash(x >> 1, y >> 1, seed + 88) > 0.82) {
-            c = [255, 228, 240];
+          const baseH = thash(gx, gy, seed);
+          const streak = thash(gx >> 2, gy, seed + 55);
+          const isKnot = (streak > 0.82 && (gy % 3 !== 1)) || (thash(gx >> 1, gy, seed + 91) > 0.90);
+          if (isKnot) {
+            const deep = thash(gx, gy, seed + 123) > 0.45;
+            const c = deep ? [38, 38, 40] : [76, 74, 70];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.35, 0.94, 0.02, 0, 0.82);
+          } else {
+            const c = baseH < 0.25 ? [214, 210, 200] : baseH < 0.72 ? [232, 229, 220] : [244, 242, 236];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.58, 0.88, 0.03, 0, 0.98);
           }
-          set(x, y, c[0], c[1], c[2], 255, 0.35 + t * 0.6, 0.72, 0.12, 0, 0.7 + t * 0.3);
+        } else {
+          // Iconic chunky vertical pixelated bark grooves
+          const colBase = ((gx + ((gy >> 2) & 1)) % 4);
+          const h = thash(gx, gy >> 1, seed);
+          const fine = thash(gx, gy, seed + 31);
+          const t = (colBase === 0 || (colBase === 2 && h < 0.42)) ? 0.0
+            : (colBase === 1 && fine > 0.45) || fine > 0.76 ? 1.0 : 0.5;
+          const c = t < 0.25 ? dark : t > 0.75 ? light : mid;
+          const jitter = (fine - 0.5) * 14;
+          set16(gx, gy, c[0] + jitter, c[1] + jitter, c[2] + jitter, 255, 0.35 + t * 0.35, 0.92, 0.02, 0, 0.82 + t * 0.18);
         }
       }
     }
   };
 
-  const genBrickPattern = (brickCols, mortarCol, seed, mossy = false, rough = 0.82, spec = 0.12) => {
-    for (let y = 0; y < N; y++) {
-      const row = (y / 8) | 0;
-      const offset = (row & 1) ? 8 : 0;
-      const ly = y & 7;
-      for (let x = 0; x < N; x++) {
-        const bx = (x + offset) & 15;
-        const brickIdx = (((x + offset) >> 4) + row * 7) & 3;
-        const isMortar = ly === 0 || bx === 0;
-        const n = fbmTile(x, y, 8, seed, 2);
-        const mossN = mossy ? fbmTile(x, y, 4, seed + 77, 3) : 0;
-        if (mossy && mossN > 0.62) {
-          const mc = mixColor([62, 102, 48], [96, 140, 62], (mossN - 0.62) * 2.5);
-          set(x, y, mc[0], mc[1], mc[2], 255, 0.68, 0.9, 0.05, 0, 0.9);
-        } else if (isMortar) {
-          set(x, y, mortarCol[0] + n * 10, mortarCol[1] + n * 10, mortarCol[2] + n * 10, 255, 0.18, 0.95, 0.04, 0, 0.62);
+  // Authentic 16x16 Minecraft Leaves (crunchy pixel leaf clusters with crisp 1-pixel gaps!)
+  const genLeaves = (cDark, cMid, cBright, seed, blossom = false) => {
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
+        const h1 = thash(gx, gy, seed);
+        const h2 = thash((gx + 1) >> 1, (gy + 1) >> 1, seed + 41);
+        // Classic Minecraft airy foliage cutouts (~20% crisp square holes)
+        const hole = (h1 < 0.22 && h2 < 0.75) || (h1 < 0.14);
+        if (hole) {
+          set16(gx, gy, cDark[0], cDark[1], cDark[2], 0, 0.2, 0.92, 0.02, 0, 0.7);
         } else {
-          const bevel = (ly === 1 || bx === 1) ? 14 : (ly === 7 || bx === 15) ? -14 : 0;
+          const v = h1 * 0.65 + h2 * 0.35;
+          let c = v < 0.44 ? cDark : v < 0.76 ? cMid : cBright;
+          if (blossom && h1 > 0.82) c = [255, 228, 240];
+          const j = (thash(gx, gy, seed + 77) - 0.5) * 14;
+          set16(gx, gy, c[0] + j, c[1] + j, c[2] + j, 255, 0.42 + v * 0.3, 0.90, 0.02, 0, 0.80 + v * 0.20);
+        }
+      }
+    }
+  };
+
+  // Authentic 16x16 Minecraft Bricks / Stone Bricks (crisp 1-pixel mortar + textured brick faces!)
+  const genBrickPattern = (brickCols, mortarCol, seed, mossy = false, rough = 0.88, spec = 0.05) => {
+    for (let gy = 0; gy < 16; gy++) {
+      const row = gy >> 2; // 4 rows of 4px tall bricks
+      const offset = (row & 1) ? 4 : 0;
+      const ly = gy & 3;
+      for (let gx = 0; gx < 16; gx++) {
+        const bx = (gx + offset) & 7;
+        const brickIdx = (((gx + offset) >> 3) + row * 3) & 3;
+        const isMortar = ly === 3 || bx === 7;
+        const h = thash(gx, gy, seed);
+        const mossH = mossy ? thash(gx >> 1, gy >> 1, seed + 77) * 0.6 + h * 0.4 : 0;
+        if (mossy && mossH > 0.66) {
+          const mc = mossH > 0.80 ? [102, 146, 62] : [68, 108, 48];
+          set16(gx, gy, mc[0], mc[1], mc[2], 255, 0.58, 0.94, 0.02, 0, 0.92);
+        } else if (isMortar) {
+          const j = (h - 0.5) * 10;
+          set16(gx, gy, mortarCol[0] + j, mortarCol[1] + j, mortarCol[2] + j, 255, 0.25, 0.95, 0.02, 0, 0.72);
+        } else {
+          const bevel = (ly === 0 || bx === 0) ? 10 : (ly === 2 || bx === 6) ? -8 : 0;
           const bc = brickCols[brickIdx % brickCols.length];
-          const grain = (n - 0.5) * 24;
-          set(x, y, bc[0] + grain + bevel, bc[1] + grain + bevel, bc[2] + grain + bevel, 255, 0.65 + (bevel > 0 ? 0.12 : 0) + n * 0.15, rough, spec, 0, 0.96);
+          const grain = (h - 0.5) * 20;
+          set16(gx, gy, bc[0] + grain + bevel, bc[1] + grain + bevel, bc[2] + grain + bevel, 255, 0.58 + (bevel > 0 ? 0.08 : 0), rough, spec, 0, 0.96);
         }
       }
     }
@@ -228,22 +276,17 @@ function makeTile(layerId) {
       }
     }
     if (kind === 'grass') {
+      // Iconic blocky 16x16 Minecraft tall grass tuft!
       const blades = [
-        [4, 24, 1], [8, 28, -1], [12, 22, 1], [16, 29, 0], [20, 25, -1], [24, 27, 1], [28, 21, -1],
-        [6, 17, 1], [14, 19, -1], [22, 18, 1], [26, 15, -1],
+        [1, 8, 0], [3, 12, 1], [5, 10, -1], [7, 14, 0], [9, 11, 1], [11, 13, -1], [13, 9, 0], [14, 7, -1],
       ];
       for (const [bx, bh, lean] of blades) {
         for (let i = 0; i < bh; i++) {
-          const py = N - 1 - i;
-          const px = Math.round(bx + lean * (i / bh) * 3.5);
-          if (px >= 0 && px < N && py >= 0 && py < N) {
-            const t = i / bh;
-            const bright = 148 + t * 88;
-            set(px, py, bright * 0.92, bright, bright * 0.88, 255, 0.4 + t * 0.4, 0.75, 0.1, 0, 0.75 + t * 0.25);
-            if (i < bh * 0.55 && px + 1 < N) {
-              set(px + 1, py, bright * 0.82, bright * 0.9, bright * 0.78, 255, 0.35 + t * 0.4, 0.75, 0.1, 0, 0.7 + t * 0.25);
-            }
-          }
+          const gy = 15 - i;
+          const gx = Math.max(0, Math.min(15, bx + Math.round(lean * (i / bh) * 1.4)));
+          const t = i / bh;
+          const v = 132 + Math.floor(t * 86);
+          set16(gx, gy, v * 0.90, v, v * 0.84, 255, 0.5, 0.94, 0.02, 0, 0.82 + t * 0.18);
         }
       }
       return;
@@ -331,189 +374,234 @@ function makeTile(layerId) {
 
   switch (layerId) {
     case TEX.GRASS_TOP: {
-      // Crisp lush high-detail grass pattern (tinted by biome in shader!)
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n1 = fbmTile(x, y, 8, 11, 3);
-          const tuft = thash(x >> 1, y >> 1, 19);
-          const fine = thash(x, y, 29);
-          const v = 148 + n1 * 48 + (tuft - 0.5) * 42 + (fine - 0.5) * 26;
-          set(x, y, v * 0.90, v, v * 0.84, 255, 0.35 + tuft * 0.45 + fine * 0.2, 0.88, 0.06, 0, 0.78 + tuft * 0.22);
+      // Authentic 16x16 Minecraft speckled grass top (greyscale-neutral for vibrant biome tint!)
+      const shades = [138, 152, 166, 178, 192, 206, 126, 218];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 19);
+          const clump = thash(gx >> 1, gy >> 1, 11);
+          const idx = Math.min(shades.length - 1, Math.floor((h * 0.72 + clump * 0.28) * shades.length));
+          const v = shades[idx];
+          set16(gx, gy, v * 0.94, v, v * 0.90, 255, 0.44 + h * 0.16, 0.94, 0.02, 0, 0.88 + h * 0.12);
         }
       }
       break;
     }
     case TEX.GRASS_SIDE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const overhang = 5 + Math.floor(fbmTile(x, 0, 8, 31, 2) * 6);
-          const n = fbmTile(x, y, 8, 43, 3);
-          if (y < overhang) {
-            const edge = y === overhang - 1 ? 0.8 : 1.0;
-            // Slight baked lush green on grass side overhang
-            set(x, y, (88 + n * 42) * edge, (148 + n * 52) * edge, (62 + n * 24) * edge, 255, 0.72 + n * 0.2, 0.86, 0.06, 0, edge);
+      // Iconic Minecraft 16x16 hanging pixelated grass fringe over coarse dirt!
+      const fringe = [3, 4, 3, 2, 4, 5, 3, 2, 3, 4, 5, 3, 2, 4, 3, 4];
+      const dirtPal = [[134, 96, 67], [118, 82, 54], [148, 108, 74], [98, 67, 44], [126, 89, 60]];
+      const grassPal = [[102, 166, 60], [122, 186, 74], [86, 146, 50], [136, 196, 84]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const over = fringe[gx];
+          const h = thash(gx, gy, 43);
+          if (gy < over) {
+            const c = grassPal[Math.floor(h * grassPal.length) % grassPal.length];
+            const lip = gy === over - 1 ? 0.86 : 1.0;
+            set16(gx, gy, c[0] * lip, c[1] * lip, c[2] * lip, 255, 0.62, 0.93, 0.02, 0, lip);
           } else {
-            const pebble = thash(x >> 1, y >> 1, 51) > 0.88;
-            const c = pebble ? [132, 122, 108] : mixColor([102, 71, 46], [142, 102, 68], n);
-            set(x, y, c[0], c[1], c[2], 255, pebble ? 0.68 : 0.35 + n * 0.3, 0.92, 0.04, 0, y === overhang ? 0.72 : 0.94);
+            const pebble = thash(gx, gy, 51) > 0.91;
+            const c = pebble ? [138, 134, 128] : dirtPal[Math.floor(h * dirtPal.length) % dirtPal.length];
+            const shad = gy === over ? 0.82 : 1.0;
+            set16(gx, gy, c[0] * shad, c[1] * shad, c[2] * shad, 255, pebble ? 0.58 : 0.45, 0.95, 0.02, 0, shad);
           }
         }
       }
       break;
     }
     case TEX.DIRT: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 67, 3);
-          const pebble = thash(x >> 1, y >> 1, 71) > 0.89;
-          const c = pebble ? [134, 124, 112] : mixColor([98, 68, 44], [145, 104, 68], n);
-          set(x, y, c[0], c[1], c[2], 255, pebble ? 0.7 : 0.35 + n * 0.35, 0.92, 0.04, 0, 0.85 + n * 0.15);
+      // Iconic coarse 16x16 Minecraft Dirt with earthy brown pixel clods & grey stone flecks
+      const dirtPal = [[134, 96, 67], [118, 82, 54], [148, 108, 74], [98, 67, 44], [126, 89, 60], [108, 74, 49]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 67);
+          const pebble = thash(gx, gy, 71) > 0.90;
+          const c = pebble ? [140, 136, 130] : dirtPal[Math.floor(h * dirtPal.length) % dirtPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, pebble ? 0.60 : 0.44 + h * 0.14, 0.95, 0.02, 0, 0.90 + h * 0.10);
         }
       }
       break;
     }
     case TEX.STONE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const s = genStoneBase(x, y, 101, [132, 136, 143], 36);
-          const crack = fbmTile(x, y * 1.4, 4, 113, 2);
-          const isCrack = Math.abs(crack - 0.5) < 0.025;
-          const k = isCrack ? 0.75 : 1.0;
-          set(x, y, s.r * k, s.g * k, s.b * k, 255, isCrack ? 0.2 : s.h, 0.84, 0.12, 0, isCrack ? 0.65 : 0.96);
+      // Authentic 16x16 Minecraft horizontal-streaked grey stone
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const s = genStonePixel16(gx, gy, 101, [126, 126, 126]);
+          set16(gx, gy, s.r, s.g, s.b, 255, s.h, 0.90, 0.04, 0, 0.95);
         }
       }
       break;
     }
     case TEX.COBBLESTONE: {
-      // Rounded cellular cobblestone blocks with mortar seams
-      const pts = [];
-      for (let i = 0; i < 14; i++) {
-        pts.push([thash(i, 1, 201) * N, thash(i, 2, 201) * N, 108 + thash(i, 3, 201) * 44]);
-      }
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          let d1 = 999, d2 = 999, col = 128;
+      // Iconic 16x16 Minecraft chunky cobblestone with crisp 1px dark mortar & bright highlights!
+      const pts = [
+        [2, 2, 136], [7, 2, 118], [13, 2, 130],
+        [1, 6, 114], [6, 6, 142], [11, 6, 122], [15, 6, 132],
+        [3, 10, 138], [9, 10, 116], [14, 10, 128],
+        [1, 14, 124], [6, 14, 112], [11, 14, 140], [15, 14, 120],
+      ];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          let d1 = 999, d2 = 999, col = 124, bestX = 0, bestY = 0;
           for (const [px, py, pc] of pts) {
-            let dx = Math.abs(x - px); if (dx > N / 2) dx = N - dx;
-            let dy = Math.abs(y - py); if (dy > N / 2) dy = N - dy;
-            const d = Math.hypot(dx, dy);
-            if (d < d1) { d2 = d1; d1 = d; col = pc; } else if (d < d2) { d2 = d; }
+            let dx = gx - px; if (dx > 8) dx -= 16; if (dx < -8) dx += 16;
+            let dy = gy - py; if (dy > 8) dy -= 16; if (dy < -8) dy += 16;
+            const d = Math.abs(dx) * 0.85 + Math.abs(dy) * 1.05;
+            if (d < d1) { d2 = d1; d1 = d; col = pc; bestX = dx; bestY = dy; } else if (d < d2) { d2 = d; }
           }
           const edge = d2 - d1;
-          const n = fbmTile(x, y, 8, 211, 2);
-          if (edge < 1.15) {
-            set(x, y, 66 + n * 16, 68 + n * 16, 72 + n * 16, 255, 0.15, 0.95, 0.04, 0, 0.58);
+          const h = thash(gx, gy, 211);
+          if (edge < 0.72) {
+            const mv = 66 + Math.floor(h * 18);
+            set16(gx, gy, mv, mv, mv, 255, 0.22, 0.95, 0.02, 0, 0.68);
           } else {
-            const dome = Math.min(1, (edge - 1.15) / 3.5);
-            const v = col + (n - 0.5) * 26 + dome * 12;
-            set(x, y, v, v * 1.01, v * 1.03, 255, 0.4 + dome * 0.48 + n * 0.1, 0.86, 0.1, 0, 0.82 + dome * 0.18);
+            const hi = (bestY <= -0.5 || bestX <= -0.5) ? 16 : (bestY >= 1.0 ? -12 : 0);
+            const v = col + hi + Math.floor((h - 0.5) * 18);
+            set16(gx, gy, v, v, v, 255, 0.56 + (hi > 0 ? 0.10 : 0), 0.92, 0.03, 0, 0.92);
           }
         }
       }
       break;
     }
     case TEX.SAND: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const ripple = Math.sin((y / N) * Math.PI * 6 + Math.sin((x / N) * Math.PI * 2) * 1.2) * 0.5 + 0.5;
-          const grain = thash(x, y, 301) * 0.14;
-          const n = fbmTile(x, y, 8, 307, 2);
-          const t = ripple * 0.45 + n * 0.4 + grain;
-          const c = mixColor([206, 184, 134], [242, 224, 174], Math.min(1, t));
-          set(x, y, c[0], c[1], c[2], 255, 0.35 + ripple * 0.32 + grain, 0.78, 0.18, 0, 0.92 + ripple * 0.08);
+      // Authentic coarse, chunky 16x16 pixelated Minecraft Sand (bold grainy contrast that never washes out in noon sun!)
+      const sandPal = [
+        [152, 132, 86],  // bold dark coarse pebble grain
+        [176, 156, 108], // warm ochre shadow grain
+        [198, 181, 130], // classic Minecraft sand midtone
+        [214, 199, 148], // warm light sand grain
+        [228, 216, 166], // bright pale quartz grain
+        [238, 229, 184], // crisp sunlit quartz speck
+      ];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h1 = thash(gx, gy, 301);
+          const h2 = thash((gx + (gy & 1)) >> 1, gy, 307);
+          const v = h1 * 0.78 + h2 * 0.22;
+          let idx;
+          if (v < 0.16) idx = 0;
+          else if (v < 0.36) idx = 1;
+          else if (v < 0.60) idx = 2;
+          else if (v < 0.80) idx = 3;
+          else if (v < 0.93) idx = 4;
+          else idx = 5;
+          const c = sandPal[idx];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.44 + idx * 0.035, 0.96, 0.02, 0, 0.90 + idx * 0.02);
         }
       }
       break;
     }
     case TEX.RED_SAND: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const ripple = Math.sin((y / N) * Math.PI * 6 + Math.cos((x / N) * Math.PI * 2)) * 0.5 + 0.5;
-          const grain = thash(x, y, 313) * 0.14;
-          const c = mixColor([178, 92, 52], [220, 132, 78], Math.min(1, ripple * 0.65 + grain));
-          set(x, y, c[0], c[1], c[2], 255, 0.35 + ripple * 0.32, 0.8, 0.14, 0, 0.94);
+      // Authentic coarse 16x16 pixelated Minecraft Red Sand
+      const redPal = [
+        [136, 60, 16],
+        [162, 78, 22],
+        [184, 96, 30],
+        [202, 110, 38],
+        [218, 128, 52],
+        [232, 146, 68],
+      ];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h1 = thash(gx, gy, 313);
+          const h2 = thash((gx + (gy & 1)) >> 1, gy, 317);
+          const v = h1 * 0.78 + h2 * 0.22;
+          const idx = v < 0.16 ? 0 : v < 0.36 ? 1 : v < 0.60 ? 2 : v < 0.80 ? 3 : v < 0.93 ? 4 : 5;
+          const c = redPal[idx];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.44 + idx * 0.035, 0.96, 0.02, 0, 0.90 + idx * 0.02);
         }
       }
       break;
     }
     case TEX.SANDSTONE_TOP: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 331, 3);
-          const c = mixColor([204, 182, 132], [234, 215, 166], n);
-          set(x, y, c[0], c[1], c[2], 255, 0.45 + n * 0.3, 0.85, 0.1, 0, 0.95);
+      const ssPal = [[206, 191, 142], [220, 207, 160], [232, 221, 178], [194, 178, 129]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const border = gx === 0 || gy === 0 || gx === 15 || gy === 15;
+          const h = thash(gx, gy, 331);
+          const c = border ? [196, 180, 132] : ssPal[Math.floor(h * ssPal.length) % ssPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, border ? 0.56 : 0.48 + h * 0.08, 0.92, 0.03, 0, 0.96);
         }
       }
       break;
     }
     case TEX.SANDSTONE_SIDE: {
-      for (let y = 0; y < N; y++) {
-        const band = Math.sin(y * 0.65) * 0.5 + 0.5;
-        const carved = y >= 4 && y <= 10;
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 347, 2);
-          const glyph = carved && ((x % 8 === 0) || (y === 4) || (y === 10));
-          const c = mixColor([192, 168, 118], [232, 212, 162], band * 0.6 + n * 0.4);
-          const k = glyph ? 0.78 : 1.0;
-          set(x, y, c[0] * k, c[1] * k, c[2] * k, 255, glyph ? 0.25 : 0.55 + band * 0.2, 0.84, 0.1, 0, glyph ? 0.72 : 0.96);
+      // Iconic Minecraft Sandstone side: smooth upper cap + dark recess line + coarse speckled strata
+      const sandPal = [[194, 178, 129], [212, 198, 150], [224, 212, 166], [236, 226, 184]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 347);
+          if (gy < 3) {
+            const c = gy === 0 ? [232, 222, 178] : [220, 208, 162];
+            set16(gx, gy, c[0] + (h - 0.5) * 10, c[1] + (h - 0.5) * 10, c[2] + (h - 0.5) * 8, 255, 0.62, 0.90, 0.03, 0, 0.98);
+          } else if (gy === 3) {
+            const c = (gx % 4 === 0) ? [172, 155, 108] : [188, 172, 124];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.34, 0.94, 0.02, 0, 0.82);
+          } else {
+            const band = (gy === 8 || gy === 12) ? -10 : 0;
+            const c = sandPal[Math.floor(h * sandPal.length) % sandPal.length];
+            set16(gx, gy, c[0] + band, c[1] + band, c[2] + band, 255, 0.48 + h * 0.1, 0.94, 0.02, 0, 0.95);
+          }
         }
       }
       break;
     }
     case TEX.SANDSTONE_BRICKS:
-      genBrickPattern([[218, 198, 148], [226, 206, 156], [208, 186, 138]], [156, 134, 96], 353, false, 0.84, 0.1);
+      genBrickPattern([[218, 204, 156], [228, 214, 166], [208, 192, 144]], [162, 146, 104], 353, false, 0.90, 0.04);
       break;
     case TEX.WATER: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const w = Math.sin((x + y) * 0.4) * 0.5 + 0.5;
-          const n = fbmTile(x, y, 4, 389, 2);
-          const c = mixColor([24, 118, 168], [56, 174, 214], w * 0.5 + n * 0.5);
-          set(x, y, c[0], c[1], c[2], 210, 0.4 + w * 0.3 + n * 0.2, 0.08, 0.92, 0, 1);
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 389);
+          const c = mixColor([36, 108, 198], [68, 148, 232], h * 0.6 + ((gx + gy) & 1) * 0.25);
+          set16(gx, gy, c[0], c[1], c[2], 205, 0.45 + h * 0.15, 0.08, 0.92, 0, 1);
         }
       }
       break;
     }
     case TEX.OAK_LOG_SIDE:
-      genLogBark([72, 49, 30], [108, 76, 46], [138, 102, 66], 401);
+      genLogBark([76, 54, 32], [108, 80, 48], [134, 102, 64], 401);
       break;
     case TEX.SPRUCE_LOG_SIDE:
-      genLogBark([46, 31, 21], [72, 50, 34], [96, 68, 46], 409);
+      genLogBark([46, 31, 20], [68, 48, 32], [90, 64, 42], 409);
       break;
     case TEX.BIRCH_LOG_SIDE:
-      genLogBark([40, 42, 44], [214, 210, 200], [244, 240, 232], 419, true);
+      genLogBark([40, 42, 44], [218, 214, 204], [244, 242, 236], 419, true);
       break;
     case TEX.SAKURA_LOG_SIDE:
       genLogBark([62, 34, 42], [96, 56, 64], [126, 78, 86], 421);
       break;
     case TEX.JUNGLE_LOG_SIDE:
-      genLogBark([68, 56, 34], [102, 84, 52], [122, 108, 66], 431);
+      genLogBark([68, 56, 34], [100, 82, 50], [124, 106, 64], 431);
       break;
     case TEX.OAK_LOG_TOP: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const dx = x - 15.5, dy = y - 15.5;
-          const r = Math.hypot(dx, dy);
-          const n = fbmTile(x, y, 8, 439, 2);
-          if (r > 13.5) {
-            set(x, y, 82 + n * 24, 56 + n * 18, 34 + n * 12, 255, 0.72, 0.9, 0.05, 0, 0.82);
+      // Iconic 16x16 Minecraft Log End: 1px dark bark border + concentric blocky growth rings
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const d = Math.max(Math.abs(gx - 7.5), Math.abs(gy - 7.5));
+          const h = thash(gx, gy, 439);
+          if (d > 6.6) {
+            const c = h > 0.5 ? [98, 72, 42] : [76, 54, 32];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.62, 0.92, 0.02, 0, 0.86);
           } else {
-            const ring = Math.sin(r * 2.1 + n * 2.4) * 0.5 + 0.5;
-            const c = mixColor([144, 108, 68], [198, 162, 114], ring);
-            set(x, y, c[0], c[1], c[2], 255, 0.5 + ring * 0.25, 0.82, 0.08, 0, 0.94);
+            const ring = (Math.floor(d) & 1) === 0;
+            const c = ring ? [184, 152, 102] : [156, 122, 78];
+            const j = (h - 0.5) * 14;
+            set16(gx, gy, c[0] + j, c[1] + j, c[2] + j, 255, 0.52, 0.88, 0.03, 0, 0.96);
           }
         }
       }
       break;
     }
     case TEX.OAK_LEAVES:
-      genLeaves([116, 134, 108], [166, 186, 152], [218, 236, 198], 449); // Neutral bright for biome tint
+      genLeaves([118, 134, 110], [168, 186, 154], [218, 234, 200], 449); // Neutral bright for biome tint
       break;
     case TEX.BIRCH_LEAVES:
-      genLeaves([124, 146, 112], [176, 200, 158], [228, 246, 204], 457);
+      genLeaves([124, 146, 112], [176, 198, 158], [226, 244, 204], 457);
       break;
     case TEX.SPRUCE_LEAVES:
-      genLeaves([28, 62, 46], [48, 94, 68], [76, 128, 92], 461);
+      genLeaves([32, 66, 48], [52, 96, 68], [76, 128, 92], 461);
       break;
     case TEX.SAKURA_LEAVES:
       genLeaves([198, 106, 142], [238, 152, 186], [255, 206, 226], 467, true);
@@ -522,92 +610,105 @@ function makeTile(layerId) {
       genLeaves([152, 48, 26], [214, 102, 34], [248, 182, 54], 479);
       break;
     case TEX.JUNGLE_LEAVES:
-      genLeaves([26, 92, 38], [52, 142, 54], [94, 188, 76], 487);
+      genLeaves([28, 94, 40], [54, 144, 56], [94, 188, 76], 487);
       break;
     case TEX.OAK_PLANKS: {
-      for (let y = 0; y < N; y++) {
-        const plank = (y >> 3);
-        const ly = y & 7;
-        const seamX = (plank & 1) ? 16 : 6;
-        for (let x = 0; x < N; x++) {
-          const isSeam = ly === 0 || x === seamX;
-          const grain = Math.sin(x * 0.45 + fbmTile(x * 0.5, y * 1.5, 4, 503 + plank * 13, 2) * 5.0) * 0.5 + 0.5;
-          const tint = [0, 8, -7, 4][plank & 3];
+      // Iconic 16x16 Minecraft Oak Planks: 4 exact 4px boards + crisp dark seams + staggered joints!
+      const joints = [3, 11, 7, 14];
+      const plankTints = [0, 6, -6, 3];
+      for (let gy = 0; gy < 16; gy++) {
+        const board = gy >> 2;
+        const ly = gy & 3;
+        const jx = joints[board];
+        const pt = plankTints[board];
+        for (let gx = 0; gx < 16; gx++) {
+          const isSeam = ly === 3 || gx === jx;
+          const h = thash(gx, gy, 503);
+          const streak = thash(gx >> 1, gy, 509);
           if (isSeam) {
-            set(x, y, 96, 66, 38, 255, 0.2, 0.92, 0.05, 0, 0.65);
+            set16(gx, gy, 104 + (h - 0.5) * 10, 76 + (h - 0.5) * 8, 44 + (h - 0.5) * 6, 255, 0.28, 0.94, 0.02, 0, 0.74);
           } else {
-            const bevel = ly === 1 ? 10 : ly === 7 ? -10 : 0;
-            const c = mixColor([148, 108, 64], [186, 142, 88], grain);
-            set(x, y, c[0] + tint + bevel, c[1] + tint + bevel, c[2] + tint * 0.7 + bevel, 255, 0.58 + grain * 0.16, 0.76, 0.12, 0, 0.96);
+            const bevel = ly === 0 ? 12 : ly === 2 ? -8 : 0;
+            const c = streak < 0.35 ? [146, 114, 66] : streak < 0.75 ? [164, 132, 78] : [182, 146, 90];
+            const j = (h - 0.5) * 12;
+            set16(gx, gy, c[0] + pt + bevel + j, c[1] + pt + bevel + j, c[2] + pt * 0.7 + bevel + j, 255, 0.56, 0.86, 0.04, 0, 0.96);
           }
         }
       }
       break;
     }
     case TEX.SNOW_TOP: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 521, 3);
-          const sparkle = thash(x, y, 523) > 0.94 ? 1 : 0;
-          const v = 228 + n * 24;
-          set(x, y, v * 0.96, v * 0.99, Math.min(255, v * 1.04), 255, 0.5 + n * 0.35, sparkle ? 0.18 : 0.72, sparkle ? 0.85 : 0.2, 0, 0.97);
+      const snowPal = [[234, 244, 248], [244, 250, 254], [224, 238, 244], [250, 254, 255]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 521);
+          const c = snowPal[Math.floor(h * snowPal.length) % snowPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.54 + h * 0.08, 0.88, 0.06, 0, 0.98);
         }
       }
       break;
     }
     case TEX.SNOW_SIDE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const overhang = 7 + Math.floor(fbmTile(x, 0, 8, 541, 2) * 6);
-          const n = fbmTile(x, y, 8, 547, 3);
-          if (y < overhang) {
-            set(x, y, 224 + n * 24, 234 + n * 18, 248, 255, 0.76 + n * 0.15, 0.68, 0.22, 0, y === overhang - 1 ? 0.82 : 1.0);
+      const fringe = [4, 5, 4, 3, 5, 6, 4, 3, 4, 5, 6, 4, 3, 5, 4, 5];
+      const dirtPal = [[134, 96, 67], [118, 82, 54], [148, 108, 74], [98, 67, 44]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const over = fringe[gx];
+          const h = thash(gx, gy, 547);
+          if (gy < over) {
+            const c = gy === over - 1 ? [216, 232, 242] : (h > 0.5 ? [244, 250, 255] : [232, 244, 250]);
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.64, 0.88, 0.06, 0, 0.98);
           } else {
-            const c = mixColor([98, 72, 52], [136, 102, 74], n);
-            set(x, y, c[0], c[1], c[2], 255, 0.35 + n * 0.3, 0.92, 0.05, 0, y === overhang ? 0.72 : 0.94);
+            const c = dirtPal[Math.floor(h * dirtPal.length) % dirtPal.length];
+            const sh = gy === over ? 0.82 : 1.0;
+            set16(gx, gy, c[0] * sh, c[1] * sh, c[2] * sh, 255, 0.45, 0.95, 0.02, 0, sh);
           }
         }
       }
       break;
     }
     case TEX.ICE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 4, 557, 3);
-          const streak = Math.abs(((x - y + 32) % 16) - 4) < 1.3;
-          const c = streak ? [215, 245, 255] : mixColor([124, 198, 238], [184, 232, 252], n);
-          set(x, y, c[0], c[1], c[2], 205, 0.5 + n * 0.25, 0.1, 0.85, 0, 1);
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 557);
+          const streak = ((gx + gy) % 8 === 2) && gx > 1 && gx < 14;
+          const c = streak ? [210, 242, 255] : (h > 0.5 ? [144, 202, 246] : [126, 188, 238]);
+          set16(gx, gy, c[0], c[1], c[2], 205, 0.52, 0.14, 0.80, 0, 1);
         }
       }
       break;
     }
     case TEX.BEDROCK: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 563, 3);
-          const v = 24 + n * 58;
-          set(x, y, v, v, v * 1.06, 255, n, 0.92, 0.12, 0, 0.7 + n * 0.3);
+      // Iconic ultra-high-contrast 16x16 Minecraft Bedrock mosaic
+      const brPal = [22, 36, 54, 78, 108, 134, 42, 28];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 563);
+          const c = brPal[Math.floor(h * brPal.length) % brPal.length];
+          set16(gx, gy, c, c, c + 2, 255, 0.35 + h * 0.4, 0.95, 0.04, 0, 0.78 + h * 0.22);
         }
       }
       break;
     }
     case TEX.GRAVEL: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const g = thash(x >> 1, y >> 1, 577);
-          const n = fbmTile(x, y, 8, 587, 2);
-          const v = 92 + g * 58 + (n - 0.5) * 20;
-          set(x, y, v, v * 0.98, v * 0.96, 255, 0.3 + g * 0.55, 0.9, 0.08, 0, 0.8 + g * 0.2);
+      // Iconic crunchy 16x16 Minecraft Gravel pebbles
+      const grPal = [[88, 85, 84], [112, 109, 106], [134, 130, 126], [156, 152, 148], [174, 170, 164], [128, 118, 110]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 577);
+          const c = grPal[Math.floor(h * grPal.length) % grPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.4 + h * 0.28, 0.95, 0.02, 0, 0.86 + h * 0.14);
         }
       }
       break;
     }
     case TEX.CLAY: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 4, 593, 3);
-          const c = mixColor([142, 152, 168], [176, 184, 198], n);
-          set(x, y, c[0], c[1], c[2], 255, 0.45 + n * 0.2, 0.78, 0.14, 0, 0.95);
+      const clPal = [[150, 158, 172], [160, 168, 182], [170, 178, 192], [142, 150, 164]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 593);
+          const c = clPal[Math.floor(h * clPal.length) % clPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.50, 0.90, 0.04, 0, 0.96);
         }
       }
       break;
@@ -1622,33 +1723,64 @@ function makeTile(layerId) {
     }
   }
 
-  return { albedo, normal: heightToNormal(height, 2.8), pbr };
+  // Crisp 16x16 Authentic Minecraft Texel Pack (preserves thin opaque pixels on sprites!)
+  const M = 16;
+  const albedo16 = new Uint8Array(M * M * 4);
+  const pbr16 = new Uint8Array(M * M * 4);
+  const height16 = new Float32Array(M * M);
+  for (let gy = 0; gy < M; gy++) {
+    for (let gx = 0; gx < M; gx++) {
+      // Pick representative subpixel inside each 2x2 cell (prefer opaque pixel so thin stems/ladders/rails stay sharp)
+      let pick = (gy * 2) * N + (gx * 2);
+      const c0 = pick, c1 = pick + 1, c2 = pick + N, c3 = pick + N + 1;
+      if (albedo[c0 * 4 + 3] < 128) {
+        if (albedo[c1 * 4 + 3] >= 128) pick = c1;
+        else if (albedo[c2 * 4 + 3] >= 128) pick = c2;
+        else if (albedo[c3 * 4 + 3] >= 128) pick = c3;
+      }
+      const dst = gy * M + gx;
+      const d4 = dst * 4, s4 = pick * 4;
+      albedo16[d4] = albedo[s4];
+      albedo16[d4 + 1] = albedo[s4 + 1];
+      albedo16[d4 + 2] = albedo[s4 + 2];
+      albedo16[d4 + 3] = albedo[s4 + 3];
+      pbr16[d4] = pbr[s4];
+      pbr16[d4 + 1] = pbr[s4 + 1];
+      pbr16[d4 + 2] = pbr[s4 + 2];
+      pbr16[d4 + 3] = pbr[s4 + 3];
+      height16[dst] = height[pick];
+    }
+  }
+
+  return { albedo: albedo16, normal: heightToNormal(height16, 1.15, M), pbr: pbr16 };
 }
+
+const MC_TEX_SIZE = 16;
 
 export class TextureAtlas {
   constructor() {
-    this.albedoLayers = new Uint8Array(TEX_SIZE * TEX_SIZE * 4 * NUM_TEXTURES);
-    this.normalLayers = new Uint8Array(TEX_SIZE * TEX_SIZE * 4 * NUM_TEXTURES);
-    this.pbrLayers = new Uint8Array(TEX_SIZE * TEX_SIZE * 4 * NUM_TEXTURES);
+    this.albedoLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
+    this.normalLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
+    this.pbrLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.tileCanvases = new Array(NUM_TEXTURES);
     this.iconCache = new Map();
     this._generateAll();
   }
 
   _generateAll() {
-    const stride = TEX_SIZE * TEX_SIZE * 4;
+    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
     for (let id = 0; id < NUM_TEXTURES; id++) {
       const tile = makeTile(id);
       this.albedoLayers.set(tile.albedo, id * stride);
       this.normalLayers.set(tile.normal, id * stride);
       this.pbrLayers.set(tile.pbr, id * stride);
 
-      // Keep offscreen canvas copy for fast 3D isometric UI icons
+      // Keep crisp 16x16 offscreen canvas copy for authentic pixelated isometric UI icons
       const c = document.createElement('canvas');
-      c.width = TEX_SIZE;
-      c.height = TEX_SIZE;
+      c.width = MC_TEX_SIZE;
+      c.height = MC_TEX_SIZE;
       const ctx = c.getContext('2d');
-      const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
+      const img = ctx.createImageData(MC_TEX_SIZE, MC_TEX_SIZE);
       img.data.set(tile.albedo);
       ctx.putImageData(img, 0, 0);
       this.tileCanvases[id] = c;
@@ -1656,19 +1788,15 @@ export class TextureAtlas {
   }
 
   uploadToGL(gl) {
-    const extAniso = gl.getExtension('EXT_texture_filter_anisotropic') ||
-      gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
-    const maxAniso = extAniso ? Math.min(16, gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
-
-    const createArrayTex = (data, srgb = false, nearestMag = true) => {
+    const createArrayTex = (data, srgb = false, nearestMip = true) => {
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       gl.texImage3D(
         gl.TEXTURE_2D_ARRAY,
         0,
         srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-        TEX_SIZE,
-        TEX_SIZE,
+        MC_TEX_SIZE,
+        MC_TEX_SIZE,
         NUM_TEXTURES,
         0,
         gl.RGBA,
@@ -1676,13 +1804,12 @@ export class TextureAtlas {
         data
       );
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, nearestMag ? gl.NEAREST : gl.LINEAR);
+      // Strict Minecraft GL_NEAREST filtering (no anisotropic bilinear override that smears 16x16 pixel edges!)
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, nearestMip ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      if (extAniso && maxAniso > 1) {
-        gl.texParameterf(gl.TEXTURE_2D_ARRAY, extAniso.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
-      }
       return tex;
     };
 

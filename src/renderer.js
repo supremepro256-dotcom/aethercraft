@@ -229,18 +229,29 @@ export class Renderer {
     this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
 
-    // Graphics settings (crisp native Retina HiDPI on real GPUs & phones, fast tuned on Software WebGL)
+    // Graphics settings (crisp authentic Minecraft visuals tuned for silky 60+ FPS on PC & mobile)
     this.settings = {
       quality: 'ultra',
       shadows: true,
-      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1280 : 2048),
+      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1024 : 1536),
       bloom: true,
       godRays: !this.isMobile,
       renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 5 : 6),
       fov: this.isMobile ? 76 : 72,
-      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.85 : 2.0),
-      sharpness: this.isSoftwareGPU ? 0.55 : 0.68,
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.45 : 1.5),
+      sharpness: 0.45,
     };
+
+    // Pre-allocated scratch matrices & dynamic mesh buffers (zero per-frame GC stalls!)
+    this._mProj = M4.create();
+    this._mView = M4.create();
+    this._mViewProj = M4.create();
+    this._mInvVP = M4.create();
+    this._mLightView = M4.create();
+    this._mLightProj = M4.create();
+    this._mIdent = M4.identity(M4.create());
+    this._dynBuf = new Float32Array(96000);
+    this._emBuf = new Float32Array(24000);
 
     this._shadowDirty = true;
     this._lastShadowPos = [1e9, 1e9, 1e9];
@@ -537,25 +548,25 @@ export class Renderer {
     const dpr = window.devicePixelRatio || 1;
     if (preset === 'ultra') {
       this.settings.shadows = true;
-      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1280 : 2048);
+      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1024 : 1536);
       this.settings.bloom = true;
       this.settings.godRays = !this.isMobile;
-      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.85 : 2.0);
-      this.settings.sharpness = sw ? 0.55 : 0.68;
+      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.45 : 1.5);
+      this.settings.sharpness = 0.45;
     } else if (preset === 'high') {
       this.settings.shadows = true;
       this.settings.shadowSize = sw ? 512 : 1024;
       this.settings.bloom = true;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.5);
-      this.settings.sharpness = 0.60;
+      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.25);
+      this.settings.sharpness = 0.40;
     } else {
       this.settings.shadows = false;
       this.settings.shadowSize = 512;
       this.settings.bloom = false;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.6 : Math.min(dpr, 1.15);
-      this.settings.sharpness = 0.50;
+      this.settings.pixelRatio = sw ? 0.6 : Math.min(dpr, 1.0);
+      this.settings.sharpness = 0.35;
     }
     this._shadowDirty = true;
     this._initShadowFBO(this.settings.shadowSize);
@@ -566,8 +577,15 @@ export class Renderer {
     const dpr = this.settings.pixelRatio;
     const cw = this.canvas.clientWidth || window.innerWidth;
     const ch = this.canvas.clientHeight || window.innerHeight;
-    const w = Math.max(2, Math.round(cw * dpr));
-    const h = Math.max(2, Math.round(ch * dpr));
+    let w = Math.max(2, Math.round(cw * dpr));
+    let h = Math.max(2, Math.round(ch * dpr));
+    // Cap total rendered pixels (~1080p budget) so 4K/Retina monitors stay silky 60+ FPS while 16x16 voxel art stays razor-sharp!
+    const maxPixels = this.isSoftwareGPU ? 640000 : 2100000;
+    if (w * h > maxPixels) {
+      const scale = Math.sqrt(maxPixels / (w * h));
+      w = Math.max(2, Math.round(w * scale));
+      h = Math.max(2, Math.round(h * scale));
+    }
     if (w !== this.width || h !== this.height || !this.sceneFbo) {
       this.width = w;
       this.height = h;
@@ -1186,10 +1204,10 @@ export class Renderer {
 
     const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-    const nightZenith = [0.025, 0.042, 0.095];
-    const dayZenith = [0.14, 0.44, 0.88];
+    const nightZenith = [0.022, 0.040, 0.095];
+    const dayZenith = [0.22, 0.52, 0.96];
     const nightHoriz = [0.055, 0.085, 0.16];
-    const dayHoriz = [0.64, 0.82, 0.98];
+    const dayHoriz = [0.68, 0.85, 1.00];
     const sunsetHoriz = [1.05, 0.54, 0.28];
 
     let zenith = lerp3(nightZenith, dayZenith, dayFactor);
@@ -1199,9 +1217,9 @@ export class Renderer {
       horiz = [horiz[0] * biomeFogTint[0], horiz[1] * biomeFogTint[1], horiz[2] * biomeFogTint[2]];
     }
 
-    let sunColor = isNight ? [0.42, 0.56, 0.82] : lerp3([1.28, 0.62, 0.28], [1.06, 0.99, 0.90], Math.min(1, Math.max(0, sunY * 2.2)));
-    const sunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.55 + 0.95 * Math.min(1, Math.max(0, sunY * 2.0)));
-    const groundColor = lerp3([0.04, 0.05, 0.08], [0.28, 0.30, 0.24], dayFactor);
+    let sunColor = isNight ? [0.42, 0.56, 0.82] : lerp3([1.28, 0.62, 0.28], [1.06, 1.00, 0.92], Math.min(1, Math.max(0, sunY * 2.2)));
+    const sunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.58 + 0.92 * Math.min(1, Math.max(0, sunY * 2.0)));
+    const groundColor = lerp3([0.04, 0.05, 0.08], [0.30, 0.32, 0.26], dayFactor);
 
     this.skyState = {
       sunDir: sDir,
@@ -1245,7 +1263,7 @@ export class Renderer {
     this.updateAtmosphere(timeOfDay, biomeInfo.fogTint);
     const sky = this.skyState;
 
-    // Camera matrices (supports First-Person and Third-Person Cinematic Orbit!)
+    // Camera matrices (reusing pre-allocated Float32Array(16) buffers for zero GC!)
     const forward = [
       Math.cos(pitch) * Math.sin(yaw),
       Math.sin(pitch),
@@ -1261,10 +1279,10 @@ export class Renderer {
     }
 
     const aspect = this.width / this.height;
-    const proj = M4.perspective(M4.create(), (fov * Math.PI) / 180, aspect, 0.1, 360.0);
-    const view = M4.lookAt(M4.create(), camPos, lookTarget, [0, 1, 0]);
-    const viewProj = M4.multiply(M4.create(), proj, view);
-    const invViewProj = M4.invert(M4.create(), viewProj);
+    const proj = M4.perspective(this._mProj, (fov * Math.PI) / 180, aspect, 0.1, 360.0);
+    const view = M4.lookAt(this._mView, camPos, lookTarget, [0, 1, 0]);
+    const viewProj = M4.multiply(this._mViewProj, proj, view);
+    const invViewProj = M4.invert(this._mInvVP, viewProj);
     this.lastInvViewProj = invViewProj;
     this.lastCamPos = camPos;
     const frustum = extractFrustum(viewProj);
@@ -1273,7 +1291,7 @@ export class Renderer {
     const visibleChunks = [];
     const shadowChunks = [];
     const maxDist = (this.settings.renderDistance + 1.2) * CHUNK_SIZE;
-    const shadowDist = this.isSoftwareGPU ? 42 : 62;
+    const shadowDist = this.isSoftwareGPU ? 42 : 58;
     for (const ch of world.chunks.values()) {
       if (!ch.generated) continue;
       const cx0 = ch.cx * CHUNK_SIZE;
@@ -1290,13 +1308,13 @@ export class Renderer {
     }
     visibleChunks.sort((a, b) => a._sortDist - b._sortDist);
 
-    // Build texel-snapped directional shadow matrix centered on player
+    // Smart dirty-checked directional shadow map (redraws ONLY when chunks change, player moves >0.55m, or sun shifts!)
     this._frameCounter++;
-    const shadowRange = this.isSoftwareGPU ? 40 : 52;
+    const shadowRange = this.isSoftwareGPU ? 40 : 50;
     const lightDir = sky.lightDir;
-    const movedShadow = Math.hypot(pos[0] - this._lastShadowPos[0], pos[1] - this._lastShadowPos[1], pos[2] - this._lastShadowPos[2]) > (this.isSoftwareGPU ? 0.65 : 0.25);
-    const sunChanged = Math.abs(lightDir[1] - this._lastShadowSunY) > 0.004;
-    const needShadowRedraw = this.settings.shadows && (this._shadowDirty || movedShadow || sunChanged || (!this.isSoftwareGPU && (this._frameCounter & 1) === 0));
+    const movedShadow = Math.hypot(pos[0] - this._lastShadowPos[0], pos[1] - this._lastShadowPos[1], pos[2] - this._lastShadowPos[2]) > (this.isSoftwareGPU ? 0.75 : 0.55);
+    const sunChanged = Math.abs(lightDir[1] - this._lastShadowSunY) > 0.008;
+    const needShadowRedraw = this.settings.shadows && (this._shadowDirty || movedShadow || sunChanged);
 
     if (needShadowRedraw) {
       const snap = (shadowRange * 2) / this.shadowSize;
@@ -1304,10 +1322,12 @@ export class Renderer {
       const scy = Math.floor(pos[1] / snap) * snap;
       const scz = Math.floor(pos[2] / snap) * snap;
       const lightEye = [scx + lightDir[0] * 75, scy + lightDir[1] * 75, scz + lightDir[2] * 75];
-      const lightView = M4.lookAt(M4.create(), lightEye, [scx, scy, scz], [0, 1, 0]);
-      const lightProj = M4.ortho(M4.create(), -shadowRange, shadowRange, -shadowRange, shadowRange, 5.0, 190.0);
+      const lightView = M4.lookAt(this._mLightView, lightEye, [scx, scy, scz], [0, 1, 0]);
+      const lightProj = M4.ortho(this._mLightProj, -shadowRange, shadowRange, -shadowRange, shadowRange, 5.0, 190.0);
       M4.multiply(this._cachedLightVP, lightProj, lightView);
-      this._lastShadowPos = [pos[0], pos[1], pos[2]];
+      this._lastShadowPos[0] = pos[0];
+      this._lastShadowPos[1] = pos[1];
+      this._lastShadowPos[2] = pos[2];
       this._lastShadowSunY = lightDir[1];
       this._shadowDirty = false;
     }
@@ -1527,30 +1547,57 @@ export class Renderer {
 
   _renderDynamicObjects(viewProj, sky, playerPos, playerYaw, thirdPerson, time) {
     const gl = this.gl;
-    const verts = [];
-    const emVerts = [];
+    const verts = { buf: this._dynBuf, len: 0 };
+    const emVerts = { buf: this._emBuf, len: 0 };
+
+    // Static unit-cube face table (allocated once per class, zero per-frame GC!)
+    if (!Renderer._CUBE_FACES) {
+      Renderer._CUBE_FACES = [
+        [0, 1, 0,  -0.5, 0.5, -0.5,  -0.5, 0.5, 0.5,   0.5, 0.5, 0.5,   0.5, 0.5, -0.5],
+        [0, -1, 0, -0.5, -0.5, 0.5,  -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5],
+        [1, 0, 0,   0.5, 0.5, 0.5,    0.5, -0.5, 0.5,  0.5, -0.5, -0.5, 0.5, 0.5, -0.5],
+        [-1, 0, 0, -0.5, 0.5, -0.5,  -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5],
+        [0, 0, 1,  -0.5, 0.5, 0.5,   -0.5, -0.5, 0.5,  0.5, -0.5, 0.5,  0.5, 0.5, 0.5],
+        [0, 0, -1,  0.5, 0.5, -0.5,   0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5],
+      ];
+      Renderer._QUAD_IDX = [0, 1, 2, 0, 2, 3];
+    }
+    const FACES = Renderer._CUBE_FACES;
+    const QIDX = Renderer._QUAD_IDX;
 
     const pushBox = (arr, cx, cy, cz, sx, sy, sz, yaw, col) => {
+      const need = arr.len + 324; // 6 faces * 6 verts * 9 floats
+      if (need > arr.buf.length) {
+        const next = new Float32Array(Math.max(arr.buf.length * 2, need));
+        next.set(arr.buf.subarray(0, arr.len));
+        arr.buf = next;
+      }
+      const b = arr.buf;
+      let o = arr.len;
       const c = Math.cos(yaw), s = Math.sin(yaw);
-      const xform = (x, y, z) => {
-        const px = x * sx, py = y * sy, pz = z * sz;
-        return [cx + px * c + pz * s, cy + py, cz - px * s + pz * c];
-      };
-      const nform = (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c];
-      const faces = [
-        { n: [0, 1, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
-        { n: [0, -1, 0], pts: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
-        { n: [1, 0, 0], pts: [[0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5]] },
-        { n: [-1, 0, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5]] },
-        { n: [0, 0, 1], pts: [[-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5]] },
-        { n: [0, 0, -1], pts: [[0.5, 0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5]] },
-      ];
-      for (const f of faces) {
-        const rn = nform(...f.n);
-        for (const k of [0, 1, 2, 0, 2, 3]) {
-          arr.push(...xform(...f.pts[k]), ...rn, ...col);
+      const r = col[0], g = col[1], bl = col[2];
+      for (let fi = 0; fi < 6; fi++) {
+        const f = FACES[fi];
+        const rnx = f[0] * c + f[2] * s;
+        const rny = f[1];
+        const rnz = -f[0] * s + f[2] * c;
+        for (let qi = 0; qi < 6; qi++) {
+          const base = 3 + QIDX[qi] * 3;
+          const px = f[base] * sx;
+          const py = f[base + 1] * sy;
+          const pz = f[base + 2] * sz;
+          b[o++] = cx + px * c + pz * s;
+          b[o++] = cy + py;
+          b[o++] = cz - px * s + pz * c;
+          b[o++] = rnx;
+          b[o++] = rny;
+          b[o++] = rnz;
+          b[o++] = r;
+          b[o++] = g;
+          b[o++] = bl;
         }
       }
+      arr.len = o;
     };
 
     // Particles
@@ -1668,13 +1715,14 @@ export class Renderer {
       pushBox(verts, playerPos[0], fy + 0.36, playerPos[2], 0.46, 0.68, 0.26, playerYaw, [0.24, 0.26, 0.32]); // Trousers
     }
 
-    if (verts.length === 0 && emVerts.length === 0) return;
+    this._dynBuf = verts.buf;
+    this._emBuf = emVerts.buf;
+    if (verts.len === 0 && emVerts.len === 0) return;
 
-    const ident = M4.identity(M4.create());
     gl.useProgram(this.progSolid.program);
     const su = this.progSolid.u;
     gl.uniformMatrix4fv(su.uViewProj, false, viewProj);
-    gl.uniformMatrix4fv(su.uModel, false, ident);
+    gl.uniformMatrix4fv(su.uModel, false, this._mIdent);
     gl.uniform3fv(su.uSunDir, sky.lightDir);
     gl.uniform3fv(su.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
     const amb = 0.28 + 0.42 * sky.dayFactor;
@@ -1682,17 +1730,17 @@ export class Renderer {
     gl.uniform1f(su.uAlpha, 1.0);
     gl.bindVertexArray(this.dynVao);
 
-    if (verts.length > 0) {
+    if (verts.len > 0) {
       gl.uniform1f(su.uEmissive, 0.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, verts.length / 9);
+      gl.bufferData(gl.ARRAY_BUFFER, verts.buf.subarray(0, verts.len), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, verts.len / 9);
     }
-    if (emVerts.length > 0) {
+    if (emVerts.len > 0) {
       gl.uniform1f(su.uEmissive, 1.8);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(emVerts), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, emVerts.length / 9);
+      gl.bufferData(gl.ARRAY_BUFFER, emVerts.buf.subarray(0, emVerts.len), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, emVerts.len / 9);
     }
     gl.bindVertexArray(null);
   }

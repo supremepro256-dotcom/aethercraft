@@ -108,10 +108,15 @@ export class AethercraftGame {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
+  isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+  }
+
   async requestFullscreenMode() {
+    this._userExitedFullscreen = false;
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-    if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    if (req && !this.isFullscreenActive()) {
       try {
         const p = req.call(el, { navigationUI: 'hide' });
         if (p && typeof p.then === 'function') await p;
@@ -123,6 +128,23 @@ export class AethercraftGame {
       } catch {}
     }
     this.renderer.resize();
+  }
+
+  async toggleFullscreenMode() {
+    if (this.isFullscreenActive()) {
+      this._userExitedFullscreen = true;
+      const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (exit) {
+        try {
+          const p = exit.call(document);
+          if (p && typeof p.then === 'function') await p;
+        } catch {}
+      }
+      this.renderer.resize();
+      return false;
+    }
+    await this.requestFullscreenMode();
+    return this.isFullscreenActive();
   }
 
   async lockLandscapeMode() {
@@ -149,6 +171,11 @@ export class AethercraftGame {
         }
         return;
       } catch {}
+    }
+    if (!this.isMobile) {
+      const nowFull = await this.toggleFullscreenMode();
+      this.ui?.showToast(nowFull ? 'Fullscreen Mode Active (F11 to toggle)' : 'Exited Fullscreen');
+      return;
     }
     const mode = await this.lockLandscapeMode();
     if (this.isIOS() && !this.isStandaloneApp()) {
@@ -198,6 +225,8 @@ export class AethercraftGame {
   }
 
   startNewWorld(seedStr, creative, quality, spawnOverride = null) {
+    // Request Fullscreen immediately inside the synchronous click/Enter user gesture on BOTH PC and Mobile!
+    this.requestFullscreenMode();
     this.audio.unlock();
     this.renderer.applyQualityPreset(quality);
     if (seedStr !== this.seedStr) {
@@ -222,9 +251,7 @@ export class AethercraftGame {
     this.ui.hideTitle();
     this.ui.refreshHotbar();
     this.ui.syncTouchControlsVisibility();
-    if (this.isMobile) {
-      this.requestFullscreenMode();
-    } else {
+    if (!this.isMobile) {
       this.requestPointerLock();
     }
 
@@ -276,6 +303,7 @@ export class AethercraftGame {
   }
 
   importWorldData(data, quality = null) {
+    this.requestFullscreenMode();
     this.audio.unlock();
     if (quality) this.renderer.applyQualityPreset(quality);
     this._clearWorldGPU();
@@ -297,9 +325,7 @@ export class AethercraftGame {
     this.ui.refreshHotbar();
     this.ui.syncTouchControlsVisibility();
     this.ui.showToast('Shared World Loaded!');
-    if (this.isMobile) {
-      this.requestFullscreenMode();
-    } else {
+    if (!this.isMobile) {
       this.requestPointerLock();
     }
   }
@@ -429,13 +455,53 @@ export class AethercraftGame {
   }
 
   _bindInput() {
+    this._wasFullscreen = this.isFullscreenActive();
+    this._userExitedFullscreen = false;
+
+    const onFullscreenChange = () => {
+      const nowFull = this.isFullscreenActive();
+      if (this._wasFullscreen && !nowFull) {
+        this._userExitedFullscreen = true;
+      }
+      this._wasFullscreen = nowFull;
+      this.renderer.resize();
+      setTimeout(() => this.renderer.resize(), 120);
+      this.ui?.updateInstallButtons();
+      if (this.ui?.activeModal === 'pause') this.ui.renderModal();
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+    // Automatic Full-Screen launch on PC: try immediately (works in PWA/app contexts) AND arm first-click auto-fullscreen!
+    if (!this.isMobile && !this.isStandaloneApp()) {
+      this.requestFullscreenMode();
+      const autoEnterFullscreen = (ev) => {
+        if (this.isFullscreenActive() || this._userExitedFullscreen) return;
+        if (ev.type === 'keydown' && (ev.code === 'Escape' || ev.code === 'F11' || ev.target?.tagName === 'INPUT' || ev.target?.tagName === 'TEXTAREA')) return;
+        this.requestFullscreenMode();
+      };
+      window.addEventListener('pointerdown', autoEnterFullscreen, { capture: true, once: true });
+      window.addEventListener('keydown', autoEnterFullscreen, { capture: true, once: true });
+    }
+
     document.addEventListener('pointerlockchange', () => {
       this.isPointerLocked = document.pointerLockElement === this.canvas;
       if (!this.isPointerLocked) this.input.mining = false;
     });
 
     window.addEventListener('keydown', (e) => {
-      if (this.onTitleScreen) return;
+      // F11 or Alt+Enter toggles Full-Screen cleanly on PC anytime (Title Screen or in-game)
+      if ((e.code === 'F11' || (e.altKey && e.code === 'Enter')) && !e.repeat) {
+        e.preventDefault();
+        this.toggleFullscreenMode();
+        return;
+      }
+      if (this.onTitleScreen) {
+        if (e.code === 'Enter' && !e.repeat && (!e.target || e.target.tagName !== 'BUTTON')) {
+          document.getElementById('btn-play')?.click();
+        }
+        return;
+      }
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
 
       this.audio.unlock();

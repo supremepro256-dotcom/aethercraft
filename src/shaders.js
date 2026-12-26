@@ -136,7 +136,7 @@ mat3 computeTBN(vec3 n) {
   return mat3(t, b, n);
 }
 
-// 9-tap PCF soft shadows with smooth edge fade
+// Fast 5-tap rotated cross PCF shadows (44% fewer texture lookups, crisp sunlit edges!)
 float calcShadow(vec4 shadowCoord, float ndl) {
   if (uShadowsEnabled < 0.5) return 1.0;
   vec3 proj = shadowCoord.xyz / shadowCoord.w;
@@ -144,16 +144,14 @@ float calcShadow(vec4 shadowCoord, float ndl) {
   if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 1.0) {
     return 1.0;
   }
-  float bias = max(0.0009, 0.0028 * (1.0 - ndl));
-  float sum = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      float d = texture(uShadowMap, proj.xy + vec2(x, y) * uShadowTexelSize * 1.35).r;
-      sum += (proj.z - bias > d) ? 0.0 : 1.0;
-    }
-  }
-  float shadow = sum / 9.0;
-  // Smooth fade near shadow frustum boundary
+  float bias = max(0.0009, 0.0026 * (1.0 - ndl));
+  float t = uShadowTexelSize * 1.15;
+  float sum = (proj.z - bias > texture(uShadowMap, proj.xy).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2( t,  t)).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(-t,  t)).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2( t, -t)).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(-t, -t)).r) ? 0.0 : 1.0;
+  float shadow = sum * 0.2;
   float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5));
   float fade = smoothstep(0.42, 0.49, edge);
   return mix(shadow, 1.0, fade);
@@ -184,7 +182,7 @@ vec3 getSkyFogColor(vec3 viewDir) {
   vec3 fog = mix(uSkyHorizon, uSkyZenith, pow(clamp(viewDir.y + 0.12, 0.0, 1.0), 0.55));
   float sunAmt = max(dot(viewDir, uSunDir), 0.0);
   // Warm golden Mie horizon scatter toward the sun
-  fog += uSunColor * pow(sunAmt, 5.0) * 0.32 * max(0.18, uDayFactor);
+  fog += uSunColor * pow(sunAmt, 5.0) * 0.26 * max(0.18, uDayFactor);
   return fog;
 }
 
@@ -214,19 +212,15 @@ void main() {
       if (uUnderwater > 0.5 && uCamPos.y < vWorldPos.y + 0.08) {
         vec3 underN = normalize(vec3(-rippleN.x * 1.35, -1.0, -rippleN.z * 1.35));
         float cosTheta = max(dot(underN, viewDir), 0.0);
-        // Critical angle for water->air is ~48.6 deg (cos ~ 0.66)
         float snellWindow = smoothstep(0.54, 0.74, cosTheta);
 
-        // Refracted overhead sky + blazing shimmering sun through Snell's Window
         vec3 upDir = normalize(vec3(-viewDir.x * 0.85 + rippleN.x * 0.45, max(0.12, -viewDir.y), -viewDir.z * 0.85 + rippleN.z * 0.45));
         vec3 skyThrough = mix(uSkyHorizon, uSkyZenith, pow(clamp(upDir.y, 0.0, 1.0), 0.5));
         float sunThrough = pow(max(dot(upDir, uSunDir), 0.0), 42.0) * 2.4 + pow(max(dot(upDir, uSunDir), 0.0), 6.0) * 0.45;
         vec3 windowCol = skyThrough * (0.75 + 0.35 * uDayFactor) + uSunColor * sunThrough * uSunIntensity;
 
-        // Total Internal Reflection outside Snell's Window (silvery deep-aqua mirror of seabed caustics!)
         float tirCaustic = causticPattern(vWorldPos.xz * 0.65, uTime);
         vec3 tirCol = mix(vec3(0.03, 0.22, 0.32), vec3(0.14, 0.56, 0.66), 0.35 + tirCaustic * 0.42) * (0.35 + 0.75 * uDayFactor);
-        // Crisp luminous turquoise-white Snell rim ring
         float snellRim = smoothstep(0.48, 0.64, cosTheta) * (1.0 - smoothstep(0.64, 0.78, cosTheta));
         vec3 col = mix(tirCol, windowCol, snellWindow) + vec3(0.32, 0.86, 0.96) * snellRim * 0.55 * uDayFactor;
 
@@ -245,28 +239,23 @@ void main() {
       vec3 R = reflect(-viewDir, N);
       vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(clamp(R.y, 0.0, 1.0), 0.45));
 
-      // Crisp glittering sun reflection path across ripples
       vec3 H = normalize(uSunDir + viewDir);
       float ndh = max(dot(N, H), 0.0);
       float spec = pow(ndh, 280.0) * 4.0 + pow(ndh, 42.0) * 0.40;
       float shadow = calcShadow(vShadowPos, max(dot(N, uSunDir), 0.0));
 
-      // Delicate surface shimmer + crystal biome tint
       float cWave = causticPattern(vWorldPos.xz * 0.45, uTime);
       vec3 waterTint = vTint * (0.50 + 0.50 * uDayFactor) + vec3(0.04, 0.16, 0.18) * cWave * 0.35 * uDayFactor;
       vec3 col = mix(waterTint * (0.45 + 0.55 * skyLight), skyRefl, clamp(fresnel * 0.88 + 0.08, 0.0, 0.96));
       col += uSunColor * spec * uSunIntensity * shadow * skyLight;
 
-      // Warm torch/lantern reflection shimmer on water at night
       float blk = vLightFlags.z;
       col += vec3(1.0, 0.58, 0.24) * blk * blk * 0.65;
 
-      // Atmospheric aerial perspective fog
       float fogF = smoothstep(uFogStart, uFogEnd, dist);
       vec3 fogCol = getSkyFogColor(-viewDir);
       col = mix(col, fogCol, fogF);
 
-      // Clearer looking straight down (see fish, coral & caustics!), reflective at horizon
       float alpha = mix(0.46, 0.94, clamp(fresnel * 1.15, 0.0, 1.0));
       fragColor = vec4(col, alpha);
       return;
@@ -286,80 +275,86 @@ void main() {
     }
   }
 
-  // ==================== OPAQUE & CUTOUT PBR VOXEL PASS ====================
-  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer), -0.45);
+  // ==================== OPAQUE & CUTOUT AUTHENTIC MINECRAFT VOXEL PASS ====================
+  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer));
   if (albedoSample.a < 0.45) discard;
 
   vec3 albedo = albedoSample.rgb * vTint;
-  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer), -0.35);
+  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer));
   float roughness = clamp(pbr.r, 0.08, 0.98);
   float specularStr = pbr.g;
   float emissive = pbr.b;
   float microAO = pbr.a;
 
-  // Normal map with smooth distance attenuation (crisp micro-relief close up, clean afar)
-  vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer), -0.35).xyz * 2.0 - 1.0;
-  float bumpFade = 1.0 - smoothstep(22.0, 64.0, dist);
-  mapN.xy *= 0.92 * bumpFade;
-  mat3 TBN = computeTBN(Ngeom);
-  vec3 N = normalize(TBN * normalize(mapN));
+  // Pure flat-voxel normal on matte Minecraft blocks (sand, dirt, grass, stone, planks, leaves) -> zero blurry bump artifacts + faster FPS!
+  vec3 N = Ngeom;
+  if (specularStr > 0.14 && dist < 32.0) {
+    vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer)).xyz * 2.0 - 1.0;
+    float bumpFade = 1.0 - smoothstep(12.0, 32.0, dist);
+    mapN.xy *= 0.36 * bumpFade;
+    mat3 TBN = computeTBN(Ngeom);
+    N = normalize(TBN * normalize(mapN));
+  }
 
-  float ao = vLightFlags.x * mix(0.65, 1.0, microAO);
+  // Classic Minecraft directional cube-face shading (Top=1.0, N/S=0.88, E/W=0.78, Bottom=0.58)
+  float mcFace = Ngeom.y > 0.5 ? 1.0 : (Ngeom.y < -0.5 ? 0.58 : (abs(Ngeom.z) > 0.5 ? 0.88 : 0.78));
+
+  float ao = vLightFlags.x * mix(0.84, 1.0, microAO);
   float skyLight = vLightFlags.y;
   float blkLight = vLightFlags.z;
 
-  // Direct sunlight / moonlight with soft PCF shadow
+  // Direct sunlight / moonlight with crisp 5-tap PCF shadows
   float ndl = max(dot(N, uSunDir), 0.0);
   float geomNdl = max(dot(Ngeom, uSunDir), 0.0);
   float shadow = (geomNdl > 0.001) ? calcShadow(vShadowPos, geomNdl) : 0.0;
-  // Modulate direct sun in deep caves using skyLight so sunlight doesn't leak underground outside shadow range
   float sunReach = smoothstep(0.08, 0.45, skyLight);
-  vec3 directDiff = uSunColor * uSunIntensity * ndl * shadow * sunReach;
+  vec3 directDiff = uSunColor * uSunIntensity * ndl * shadow * sunReach * mix(0.84, 1.0, mcFace);
 
-  // Subsurface scattering translucency for leaves & foliage!
+  // Subtle foliage sunlight warmth
   vec3 sss = vec3(0.0);
   if (abs(flag - 1.0) < 0.1) {
     float backLight = pow(max(dot(-viewDir, uSunDir), 0.0), 3.0);
-    sss = albedo * uSunColor * uSunIntensity * (0.22 + 0.55 * backLight) * sunReach * mix(0.4, 1.0, shadow);
+    sss = albedo * uSunColor * uSunIntensity * (0.16 + 0.42 * backLight) * sunReach * mix(0.4, 1.0, shadow);
   }
 
-  // PBR GGX-inspired Specular highlight on wet/metallic/crystalline surfaces
-  vec3 H = normalize(uSunDir + viewDir);
-  float ndh = max(dot(N, H), 0.0);
-  float shininess = mix(140.0, 12.0, roughness * roughness);
-  float specNorm = (shininess + 8.0) / 25.13;
-  float specF = 0.04 + 0.96 * pow(1.0 - max(dot(N, viewDir), 0.0), 5.0);
-  vec3 directSpec = uSunColor * uSunIntensity * pow(ndh, shininess) * specNorm * specularStr * (0.28 + 0.72 * specF) * shadow * sunReach * ndl;
+  // Specular highlight ONLY on metallic / gem / crystal blocks (saves ALU & keeps sand/dirt/grass authentically matte!)
+  vec3 directSpec = vec3(0.0);
+  if (specularStr > 0.14 && shadow > 0.05 && ndl > 0.01) {
+    vec3 H = normalize(uSunDir + viewDir);
+    float ndh = max(dot(N, H), 0.0);
+    float shininess = mix(128.0, 14.0, roughness * roughness);
+    float specNorm = (shininess + 8.0) / 25.13;
+    directSpec = uSunColor * uSunIntensity * pow(ndh, shininess) * specNorm * specularStr * 0.55 * shadow * sunReach * ndl;
+  }
 
-  // Hemisphere Sky + Ground bounce ambient (gives crisp console-grade shadows without muddy black faces)
+  // Crisp Minecraft hemisphere ambient + directional face definition
   float hemi = N.y * 0.5 + 0.5;
-  vec3 skyBounce = mix(uGroundColor, mix(uSkyHorizon, uSkyZenith, 0.45), hemi);
-  float ambScale = mix(0.20, 0.54, uDayFactor);
-  // Subtle directional shading by face normal so shadowed faces retain crisp 3D block definition
-  float faceShade = 0.82 + 0.18 * (Ngeom.y * 0.5 + 0.5) + 0.05 * abs(Ngeom.x);
-  vec3 ambient = skyBounce * ambScale * (0.09 + 0.91 * skyLight * skyLight) * ao * faceShade;
+  vec3 skyBounce = mix(uGroundColor, mix(uSkyHorizon, uSkyZenith, 0.42), hemi);
+  float ambScale = mix(0.22, 0.62, uDayFactor);
+  vec3 ambient = skyBounce * ambScale * (0.10 + 0.90 * skyLight * skyLight) * ao * mcFace;
 
   // Warm flickering voxel torch / lantern / lava block light
   float flicker = 0.95 + 0.05 * sin(uTime * 7.5 + vWorldPos.x * 1.7 + vWorldPos.z * 2.3);
-  float blkCurve = pow(blkLight, 1.65) * flicker;
-  vec3 blockGlow = vec3(1.18, 0.68, 0.30) * blkCurve * 1.25 * (0.45 + 0.55 * ao);
+  float blkCurve = pow(blkLight, 1.6) * flicker;
+  vec3 blockGlow = vec3(1.18, 0.72, 0.34) * blkCurve * 1.25 * (0.45 + 0.55 * ao);
 
   // Real-time handheld torch / lantern dynamic point light!
   vec3 handGlow = vec3(0.0);
   if (uHandLightPower > 0.01) {
     vec3 toHand = uHandLightPos - vWorldPos;
     float hd = length(toHand);
-    float att = clamp(1.0 - hd / 11.5, 0.0, 1.0);
-    att = att * att;
-    float hNdl = max(dot(N, toHand / max(hd, 0.001)), 0.15);
-    handGlow = vec3(1.25, 0.74, 0.34) * att * hNdl * uHandLightPower * (0.94 + 0.06 * sin(uTime * 9.0));
+    if (hd < 11.5) {
+      float att = 1.0 - hd / 11.5;
+      att = att * att;
+      float hNdl = max(dot(N, toHand / max(hd, 0.001)), 0.15);
+      handGlow = vec3(1.25, 0.74, 0.34) * att * hNdl * uHandLightPower * (0.94 + 0.06 * sin(uTime * 9.0));
+    }
   }
 
-  // Combine PBR shading + HDR Emissive (triggers bloom!)
+  // Combine authentic Minecraft lighting + emissives
   vec3 color = albedo * (directDiff + ambient + blockGlow + handGlow) + directSpec + sss;
 
   // ---- REALISTIC SUBMERGED CAUSTICS & WATER DEPTH ABSORPTION ----
-  // Applies to any sunlit underwater seabed/ruin (below sea level y=32) viewed from above OR underwater!
   float subDepth = 31.92 - vWorldPos.y;
   if (subDepth > 0.0 && skyLight > 0.15) {
     float depthAtten = exp(-subDepth * 0.14);
@@ -367,7 +362,6 @@ void main() {
     vec3 caustics = calcChromaticCaustics(vWorldPos, uTime);
     float causticMask = depthAtten * upFacing * sunReach * mix(0.35, 1.0, shadow) * (0.25 + 0.85 * uDayFactor);
     color += albedo * caustics * uSunColor * 0.78 * causticMask;
-    // Physical Beer-Lambert wavelength absorption with depth below surface (red fades first -> emerald/sapphire)
     vec3 depthTint = exp(-subDepth * vec3(0.12, 0.038, 0.018));
     color *= mix(vec3(1.0), depthTint, clamp(subDepth * 0.45, 0.0, 0.92));
   }
@@ -379,9 +373,7 @@ void main() {
 
   // Volumetric Underwater Beer-Lambert Extinction + Directional Sun-Inscatter
   if (uUnderwater > 0.5) {
-    // Physical RGB absorption along view ray through water
     vec3 transmittance = exp(-dist * vec3(0.16, 0.062, 0.038));
-    // Directional sunlight forward scattering underwater (bright turquoise toward sun, deep abyssal blue away)
     float sunScatter = pow(max(dot(-viewDir, uSunDir), 0.0), 3.0);
     float camDepth = max(0.0, 32.0 - uCamPos.y);
     float depthDim = exp(-camDepth * 0.045);
@@ -389,7 +381,6 @@ void main() {
     waterInscatter *= (0.24 + 0.82 * uDayFactor) * depthDim;
     color = color * transmittance + waterInscatter * (vec3(1.0) - transmittance);
   } else {
-    // Height-aware aerial perspective fog matching the exact Rayleigh/Mie horizon!
     float fogF = smoothstep(uFogStart, uFogEnd, dist);
     fogF *= mix(1.0, 0.72, clamp((vWorldPos.y - 42.0) / 50.0, 0.0, 1.0));
     vec3 fogCol = getSkyFogColor(-viewDir);
@@ -460,22 +451,26 @@ void main() {
   float horizonBand = pow(1.0 - y, 5.0);
   sky += vec3(0.95, 0.36, 0.14) * sunsetBand * horizonBand * 0.55;
 
-  // Mie scattering halo + radiant solar disc
+  // Authentic Minecraft Square Sun & Square Moon with soft atmospheric glow!
+  vec3 sunRef = abs(uSunDir.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 sunRight = normalize(cross(sunRef, uSunDir));
+  vec3 sunUp = cross(uSunDir, sunRight);
+  float bodySq = max(abs(dot(dir, sunRight)), abs(dot(dir, sunUp)));
+
   float sunCos = max(dot(dir, uSunDir), 0.0);
-  float sunGlow = pow(sunCos, 8.0) * 0.35 + pow(sunCos, 64.0) * 0.75;
-  float sunDisc = smoothstep(0.9982, 0.9994, sunCos);
+  float sunGlow = pow(sunCos, 8.0) * 0.28 + pow(sunCos, 48.0) * 0.55;
+  float sunDisc = (dot(dir, uSunDir) > 0.0) ? (1.0 - smoothstep(0.058, 0.064, bodySq)) : 0.0;
   float sunVis = smoothstep(-0.08, 0.12, uSunDir.y);
   sky += uSunColor * sunGlow * sunVis;
-  sky += vec3(3.4, 3.0, 2.3) * sunDisc * sunVis;
+  sky += vec3(3.2, 2.95, 2.35) * sunDisc * sunVis;
 
-  // Moon disc & nocturnal silver aura (opposite sun)
   vec3 moonDir = -uSunDir;
   float moonCos = max(dot(dir, moonDir), 0.0);
   float moonVis = smoothstep(-0.06, 0.14, moonDir.y);
-  float moonHalo = pow(moonCos, 36.0) * 0.25;
-  float moonDisc = smoothstep(0.9985, 0.9993, moonCos);
+  float moonHalo = pow(moonCos, 36.0) * 0.22;
+  float moonDisc = (dot(dir, moonDir) > 0.0) ? (1.0 - smoothstep(0.048, 0.053, bodySq)) : 0.0;
   sky += vec3(0.45, 0.62, 0.88) * moonHalo * moonVis;
-  sky += vec3(1.5, 1.65, 1.95) * moonDisc * moonVis;
+  sky += vec3(1.55, 1.68, 1.95) * moonDisc * moonVis;
 
   // Procedural twinkling starfield at night!
   float nightAmt = clamp(1.0 - uDayFactor * 1.9, 0.0, 1.0) * smoothstep(0.02, 0.25, dir.y);
@@ -660,9 +655,9 @@ out vec4 fragColor;
 void main() {
   vec3 col = texture(uSceneTex, vUv).rgb;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  // Soft threshold bloom extraction (only true emissives & sun glint bloom — zero daylight haze!)
-  float knee = 0.22;
-  float thresh = 1.04;
+  // Soft threshold bloom extraction (only true emissives & sun glint bloom — zero daylight haze on sand/snow!)
+  float knee = 0.20;
+  float thresh = 1.18;
   float soft = clamp((lum - thresh + knee) / (2.0 * knee), 0.0, 1.0);
   float contrib = max(lum - thresh, soft * soft * knee) / max(lum, 0.0001);
   vec3 bloom = col * contrib;
@@ -784,14 +779,14 @@ void main() {
   // ACES Filmic Tonemapping
   col = acesFilm(col * uExposure);
 
-  // Crisp console saturation & micro-contrast pop
+  // Vibrant authentic Minecraft saturation
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(luma), col, 1.09);
+  col = mix(vec3(luma), col, 1.12);
 
-  // Subtle vignette (cleaner open edges above water, deep ocean-lens frame underwater)
+  // Clean open frame above water, deep ocean-lens frame underwater
   vec2 vig = vUv * 2.0 - 1.0;
-  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.22 : 0.11);
-  col *= clamp(v, 0.72, 1.0);
+  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.22 : 0.07);
+  col *= clamp(v, 0.76, 1.0);
 
   // Subtle red damage vignette flash
   if (uDamageFlash > 0.01) {

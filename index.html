@@ -2054,12 +2054,13 @@ function mixColor(c1, c2, t) {
   ];
 }
 
-// Compute Sobel tangent-space normal map from 32x32 height buffer (wrapped seamlessly)
-function heightToNormal(heightBuf, strength = 2.6) {
-  const out = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
-  const at = (x, y) => heightBuf[((y + TEX_SIZE) & 31) * TEX_SIZE + ((x + TEX_SIZE) & 31)];
-  for (let y = 0; y < TEX_SIZE; y++) {
-    for (let x = 0; x < TEX_SIZE; x++) {
+// Compute subtle tangent-space normal map from height buffer (wrapped seamlessly)
+function heightToNormal(heightBuf, strength = 1.15, size = TEX_SIZE) {
+  const out = new Uint8Array(size * size * 4);
+  const mask = size - 1;
+  const at = (x, y) => heightBuf[((y + size) & mask) * size + ((x + size) & mask)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
       const tl = at(x - 1, y - 1), t = at(x, y - 1), tr = at(x + 1, y - 1);
       const l = at(x - 1, y), r = at(x + 1, y);
       const bl = at(x - 1, y + 1), b = at(x, y + 1), br = at(x + 1, y + 1);
@@ -2070,7 +2071,7 @@ function heightToNormal(heightBuf, strength = 2.6) {
       let nz = 1.0;
       const inv = 1.0 / Math.hypot(nx, ny, nz);
       nx *= inv; ny *= inv; nz *= inv;
-      const idx = (y * TEX_SIZE + x) * 4;
+      const idx = (y * size + x) * 4;
       out[idx] = clamp(Math.round((nx * 0.5 + 0.5) * 255));
       out[idx + 1] = clamp(Math.round((ny * 0.5 + 0.5) * 255));
       out[idx + 2] = clamp(Math.round((nz * 0.5 + 0.5) * 255));
@@ -2080,14 +2081,14 @@ function heightToNormal(heightBuf, strength = 2.6) {
   return out;
 }
 
-// Per-layer procedural builder: returns { albedo(RGBA), height(Float32), pbr(RGBA: rough, spec, emissive, ao) }
+// Per-layer procedural builder: authentic 16x16 Minecraft pixel-art textures!
 function makeTile(layerId) {
-  const N = TEX_SIZE;
+  const N = TEX_SIZE; // 32 internal canvas -> quantized crisply to 16x16 Minecraft texels!
   const albedo = new Uint8Array(N * N * 4);
   const height = new Float32Array(N * N);
   const pbr = new Uint8Array(N * N * 4);
 
-  const set = (x, y, r, g, b, a = 255, h = 0.5, rough = 0.85, spec = 0.08, emissive = 0.0, ao = 1.0) => {
+  const set = (x, y, r, g, b, a = 255, h = 0.5, rough = 0.90, spec = 0.04, emissive = 0.0, ao = 1.0) => {
     const i = (y * N + x);
     const i4 = i * 4;
     albedo[i4] = clamp(Math.round(r));
@@ -2101,99 +2102,146 @@ function makeTile(layerId) {
     pbr[i4 + 3] = clamp(Math.round(ao * 255));
   };
 
-  // Helper generators
-  const genStoneBase = (x, y, seed, baseCol = [128, 132, 138], contrast = 28) => {
-    const n1 = fbmTile(x, y, 4, seed, 3);
-    const n2 = fbmTile(x, y, 8, seed + 91, 2);
-    const speck = thash(x >> 1, y >> 1, seed + 7) * 0.14;
-    const v = (n1 * 0.65 + n2 * 0.35 - 0.5) * contrast + (speck - 0.07) * 24;
+  // Authentic 16x16 Minecraft pixel writer (fills exact 2x2 macro-pixel cell)
+  const set16 = (gx, gy, r, g, b, a = 255, h = 0.5, rough = 0.92, spec = 0.03, emissive = 0.0, ao = 1.0) => {
+    const x0 = gx << 1, y0 = gy << 1;
+    set(x0, y0, r, g, b, a, h, rough, spec, emissive, ao);
+    set(x0 + 1, y0, r, g, b, a, h, rough, spec, emissive, ao);
+    set(x0, y0 + 1, r, g, b, a, h, rough, spec, emissive, ao);
+    set(x0 + 1, y0 + 1, r, g, b, a, h, rough, spec, emissive, ao);
+  };
+
+  // Authentic Minecraft 16x16 layered stone pixel palette (horizontal rock streaks)
+  const genStonePixel16 = (gx, gy, seed = 101, baseCol = [125, 125, 125]) => {
+    const band = thash(gx >> 1, gy, seed + 13);
+    const streak = thash((gx + ((gy & 1) * 3)) >> 2, gy, seed + 41);
+    const fine = thash(gx, gy, seed + 7);
+    const v = band * 0.45 + streak * 0.35 + fine * 0.20;
+    // Quantize cleanly into 5 classic Minecraft stone shades
+    const delta = v < 0.16 ? -24 : v < 0.38 ? -12 : v < 0.68 ? 0 : v < 0.87 ? 12 : 22;
     return {
-      r: baseCol[0] + v,
-      g: baseCol[1] + v,
-      b: baseCol[2] + v * 1.04,
-      h: 0.45 + n1 * 0.3 + n2 * 0.15,
+      r: baseCol[0] + delta,
+      g: baseCol[1] + delta,
+      b: baseCol[2] + delta,
+      h: 0.45 + (delta + 24) * 0.008,
     };
   };
 
-  const genOre = (oreCol, glowCol, seed, emissiveAmt = 0.0, specAmt = 0.72) => {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const st = genStoneBase(x, y, 101);
-        const vn = fbmTile(x, y, 8, seed, 2);
-        const cr = thash((x / 2) | 0, (y / 2) | 0, seed + 17);
-        const inVein = vn > 0.67 && cr > 0.36;
-        if (inVein) {
-          const facet = (vn - 0.67) * 3.0;
-          const c = mixColor(oreCol, glowCol, Math.min(1, facet * 1.1));
-          set(x, y, c[0], c[1], c[2], 255, 0.8 + facet * 0.2, 0.22, specAmt, emissiveAmt * (0.65 + facet * 0.35), 1.0);
+  // Legacy 32x32 helper mapped cleanly onto 16x16 pixels for workbench/furnace/carved stone
+  const genStoneBase = (x, y, seed, baseCol = [126, 126, 128]) => genStonePixel16(x >> 1, y >> 1, seed, baseCol);
+
+  // Authentic 16x16 Minecraft Ore Block (classic chunky 2-4px ore clusters embedded in stone!)
+  const genOre = (oreCol, glowCol, seed, emissiveAmt = 0.0, specAmt = 0.58) => {
+    // 6 deterministic chunky ore pocket centers on the 16x16 grid
+    const pockets = [];
+    for (let i = 0; i < 6; i++) {
+      pockets.push([
+        1 + Math.floor(thash(i, 1, seed) * 14),
+        1 + Math.floor(thash(i, 2, seed) * 14),
+      ]);
+    }
+    const isOre = (gx, gy) => {
+      for (let i = 0; i < pockets.length; i++) {
+        const dx = gx - pockets[i][0];
+        const dy = gy - pockets[i][1];
+        if (dx === 0 && dy === 0) return 2; // bright gem/ore core pixel
+        if (Math.abs(dx) + Math.abs(dy) === 1 && thash(gx, gy, seed + i * 17) > 0.38) return 1;
+        if (dx === 1 && dy === 1 && thash(gx, gy, seed + 99) > 0.58) return 1;
+      }
+      return 0;
+    };
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
+        const o = isOre(gx, gy);
+        if (o > 0) {
+          const bright = o === 2 || thash(gx, gy, seed + 73) > 0.62;
+          const c = bright ? glowCol : oreCol;
+          set16(gx, gy, c[0], c[1], c[2], 255, bright ? 0.72 : 0.62, 0.32, specAmt, emissiveAmt * (bright ? 1.0 : 0.65), 1.0);
         } else {
-          set(x, y, st.r, st.g, st.b, 255, st.h, 0.84, 0.10, 0.0, 0.94);
+          const st = genStonePixel16(gx, gy, 101);
+          const nearOre = isOre((gx + 1) & 15, gy) || isOre((gx + 15) & 15, gy) || isOre(gx, (gy + 1) & 15) || isOre(gx, (gy + 15) & 15);
+          const rim = nearOre ? 0.86 : 1.0;
+          set16(gx, gy, st.r * rim, st.g * rim, st.b * rim, 255, st.h, 0.90, 0.04, 0.0, nearOre ? 0.88 : 0.96);
         }
       }
     }
   };
 
+  // Authentic 16x16 Minecraft Log Bark (chunky vertical bark ridges & classic Birch horizontal dashes!)
   const genLogBark = (dark, mid, light, seed, birch = false) => {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
         if (birch) {
-          const n = fbmTile(x, y, 4, seed, 3);
-          const streak = fbmTile(x * 0.4, y * 2.5, 4, seed + 55, 2);
-          const mark = streak > 0.72 && (y % 7 < 2 || y % 11 === 4);
-          const col = mark ? [42, 44, 48] : mixColor(mid, light, n);
-          set(x, y, col[0], col[1], col[2], 255, mark ? 0.3 : 0.6 + n * 0.2, mark ? 0.92 : 0.78, 0.08, 0, mark ? 0.72 : 1.0);
-        } else {
-          const ridge = Math.sin((x / N) * Math.PI * 12 + fbmTile(x, y, 4, seed, 2) * 3.5) * 0.5 + 0.5;
-          const fine = fbmTile(x, y * 0.5, 8, seed + 23, 2);
-          const t = ridge * 0.65 + fine * 0.35;
-          const c = t < 0.42 ? mixColor(dark, mid, t / 0.42) : mixColor(mid, light, (t - 0.42) / 0.58);
-          set(x, y, c[0], c[1], c[2], 255, 0.2 + t * 0.7, 0.88, 0.06, 0, 0.75 + t * 0.25);
-        }
-      }
-    }
-  };
-
-  const genLeaves = (cDark, cMid, cBright, seed, blossom = false) => {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const n1 = fbmTile(x, y, 8, seed, 3);
-        const n2 = tileNoise(x * 0.35, y * 0.35, 16, seed + 41);
-        const hole = n1 < 0.27 && n2 < 0.42;
-        if (hole) {
-          set(x, y, cDark[0], cDark[1], cDark[2], 0, 0.1, 0.9, 0.04, 0, 0.6);
-        } else {
-          const t = Math.min(1, Math.max(0, (n1 - 0.25) * 1.45));
-          let c = t < 0.5 ? mixColor(cDark, cMid, t * 2) : mixColor(cMid, cBright, (t - 0.5) * 2);
-          if (blossom && thash(x >> 1, y >> 1, seed + 88) > 0.82) {
-            c = [255, 228, 240];
+          const baseH = thash(gx, gy, seed);
+          const streak = thash(gx >> 2, gy, seed + 55);
+          const isKnot = (streak > 0.82 && (gy % 3 !== 1)) || (thash(gx >> 1, gy, seed + 91) > 0.90);
+          if (isKnot) {
+            const deep = thash(gx, gy, seed + 123) > 0.45;
+            const c = deep ? [38, 38, 40] : [76, 74, 70];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.35, 0.94, 0.02, 0, 0.82);
+          } else {
+            const c = baseH < 0.25 ? [214, 210, 200] : baseH < 0.72 ? [232, 229, 220] : [244, 242, 236];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.58, 0.88, 0.03, 0, 0.98);
           }
-          set(x, y, c[0], c[1], c[2], 255, 0.35 + t * 0.6, 0.72, 0.12, 0, 0.7 + t * 0.3);
+        } else {
+          // Iconic chunky vertical pixelated bark grooves
+          const colBase = ((gx + ((gy >> 2) & 1)) % 4);
+          const h = thash(gx, gy >> 1, seed);
+          const fine = thash(gx, gy, seed + 31);
+          const t = (colBase === 0 || (colBase === 2 && h < 0.42)) ? 0.0
+            : (colBase === 1 && fine > 0.45) || fine > 0.76 ? 1.0 : 0.5;
+          const c = t < 0.25 ? dark : t > 0.75 ? light : mid;
+          const jitter = (fine - 0.5) * 14;
+          set16(gx, gy, c[0] + jitter, c[1] + jitter, c[2] + jitter, 255, 0.35 + t * 0.35, 0.92, 0.02, 0, 0.82 + t * 0.18);
         }
       }
     }
   };
 
-  const genBrickPattern = (brickCols, mortarCol, seed, mossy = false, rough = 0.82, spec = 0.12) => {
-    for (let y = 0; y < N; y++) {
-      const row = (y / 8) | 0;
-      const offset = (row & 1) ? 8 : 0;
-      const ly = y & 7;
-      for (let x = 0; x < N; x++) {
-        const bx = (x + offset) & 15;
-        const brickIdx = (((x + offset) >> 4) + row * 7) & 3;
-        const isMortar = ly === 0 || bx === 0;
-        const n = fbmTile(x, y, 8, seed, 2);
-        const mossN = mossy ? fbmTile(x, y, 4, seed + 77, 3) : 0;
-        if (mossy && mossN > 0.62) {
-          const mc = mixColor([62, 102, 48], [96, 140, 62], (mossN - 0.62) * 2.5);
-          set(x, y, mc[0], mc[1], mc[2], 255, 0.68, 0.9, 0.05, 0, 0.9);
-        } else if (isMortar) {
-          set(x, y, mortarCol[0] + n * 10, mortarCol[1] + n * 10, mortarCol[2] + n * 10, 255, 0.18, 0.95, 0.04, 0, 0.62);
+  // Authentic 16x16 Minecraft Leaves (crunchy pixel leaf clusters with crisp 1-pixel gaps!)
+  const genLeaves = (cDark, cMid, cBright, seed, blossom = false) => {
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
+        const h1 = thash(gx, gy, seed);
+        const h2 = thash((gx + 1) >> 1, (gy + 1) >> 1, seed + 41);
+        // Classic Minecraft airy foliage cutouts (~20% crisp square holes)
+        const hole = (h1 < 0.22 && h2 < 0.75) || (h1 < 0.14);
+        if (hole) {
+          set16(gx, gy, cDark[0], cDark[1], cDark[2], 0, 0.2, 0.92, 0.02, 0, 0.7);
         } else {
-          const bevel = (ly === 1 || bx === 1) ? 14 : (ly === 7 || bx === 15) ? -14 : 0;
+          const v = h1 * 0.65 + h2 * 0.35;
+          let c = v < 0.44 ? cDark : v < 0.76 ? cMid : cBright;
+          if (blossom && h1 > 0.82) c = [255, 228, 240];
+          const j = (thash(gx, gy, seed + 77) - 0.5) * 14;
+          set16(gx, gy, c[0] + j, c[1] + j, c[2] + j, 255, 0.42 + v * 0.3, 0.90, 0.02, 0, 0.80 + v * 0.20);
+        }
+      }
+    }
+  };
+
+  // Authentic 16x16 Minecraft Bricks / Stone Bricks (crisp 1-pixel mortar + textured brick faces!)
+  const genBrickPattern = (brickCols, mortarCol, seed, mossy = false, rough = 0.88, spec = 0.05) => {
+    for (let gy = 0; gy < 16; gy++) {
+      const row = gy >> 2; // 4 rows of 4px tall bricks
+      const offset = (row & 1) ? 4 : 0;
+      const ly = gy & 3;
+      for (let gx = 0; gx < 16; gx++) {
+        const bx = (gx + offset) & 7;
+        const brickIdx = (((gx + offset) >> 3) + row * 3) & 3;
+        const isMortar = ly === 3 || bx === 7;
+        const h = thash(gx, gy, seed);
+        const mossH = mossy ? thash(gx >> 1, gy >> 1, seed + 77) * 0.6 + h * 0.4 : 0;
+        if (mossy && mossH > 0.66) {
+          const mc = mossH > 0.80 ? [102, 146, 62] : [68, 108, 48];
+          set16(gx, gy, mc[0], mc[1], mc[2], 255, 0.58, 0.94, 0.02, 0, 0.92);
+        } else if (isMortar) {
+          const j = (h - 0.5) * 10;
+          set16(gx, gy, mortarCol[0] + j, mortarCol[1] + j, mortarCol[2] + j, 255, 0.25, 0.95, 0.02, 0, 0.72);
+        } else {
+          const bevel = (ly === 0 || bx === 0) ? 10 : (ly === 2 || bx === 6) ? -8 : 0;
           const bc = brickCols[brickIdx % brickCols.length];
-          const grain = (n - 0.5) * 24;
-          set(x, y, bc[0] + grain + bevel, bc[1] + grain + bevel, bc[2] + grain + bevel, 255, 0.65 + (bevel > 0 ? 0.12 : 0) + n * 0.15, rough, spec, 0, 0.96);
+          const grain = (h - 0.5) * 20;
+          set16(gx, gy, bc[0] + grain + bevel, bc[1] + grain + bevel, bc[2] + grain + bevel, 255, 0.58 + (bevel > 0 ? 0.08 : 0), rough, spec, 0, 0.96);
         }
       }
     }
@@ -2226,22 +2274,17 @@ function makeTile(layerId) {
       }
     }
     if (kind === 'grass') {
+      // Iconic blocky 16x16 Minecraft tall grass tuft!
       const blades = [
-        [4, 24, 1], [8, 28, -1], [12, 22, 1], [16, 29, 0], [20, 25, -1], [24, 27, 1], [28, 21, -1],
-        [6, 17, 1], [14, 19, -1], [22, 18, 1], [26, 15, -1],
+        [1, 8, 0], [3, 12, 1], [5, 10, -1], [7, 14, 0], [9, 11, 1], [11, 13, -1], [13, 9, 0], [14, 7, -1],
       ];
       for (const [bx, bh, lean] of blades) {
         for (let i = 0; i < bh; i++) {
-          const py = N - 1 - i;
-          const px = Math.round(bx + lean * (i / bh) * 3.5);
-          if (px >= 0 && px < N && py >= 0 && py < N) {
-            const t = i / bh;
-            const bright = 148 + t * 88;
-            set(px, py, bright * 0.92, bright, bright * 0.88, 255, 0.4 + t * 0.4, 0.75, 0.1, 0, 0.75 + t * 0.25);
-            if (i < bh * 0.55 && px + 1 < N) {
-              set(px + 1, py, bright * 0.82, bright * 0.9, bright * 0.78, 255, 0.35 + t * 0.4, 0.75, 0.1, 0, 0.7 + t * 0.25);
-            }
-          }
+          const gy = 15 - i;
+          const gx = Math.max(0, Math.min(15, bx + Math.round(lean * (i / bh) * 1.4)));
+          const t = i / bh;
+          const v = 132 + Math.floor(t * 86);
+          set16(gx, gy, v * 0.90, v, v * 0.84, 255, 0.5, 0.94, 0.02, 0, 0.82 + t * 0.18);
         }
       }
       return;
@@ -2329,189 +2372,234 @@ function makeTile(layerId) {
 
   switch (layerId) {
     case TEX.GRASS_TOP: {
-      // Crisp lush high-detail grass pattern (tinted by biome in shader!)
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n1 = fbmTile(x, y, 8, 11, 3);
-          const tuft = thash(x >> 1, y >> 1, 19);
-          const fine = thash(x, y, 29);
-          const v = 148 + n1 * 48 + (tuft - 0.5) * 42 + (fine - 0.5) * 26;
-          set(x, y, v * 0.90, v, v * 0.84, 255, 0.35 + tuft * 0.45 + fine * 0.2, 0.88, 0.06, 0, 0.78 + tuft * 0.22);
+      // Authentic 16x16 Minecraft speckled grass top (greyscale-neutral for vibrant biome tint!)
+      const shades = [138, 152, 166, 178, 192, 206, 126, 218];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 19);
+          const clump = thash(gx >> 1, gy >> 1, 11);
+          const idx = Math.min(shades.length - 1, Math.floor((h * 0.72 + clump * 0.28) * shades.length));
+          const v = shades[idx];
+          set16(gx, gy, v * 0.94, v, v * 0.90, 255, 0.44 + h * 0.16, 0.94, 0.02, 0, 0.88 + h * 0.12);
         }
       }
       break;
     }
     case TEX.GRASS_SIDE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const overhang = 5 + Math.floor(fbmTile(x, 0, 8, 31, 2) * 6);
-          const n = fbmTile(x, y, 8, 43, 3);
-          if (y < overhang) {
-            const edge = y === overhang - 1 ? 0.8 : 1.0;
-            // Slight baked lush green on grass side overhang
-            set(x, y, (88 + n * 42) * edge, (148 + n * 52) * edge, (62 + n * 24) * edge, 255, 0.72 + n * 0.2, 0.86, 0.06, 0, edge);
+      // Iconic Minecraft 16x16 hanging pixelated grass fringe over coarse dirt!
+      const fringe = [3, 4, 3, 2, 4, 5, 3, 2, 3, 4, 5, 3, 2, 4, 3, 4];
+      const dirtPal = [[134, 96, 67], [118, 82, 54], [148, 108, 74], [98, 67, 44], [126, 89, 60]];
+      const grassPal = [[102, 166, 60], [122, 186, 74], [86, 146, 50], [136, 196, 84]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const over = fringe[gx];
+          const h = thash(gx, gy, 43);
+          if (gy < over) {
+            const c = grassPal[Math.floor(h * grassPal.length) % grassPal.length];
+            const lip = gy === over - 1 ? 0.86 : 1.0;
+            set16(gx, gy, c[0] * lip, c[1] * lip, c[2] * lip, 255, 0.62, 0.93, 0.02, 0, lip);
           } else {
-            const pebble = thash(x >> 1, y >> 1, 51) > 0.88;
-            const c = pebble ? [132, 122, 108] : mixColor([102, 71, 46], [142, 102, 68], n);
-            set(x, y, c[0], c[1], c[2], 255, pebble ? 0.68 : 0.35 + n * 0.3, 0.92, 0.04, 0, y === overhang ? 0.72 : 0.94);
+            const pebble = thash(gx, gy, 51) > 0.91;
+            const c = pebble ? [138, 134, 128] : dirtPal[Math.floor(h * dirtPal.length) % dirtPal.length];
+            const shad = gy === over ? 0.82 : 1.0;
+            set16(gx, gy, c[0] * shad, c[1] * shad, c[2] * shad, 255, pebble ? 0.58 : 0.45, 0.95, 0.02, 0, shad);
           }
         }
       }
       break;
     }
     case TEX.DIRT: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 67, 3);
-          const pebble = thash(x >> 1, y >> 1, 71) > 0.89;
-          const c = pebble ? [134, 124, 112] : mixColor([98, 68, 44], [145, 104, 68], n);
-          set(x, y, c[0], c[1], c[2], 255, pebble ? 0.7 : 0.35 + n * 0.35, 0.92, 0.04, 0, 0.85 + n * 0.15);
+      // Iconic coarse 16x16 Minecraft Dirt with earthy brown pixel clods & grey stone flecks
+      const dirtPal = [[134, 96, 67], [118, 82, 54], [148, 108, 74], [98, 67, 44], [126, 89, 60], [108, 74, 49]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 67);
+          const pebble = thash(gx, gy, 71) > 0.90;
+          const c = pebble ? [140, 136, 130] : dirtPal[Math.floor(h * dirtPal.length) % dirtPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, pebble ? 0.60 : 0.44 + h * 0.14, 0.95, 0.02, 0, 0.90 + h * 0.10);
         }
       }
       break;
     }
     case TEX.STONE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const s = genStoneBase(x, y, 101, [132, 136, 143], 36);
-          const crack = fbmTile(x, y * 1.4, 4, 113, 2);
-          const isCrack = Math.abs(crack - 0.5) < 0.025;
-          const k = isCrack ? 0.75 : 1.0;
-          set(x, y, s.r * k, s.g * k, s.b * k, 255, isCrack ? 0.2 : s.h, 0.84, 0.12, 0, isCrack ? 0.65 : 0.96);
+      // Authentic 16x16 Minecraft horizontal-streaked grey stone
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const s = genStonePixel16(gx, gy, 101, [126, 126, 126]);
+          set16(gx, gy, s.r, s.g, s.b, 255, s.h, 0.90, 0.04, 0, 0.95);
         }
       }
       break;
     }
     case TEX.COBBLESTONE: {
-      // Rounded cellular cobblestone blocks with mortar seams
-      const pts = [];
-      for (let i = 0; i < 14; i++) {
-        pts.push([thash(i, 1, 201) * N, thash(i, 2, 201) * N, 108 + thash(i, 3, 201) * 44]);
-      }
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          let d1 = 999, d2 = 999, col = 128;
+      // Iconic 16x16 Minecraft chunky cobblestone with crisp 1px dark mortar & bright highlights!
+      const pts = [
+        [2, 2, 136], [7, 2, 118], [13, 2, 130],
+        [1, 6, 114], [6, 6, 142], [11, 6, 122], [15, 6, 132],
+        [3, 10, 138], [9, 10, 116], [14, 10, 128],
+        [1, 14, 124], [6, 14, 112], [11, 14, 140], [15, 14, 120],
+      ];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          let d1 = 999, d2 = 999, col = 124, bestX = 0, bestY = 0;
           for (const [px, py, pc] of pts) {
-            let dx = Math.abs(x - px); if (dx > N / 2) dx = N - dx;
-            let dy = Math.abs(y - py); if (dy > N / 2) dy = N - dy;
-            const d = Math.hypot(dx, dy);
-            if (d < d1) { d2 = d1; d1 = d; col = pc; } else if (d < d2) { d2 = d; }
+            let dx = gx - px; if (dx > 8) dx -= 16; if (dx < -8) dx += 16;
+            let dy = gy - py; if (dy > 8) dy -= 16; if (dy < -8) dy += 16;
+            const d = Math.abs(dx) * 0.85 + Math.abs(dy) * 1.05;
+            if (d < d1) { d2 = d1; d1 = d; col = pc; bestX = dx; bestY = dy; } else if (d < d2) { d2 = d; }
           }
           const edge = d2 - d1;
-          const n = fbmTile(x, y, 8, 211, 2);
-          if (edge < 1.15) {
-            set(x, y, 66 + n * 16, 68 + n * 16, 72 + n * 16, 255, 0.15, 0.95, 0.04, 0, 0.58);
+          const h = thash(gx, gy, 211);
+          if (edge < 0.72) {
+            const mv = 66 + Math.floor(h * 18);
+            set16(gx, gy, mv, mv, mv, 255, 0.22, 0.95, 0.02, 0, 0.68);
           } else {
-            const dome = Math.min(1, (edge - 1.15) / 3.5);
-            const v = col + (n - 0.5) * 26 + dome * 12;
-            set(x, y, v, v * 1.01, v * 1.03, 255, 0.4 + dome * 0.48 + n * 0.1, 0.86, 0.1, 0, 0.82 + dome * 0.18);
+            const hi = (bestY <= -0.5 || bestX <= -0.5) ? 16 : (bestY >= 1.0 ? -12 : 0);
+            const v = col + hi + Math.floor((h - 0.5) * 18);
+            set16(gx, gy, v, v, v, 255, 0.56 + (hi > 0 ? 0.10 : 0), 0.92, 0.03, 0, 0.92);
           }
         }
       }
       break;
     }
     case TEX.SAND: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const ripple = Math.sin((y / N) * Math.PI * 6 + Math.sin((x / N) * Math.PI * 2) * 1.2) * 0.5 + 0.5;
-          const grain = thash(x, y, 301) * 0.14;
-          const n = fbmTile(x, y, 8, 307, 2);
-          const t = ripple * 0.45 + n * 0.4 + grain;
-          const c = mixColor([206, 184, 134], [242, 224, 174], Math.min(1, t));
-          set(x, y, c[0], c[1], c[2], 255, 0.35 + ripple * 0.32 + grain, 0.78, 0.18, 0, 0.92 + ripple * 0.08);
+      // Authentic coarse, chunky 16x16 pixelated Minecraft Sand (bold grainy contrast that never washes out in noon sun!)
+      const sandPal = [
+        [152, 132, 86],  // bold dark coarse pebble grain
+        [176, 156, 108], // warm ochre shadow grain
+        [198, 181, 130], // classic Minecraft sand midtone
+        [214, 199, 148], // warm light sand grain
+        [228, 216, 166], // bright pale quartz grain
+        [238, 229, 184], // crisp sunlit quartz speck
+      ];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h1 = thash(gx, gy, 301);
+          const h2 = thash((gx + (gy & 1)) >> 1, gy, 307);
+          const v = h1 * 0.78 + h2 * 0.22;
+          let idx;
+          if (v < 0.16) idx = 0;
+          else if (v < 0.36) idx = 1;
+          else if (v < 0.60) idx = 2;
+          else if (v < 0.80) idx = 3;
+          else if (v < 0.93) idx = 4;
+          else idx = 5;
+          const c = sandPal[idx];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.44 + idx * 0.035, 0.96, 0.02, 0, 0.90 + idx * 0.02);
         }
       }
       break;
     }
     case TEX.RED_SAND: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const ripple = Math.sin((y / N) * Math.PI * 6 + Math.cos((x / N) * Math.PI * 2)) * 0.5 + 0.5;
-          const grain = thash(x, y, 313) * 0.14;
-          const c = mixColor([178, 92, 52], [220, 132, 78], Math.min(1, ripple * 0.65 + grain));
-          set(x, y, c[0], c[1], c[2], 255, 0.35 + ripple * 0.32, 0.8, 0.14, 0, 0.94);
+      // Authentic coarse 16x16 pixelated Minecraft Red Sand
+      const redPal = [
+        [136, 60, 16],
+        [162, 78, 22],
+        [184, 96, 30],
+        [202, 110, 38],
+        [218, 128, 52],
+        [232, 146, 68],
+      ];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h1 = thash(gx, gy, 313);
+          const h2 = thash((gx + (gy & 1)) >> 1, gy, 317);
+          const v = h1 * 0.78 + h2 * 0.22;
+          const idx = v < 0.16 ? 0 : v < 0.36 ? 1 : v < 0.60 ? 2 : v < 0.80 ? 3 : v < 0.93 ? 4 : 5;
+          const c = redPal[idx];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.44 + idx * 0.035, 0.96, 0.02, 0, 0.90 + idx * 0.02);
         }
       }
       break;
     }
     case TEX.SANDSTONE_TOP: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 331, 3);
-          const c = mixColor([204, 182, 132], [234, 215, 166], n);
-          set(x, y, c[0], c[1], c[2], 255, 0.45 + n * 0.3, 0.85, 0.1, 0, 0.95);
+      const ssPal = [[206, 191, 142], [220, 207, 160], [232, 221, 178], [194, 178, 129]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const border = gx === 0 || gy === 0 || gx === 15 || gy === 15;
+          const h = thash(gx, gy, 331);
+          const c = border ? [196, 180, 132] : ssPal[Math.floor(h * ssPal.length) % ssPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, border ? 0.56 : 0.48 + h * 0.08, 0.92, 0.03, 0, 0.96);
         }
       }
       break;
     }
     case TEX.SANDSTONE_SIDE: {
-      for (let y = 0; y < N; y++) {
-        const band = Math.sin(y * 0.65) * 0.5 + 0.5;
-        const carved = y >= 4 && y <= 10;
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 347, 2);
-          const glyph = carved && ((x % 8 === 0) || (y === 4) || (y === 10));
-          const c = mixColor([192, 168, 118], [232, 212, 162], band * 0.6 + n * 0.4);
-          const k = glyph ? 0.78 : 1.0;
-          set(x, y, c[0] * k, c[1] * k, c[2] * k, 255, glyph ? 0.25 : 0.55 + band * 0.2, 0.84, 0.1, 0, glyph ? 0.72 : 0.96);
+      // Iconic Minecraft Sandstone side: smooth upper cap + dark recess line + coarse speckled strata
+      const sandPal = [[194, 178, 129], [212, 198, 150], [224, 212, 166], [236, 226, 184]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 347);
+          if (gy < 3) {
+            const c = gy === 0 ? [232, 222, 178] : [220, 208, 162];
+            set16(gx, gy, c[0] + (h - 0.5) * 10, c[1] + (h - 0.5) * 10, c[2] + (h - 0.5) * 8, 255, 0.62, 0.90, 0.03, 0, 0.98);
+          } else if (gy === 3) {
+            const c = (gx % 4 === 0) ? [172, 155, 108] : [188, 172, 124];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.34, 0.94, 0.02, 0, 0.82);
+          } else {
+            const band = (gy === 8 || gy === 12) ? -10 : 0;
+            const c = sandPal[Math.floor(h * sandPal.length) % sandPal.length];
+            set16(gx, gy, c[0] + band, c[1] + band, c[2] + band, 255, 0.48 + h * 0.1, 0.94, 0.02, 0, 0.95);
+          }
         }
       }
       break;
     }
     case TEX.SANDSTONE_BRICKS:
-      genBrickPattern([[218, 198, 148], [226, 206, 156], [208, 186, 138]], [156, 134, 96], 353, false, 0.84, 0.1);
+      genBrickPattern([[218, 204, 156], [228, 214, 166], [208, 192, 144]], [162, 146, 104], 353, false, 0.90, 0.04);
       break;
     case TEX.WATER: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const w = Math.sin((x + y) * 0.4) * 0.5 + 0.5;
-          const n = fbmTile(x, y, 4, 389, 2);
-          const c = mixColor([24, 118, 168], [56, 174, 214], w * 0.5 + n * 0.5);
-          set(x, y, c[0], c[1], c[2], 210, 0.4 + w * 0.3 + n * 0.2, 0.08, 0.92, 0, 1);
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 389);
+          const c = mixColor([36, 108, 198], [68, 148, 232], h * 0.6 + ((gx + gy) & 1) * 0.25);
+          set16(gx, gy, c[0], c[1], c[2], 205, 0.45 + h * 0.15, 0.08, 0.92, 0, 1);
         }
       }
       break;
     }
     case TEX.OAK_LOG_SIDE:
-      genLogBark([72, 49, 30], [108, 76, 46], [138, 102, 66], 401);
+      genLogBark([76, 54, 32], [108, 80, 48], [134, 102, 64], 401);
       break;
     case TEX.SPRUCE_LOG_SIDE:
-      genLogBark([46, 31, 21], [72, 50, 34], [96, 68, 46], 409);
+      genLogBark([46, 31, 20], [68, 48, 32], [90, 64, 42], 409);
       break;
     case TEX.BIRCH_LOG_SIDE:
-      genLogBark([40, 42, 44], [214, 210, 200], [244, 240, 232], 419, true);
+      genLogBark([40, 42, 44], [218, 214, 204], [244, 242, 236], 419, true);
       break;
     case TEX.SAKURA_LOG_SIDE:
       genLogBark([62, 34, 42], [96, 56, 64], [126, 78, 86], 421);
       break;
     case TEX.JUNGLE_LOG_SIDE:
-      genLogBark([68, 56, 34], [102, 84, 52], [122, 108, 66], 431);
+      genLogBark([68, 56, 34], [100, 82, 50], [124, 106, 64], 431);
       break;
     case TEX.OAK_LOG_TOP: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const dx = x - 15.5, dy = y - 15.5;
-          const r = Math.hypot(dx, dy);
-          const n = fbmTile(x, y, 8, 439, 2);
-          if (r > 13.5) {
-            set(x, y, 82 + n * 24, 56 + n * 18, 34 + n * 12, 255, 0.72, 0.9, 0.05, 0, 0.82);
+      // Iconic 16x16 Minecraft Log End: 1px dark bark border + concentric blocky growth rings
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const d = Math.max(Math.abs(gx - 7.5), Math.abs(gy - 7.5));
+          const h = thash(gx, gy, 439);
+          if (d > 6.6) {
+            const c = h > 0.5 ? [98, 72, 42] : [76, 54, 32];
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.62, 0.92, 0.02, 0, 0.86);
           } else {
-            const ring = Math.sin(r * 2.1 + n * 2.4) * 0.5 + 0.5;
-            const c = mixColor([144, 108, 68], [198, 162, 114], ring);
-            set(x, y, c[0], c[1], c[2], 255, 0.5 + ring * 0.25, 0.82, 0.08, 0, 0.94);
+            const ring = (Math.floor(d) & 1) === 0;
+            const c = ring ? [184, 152, 102] : [156, 122, 78];
+            const j = (h - 0.5) * 14;
+            set16(gx, gy, c[0] + j, c[1] + j, c[2] + j, 255, 0.52, 0.88, 0.03, 0, 0.96);
           }
         }
       }
       break;
     }
     case TEX.OAK_LEAVES:
-      genLeaves([116, 134, 108], [166, 186, 152], [218, 236, 198], 449); // Neutral bright for biome tint
+      genLeaves([118, 134, 110], [168, 186, 154], [218, 234, 200], 449); // Neutral bright for biome tint
       break;
     case TEX.BIRCH_LEAVES:
-      genLeaves([124, 146, 112], [176, 200, 158], [228, 246, 204], 457);
+      genLeaves([124, 146, 112], [176, 198, 158], [226, 244, 204], 457);
       break;
     case TEX.SPRUCE_LEAVES:
-      genLeaves([28, 62, 46], [48, 94, 68], [76, 128, 92], 461);
+      genLeaves([32, 66, 48], [52, 96, 68], [76, 128, 92], 461);
       break;
     case TEX.SAKURA_LEAVES:
       genLeaves([198, 106, 142], [238, 152, 186], [255, 206, 226], 467, true);
@@ -2520,92 +2608,105 @@ function makeTile(layerId) {
       genLeaves([152, 48, 26], [214, 102, 34], [248, 182, 54], 479);
       break;
     case TEX.JUNGLE_LEAVES:
-      genLeaves([26, 92, 38], [52, 142, 54], [94, 188, 76], 487);
+      genLeaves([28, 94, 40], [54, 144, 56], [94, 188, 76], 487);
       break;
     case TEX.OAK_PLANKS: {
-      for (let y = 0; y < N; y++) {
-        const plank = (y >> 3);
-        const ly = y & 7;
-        const seamX = (plank & 1) ? 16 : 6;
-        for (let x = 0; x < N; x++) {
-          const isSeam = ly === 0 || x === seamX;
-          const grain = Math.sin(x * 0.45 + fbmTile(x * 0.5, y * 1.5, 4, 503 + plank * 13, 2) * 5.0) * 0.5 + 0.5;
-          const tint = [0, 8, -7, 4][plank & 3];
+      // Iconic 16x16 Minecraft Oak Planks: 4 exact 4px boards + crisp dark seams + staggered joints!
+      const joints = [3, 11, 7, 14];
+      const plankTints = [0, 6, -6, 3];
+      for (let gy = 0; gy < 16; gy++) {
+        const board = gy >> 2;
+        const ly = gy & 3;
+        const jx = joints[board];
+        const pt = plankTints[board];
+        for (let gx = 0; gx < 16; gx++) {
+          const isSeam = ly === 3 || gx === jx;
+          const h = thash(gx, gy, 503);
+          const streak = thash(gx >> 1, gy, 509);
           if (isSeam) {
-            set(x, y, 96, 66, 38, 255, 0.2, 0.92, 0.05, 0, 0.65);
+            set16(gx, gy, 104 + (h - 0.5) * 10, 76 + (h - 0.5) * 8, 44 + (h - 0.5) * 6, 255, 0.28, 0.94, 0.02, 0, 0.74);
           } else {
-            const bevel = ly === 1 ? 10 : ly === 7 ? -10 : 0;
-            const c = mixColor([148, 108, 64], [186, 142, 88], grain);
-            set(x, y, c[0] + tint + bevel, c[1] + tint + bevel, c[2] + tint * 0.7 + bevel, 255, 0.58 + grain * 0.16, 0.76, 0.12, 0, 0.96);
+            const bevel = ly === 0 ? 12 : ly === 2 ? -8 : 0;
+            const c = streak < 0.35 ? [146, 114, 66] : streak < 0.75 ? [164, 132, 78] : [182, 146, 90];
+            const j = (h - 0.5) * 12;
+            set16(gx, gy, c[0] + pt + bevel + j, c[1] + pt + bevel + j, c[2] + pt * 0.7 + bevel + j, 255, 0.56, 0.86, 0.04, 0, 0.96);
           }
         }
       }
       break;
     }
     case TEX.SNOW_TOP: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 521, 3);
-          const sparkle = thash(x, y, 523) > 0.94 ? 1 : 0;
-          const v = 228 + n * 24;
-          set(x, y, v * 0.96, v * 0.99, Math.min(255, v * 1.04), 255, 0.5 + n * 0.35, sparkle ? 0.18 : 0.72, sparkle ? 0.85 : 0.2, 0, 0.97);
+      const snowPal = [[234, 244, 248], [244, 250, 254], [224, 238, 244], [250, 254, 255]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 521);
+          const c = snowPal[Math.floor(h * snowPal.length) % snowPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.54 + h * 0.08, 0.88, 0.06, 0, 0.98);
         }
       }
       break;
     }
     case TEX.SNOW_SIDE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const overhang = 7 + Math.floor(fbmTile(x, 0, 8, 541, 2) * 6);
-          const n = fbmTile(x, y, 8, 547, 3);
-          if (y < overhang) {
-            set(x, y, 224 + n * 24, 234 + n * 18, 248, 255, 0.76 + n * 0.15, 0.68, 0.22, 0, y === overhang - 1 ? 0.82 : 1.0);
+      const fringe = [4, 5, 4, 3, 5, 6, 4, 3, 4, 5, 6, 4, 3, 5, 4, 5];
+      const dirtPal = [[134, 96, 67], [118, 82, 54], [148, 108, 74], [98, 67, 44]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const over = fringe[gx];
+          const h = thash(gx, gy, 547);
+          if (gy < over) {
+            const c = gy === over - 1 ? [216, 232, 242] : (h > 0.5 ? [244, 250, 255] : [232, 244, 250]);
+            set16(gx, gy, c[0], c[1], c[2], 255, 0.64, 0.88, 0.06, 0, 0.98);
           } else {
-            const c = mixColor([98, 72, 52], [136, 102, 74], n);
-            set(x, y, c[0], c[1], c[2], 255, 0.35 + n * 0.3, 0.92, 0.05, 0, y === overhang ? 0.72 : 0.94);
+            const c = dirtPal[Math.floor(h * dirtPal.length) % dirtPal.length];
+            const sh = gy === over ? 0.82 : 1.0;
+            set16(gx, gy, c[0] * sh, c[1] * sh, c[2] * sh, 255, 0.45, 0.95, 0.02, 0, sh);
           }
         }
       }
       break;
     }
     case TEX.ICE: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 4, 557, 3);
-          const streak = Math.abs(((x - y + 32) % 16) - 4) < 1.3;
-          const c = streak ? [215, 245, 255] : mixColor([124, 198, 238], [184, 232, 252], n);
-          set(x, y, c[0], c[1], c[2], 205, 0.5 + n * 0.25, 0.1, 0.85, 0, 1);
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 557);
+          const streak = ((gx + gy) % 8 === 2) && gx > 1 && gx < 14;
+          const c = streak ? [210, 242, 255] : (h > 0.5 ? [144, 202, 246] : [126, 188, 238]);
+          set16(gx, gy, c[0], c[1], c[2], 205, 0.52, 0.14, 0.80, 0, 1);
         }
       }
       break;
     }
     case TEX.BEDROCK: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 8, 563, 3);
-          const v = 24 + n * 58;
-          set(x, y, v, v, v * 1.06, 255, n, 0.92, 0.12, 0, 0.7 + n * 0.3);
+      // Iconic ultra-high-contrast 16x16 Minecraft Bedrock mosaic
+      const brPal = [22, 36, 54, 78, 108, 134, 42, 28];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 563);
+          const c = brPal[Math.floor(h * brPal.length) % brPal.length];
+          set16(gx, gy, c, c, c + 2, 255, 0.35 + h * 0.4, 0.95, 0.04, 0, 0.78 + h * 0.22);
         }
       }
       break;
     }
     case TEX.GRAVEL: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const g = thash(x >> 1, y >> 1, 577);
-          const n = fbmTile(x, y, 8, 587, 2);
-          const v = 92 + g * 58 + (n - 0.5) * 20;
-          set(x, y, v, v * 0.98, v * 0.96, 255, 0.3 + g * 0.55, 0.9, 0.08, 0, 0.8 + g * 0.2);
+      // Iconic crunchy 16x16 Minecraft Gravel pebbles
+      const grPal = [[88, 85, 84], [112, 109, 106], [134, 130, 126], [156, 152, 148], [174, 170, 164], [128, 118, 110]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 577);
+          const c = grPal[Math.floor(h * grPal.length) % grPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.4 + h * 0.28, 0.95, 0.02, 0, 0.86 + h * 0.14);
         }
       }
       break;
     }
     case TEX.CLAY: {
-      for (let y = 0; y < N; y++) {
-        for (let x = 0; x < N; x++) {
-          const n = fbmTile(x, y, 4, 593, 3);
-          const c = mixColor([142, 152, 168], [176, 184, 198], n);
-          set(x, y, c[0], c[1], c[2], 255, 0.45 + n * 0.2, 0.78, 0.14, 0, 0.95);
+      const clPal = [[150, 158, 172], [160, 168, 182], [170, 178, 192], [142, 150, 164]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 593);
+          const c = clPal[Math.floor(h * clPal.length) % clPal.length];
+          set16(gx, gy, c[0], c[1], c[2], 255, 0.50, 0.90, 0.04, 0, 0.96);
         }
       }
       break;
@@ -3620,32 +3721,63 @@ function makeTile(layerId) {
     }
   }
 
-  return { albedo, normal: heightToNormal(height, 2.8), pbr };
+  // Crisp 16x16 Authentic Minecraft Texel Pack (preserves thin opaque pixels on sprites!)
+  const M = 16;
+  const albedo16 = new Uint8Array(M * M * 4);
+  const pbr16 = new Uint8Array(M * M * 4);
+  const height16 = new Float32Array(M * M);
+  for (let gy = 0; gy < M; gy++) {
+    for (let gx = 0; gx < M; gx++) {
+      // Pick representative subpixel inside each 2x2 cell (prefer opaque pixel so thin stems/ladders/rails stay sharp)
+      let pick = (gy * 2) * N + (gx * 2);
+      const c0 = pick, c1 = pick + 1, c2 = pick + N, c3 = pick + N + 1;
+      if (albedo[c0 * 4 + 3] < 128) {
+        if (albedo[c1 * 4 + 3] >= 128) pick = c1;
+        else if (albedo[c2 * 4 + 3] >= 128) pick = c2;
+        else if (albedo[c3 * 4 + 3] >= 128) pick = c3;
+      }
+      const dst = gy * M + gx;
+      const d4 = dst * 4, s4 = pick * 4;
+      albedo16[d4] = albedo[s4];
+      albedo16[d4 + 1] = albedo[s4 + 1];
+      albedo16[d4 + 2] = albedo[s4 + 2];
+      albedo16[d4 + 3] = albedo[s4 + 3];
+      pbr16[d4] = pbr[s4];
+      pbr16[d4 + 1] = pbr[s4 + 1];
+      pbr16[d4 + 2] = pbr[s4 + 2];
+      pbr16[d4 + 3] = pbr[s4 + 3];
+      height16[dst] = height[pick];
+    }
+  }
+
+  return { albedo: albedo16, normal: heightToNormal(height16, 1.15, M), pbr: pbr16 };
 }
+
+const MC_TEX_SIZE = 16;
 class TextureAtlas {
   constructor() {
-    this.albedoLayers = new Uint8Array(TEX_SIZE * TEX_SIZE * 4 * NUM_TEXTURES);
-    this.normalLayers = new Uint8Array(TEX_SIZE * TEX_SIZE * 4 * NUM_TEXTURES);
-    this.pbrLayers = new Uint8Array(TEX_SIZE * TEX_SIZE * 4 * NUM_TEXTURES);
+    this.albedoLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
+    this.normalLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
+    this.pbrLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.tileCanvases = new Array(NUM_TEXTURES);
     this.iconCache = new Map();
     this._generateAll();
   }
 
   _generateAll() {
-    const stride = TEX_SIZE * TEX_SIZE * 4;
+    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
     for (let id = 0; id < NUM_TEXTURES; id++) {
       const tile = makeTile(id);
       this.albedoLayers.set(tile.albedo, id * stride);
       this.normalLayers.set(tile.normal, id * stride);
       this.pbrLayers.set(tile.pbr, id * stride);
 
-      // Keep offscreen canvas copy for fast 3D isometric UI icons
+      // Keep crisp 16x16 offscreen canvas copy for authentic pixelated isometric UI icons
       const c = document.createElement('canvas');
-      c.width = TEX_SIZE;
-      c.height = TEX_SIZE;
+      c.width = MC_TEX_SIZE;
+      c.height = MC_TEX_SIZE;
       const ctx = c.getContext('2d');
-      const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
+      const img = ctx.createImageData(MC_TEX_SIZE, MC_TEX_SIZE);
       img.data.set(tile.albedo);
       ctx.putImageData(img, 0, 0);
       this.tileCanvases[id] = c;
@@ -3653,19 +3785,15 @@ class TextureAtlas {
   }
 
   uploadToGL(gl) {
-    const extAniso = gl.getExtension('EXT_texture_filter_anisotropic') ||
-      gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
-    const maxAniso = extAniso ? Math.min(16, gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
-
-    const createArrayTex = (data, srgb = false, nearestMag = true) => {
+    const createArrayTex = (data, srgb = false, nearestMip = true) => {
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       gl.texImage3D(
         gl.TEXTURE_2D_ARRAY,
         0,
         srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-        TEX_SIZE,
-        TEX_SIZE,
+        MC_TEX_SIZE,
+        MC_TEX_SIZE,
         NUM_TEXTURES,
         0,
         gl.RGBA,
@@ -3673,13 +3801,12 @@ class TextureAtlas {
         data
       );
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, nearestMag ? gl.NEAREST : gl.LINEAR);
+      // Strict Minecraft GL_NEAREST filtering (no anisotropic bilinear override that smears 16x16 pixel edges!)
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, nearestMip ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      if (extAniso && maxAniso > 1) {
-        gl.texParameterf(gl.TEXTURE_2D_ARRAY, extAniso.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
-      }
       return tex;
     };
 
@@ -5318,26 +5445,30 @@ class World {
               blk = col.info.subBlock;
             }
           } else {
-            // Deep stone strata + rich multi-tier classic ore veins + rock pockets
+            // Deep stone strata + rich multi-tier classic ore veins + rock pockets (lazy 3D noise for 2x faster chunk gen!)
             if (y <= 5 && hashCoords(this.seed, wx + y * 3, wz, 19) > 0.88) {
               blk = B.OBSIDIAN;
             } else {
               const oreV = nOre.noise3D(wx * 0.14, y * 0.14, wz * 0.14);
-              const oreV2 = nOre.noise3D(wx * 0.16 + 47.3, y * 0.16 - 21.7, wz * 0.16 + 13.9);
-              const rockV = nOre.noise3D(wx * 0.055 - 31.2, y * 0.075 + 11.4, wz * 0.055 + 64.1);
               if (y < 16 && oreV > 0.60) blk = B.DIAMOND_ORE;
               else if (y < 26 && oreV < -0.57) blk = B.AMETHYST_ORE;
-              else if (y < 30 && oreV2 > (col.biomeId === BIOME.ALPINE || col.biomeId === BIOME.HIGHLANDS ? 0.54 : 0.61)) blk = B.EMERALD_ORE;
-              else if (y < 28 && oreV2 < -0.51) blk = B.REDSTONE_ORE;
-              else if (y < 38 && oreV > 0.54 && oreV2 > 0.12) blk = B.LAPIS_ORE;
-              else if (y < 30 && oreV > 0.53) blk = B.GOLD_ORE;
-              else if (y < 50 && oreV > 0.45) blk = B.IRON_ORE;
-              else if (y < 64 && oreV < -0.44) blk = B.COAL_ORE;
-              else if (col.biomeId === BIOME.VOLCANIC && y > 18) blk = B.BASALT;
-              else if (y < 48 && rockV > 0.54) blk = B.GRANITE;
-              else if (y < 44 && rockV < -0.54) blk = B.DIORITE;
-              else if (y < 52 && rockV > 0.28 && rockV < 0.37) blk = B.ANDESITE;
-              else if (y < 36 && oreV2 > 0.34 && oreV2 < 0.43) blk = B.GRAVEL;
+              else {
+                const oreV2 = y < 38 ? nOre.noise3D(wx * 0.16 + 47.3, y * 0.16 - 21.7, wz * 0.16 + 13.9) : 0;
+                if (y < 30 && oreV2 > (col.biomeId === BIOME.ALPINE || col.biomeId === BIOME.HIGHLANDS ? 0.54 : 0.61)) blk = B.EMERALD_ORE;
+                else if (y < 28 && oreV2 < -0.51) blk = B.REDSTONE_ORE;
+                else if (y < 38 && oreV > 0.54 && oreV2 > 0.12) blk = B.LAPIS_ORE;
+                else if (y < 30 && oreV > 0.53) blk = B.GOLD_ORE;
+                else if (y < 50 && oreV > 0.45) blk = B.IRON_ORE;
+                else if (y < 64 && oreV < -0.44) blk = B.COAL_ORE;
+                else if (col.biomeId === BIOME.VOLCANIC && y > 18) blk = B.BASALT;
+                else if (y < 36 && oreV2 > 0.34 && oreV2 < 0.43) blk = B.GRAVEL;
+                else if (y < 52) {
+                  const rockV = nOre.noise3D(wx * 0.055 - 31.2, y * 0.075 + 11.4, wz * 0.055 + 64.1);
+                  if (y < 48 && rockV > 0.54) blk = B.GRANITE;
+                  else if (y < 44 && rockV < -0.54) blk = B.DIORITE;
+                  else if (rockV > 0.28 && rockV < 0.37) blk = B.ANDESITE;
+                }
+              }
             }
           }
 
@@ -5714,13 +5845,25 @@ class World {
     ch.dirtyLight = false;
   }
 
-  // Build GPU Vertex Buffers for a Chunk (Smooth 4-Neighbor AO + Interpolated Lighting + Custom Geometry)
+  // Build GPU Vertex Buffers for a Chunk (Zero-GC Typed-Array Mesher + Smooth 4-Neighbor AO)
   // Vertex stride: 16 floats: pos(3), normal(3), uvLayer(3), aoSkyBlkFlags(4), tint(3)
   buildChunkMeshData(ch) {
     if (ch.dirtyLight) this.computeChunkLight(ch);
 
-    const opaque = [];
-    const water = [];
+    if (!this._opqBuf) {
+      this._opqBuf = new Float32Array(131072);
+      this._watBuf = new Float32Array(32768);
+    }
+    const opaque = { buf: this._opqBuf, len: 0 };
+    const water = { buf: this._watBuf, len: 0 };
+    const ensureBuf = (w, extra) => {
+      if (w.len + extra > w.buf.length) {
+        const next = new Float32Array(Math.max(w.buf.length * 2, w.len + extra));
+        next.set(w.buf.subarray(0, w.len));
+        w.buf = next;
+      }
+    };
+
     const baseX = ch.cx * CHUNK_SIZE;
     const baseZ = ch.cz * CHUNK_SIZE;
     const blocks = ch.blocks;
@@ -5761,33 +5904,36 @@ class World {
       return d ? d.opaque : false;
     };
 
-    // Push a quad with smooth AO diagonal flipping
+    // Push a quad directly into reusable Float32Array (zero temporary array allocations!)
     const pushQuad = (arr, p0, p1, p2, p3, n, uvs, layer, aos, skies, blks, flags, tint) => {
-      const pushV = (p, uv, ao, sky, blk) => {
-        arr.push(
-          p[0], p[1], p[2],
-          n[0], n[1], n[2],
-          uv[0], uv[1], layer,
-          ao, sky, blk, flags,
-          tint[0], tint[1], tint[2]
-        );
+      ensureBuf(arr, 96);
+      const b = arr.buf;
+      let o = arr.len;
+      const nx = n[0], ny = n[1], nz = n[2];
+      const tr = tint[0], tg = tint[1], tb = tint[2];
+      const emit = (p, uv, ao, sky, blk) => {
+        b[o++] = p[0]; b[o++] = p[1]; b[o++] = p[2];
+        b[o++] = nx;   b[o++] = ny;   b[o++] = nz;
+        b[o++] = uv[0]; b[o++] = uv[1]; b[o++] = layer;
+        b[o++] = ao;   b[o++] = sky;  b[o++] = blk; b[o++] = flags;
+        b[o++] = tr;   b[o++] = tg;   b[o++] = tb;
       };
-      // Flip triangulation diagonal to avoid smooth AO shading artifacts
       if (aos[0] + aos[2] > aos[1] + aos[3]) {
-        pushV(p0, uvs[0], aos[0], skies[0], blks[0]);
-        pushV(p1, uvs[1], aos[1], skies[1], blks[1]);
-        pushV(p2, uvs[2], aos[2], skies[2], blks[2]);
-        pushV(p0, uvs[0], aos[0], skies[0], blks[0]);
-        pushV(p2, uvs[2], aos[2], skies[2], blks[2]);
-        pushV(p3, uvs[3], aos[3], skies[3], blks[3]);
+        emit(p0, uvs[0], aos[0], skies[0], blks[0]);
+        emit(p1, uvs[1], aos[1], skies[1], blks[1]);
+        emit(p2, uvs[2], aos[2], skies[2], blks[2]);
+        emit(p0, uvs[0], aos[0], skies[0], blks[0]);
+        emit(p2, uvs[2], aos[2], skies[2], blks[2]);
+        emit(p3, uvs[3], aos[3], skies[3], blks[3]);
       } else {
-        pushV(p1, uvs[1], aos[1], skies[1], blks[1]);
-        pushV(p2, uvs[2], aos[2], skies[2], blks[2]);
-        pushV(p3, uvs[3], aos[3], skies[3], blks[3]);
-        pushV(p1, uvs[1], aos[1], skies[1], blks[1]);
-        pushV(p3, uvs[3], aos[3], skies[3], blks[3]);
-        pushV(p0, uvs[0], aos[0], skies[0], blks[0]);
+        emit(p1, uvs[1], aos[1], skies[1], blks[1]);
+        emit(p2, uvs[2], aos[2], skies[2], blks[2]);
+        emit(p3, uvs[3], aos[3], skies[3], blks[3]);
+        emit(p1, uvs[1], aos[1], skies[1], blks[1]);
+        emit(p3, uvs[3], aos[3], skies[3], blks[3]);
+        emit(p0, uvs[0], aos[0], skies[0], blks[0]);
       }
+      arr.len = o;
     };
 
     // Helper for small custom boxes (torches, lanterns, doors, campfires)
@@ -5858,6 +6004,10 @@ class World {
 
     const aoLevels = [0.42, 0.64, 0.82, 1.0];
     const white = [1, 1, 1];
+    const aos = [1, 1, 1, 1];
+    const skies = [1, 1, 1, 1];
+    const blks = [0, 0, 0, 0];
+    const pts = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
     for (let y = 0; y < CHUNK_HEIGHT; y++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -6055,20 +6205,17 @@ class World {
             }
             if (isWater) faceTint = bInfo.waterColor;
 
-            // Compute 4-corner smooth AO + interpolated sky/block lighting!
-            const aos = [1, 1, 1, 1];
-            const skies = [1, 1, 1, 1];
-            const blks = [0, 0, 0, 0];
-            const pts = [null, null, null, null];
-
+            // Compute 4-corner smooth AO + interpolated sky/block lighting (reusing hoisted scratch arrays!)
             const centerL = getL(nx, ny, nz);
             const cSky = centerL >> 4;
             const cBlk = centerL & 15;
 
             for (let ci = 0; ci < 4; ci++) {
               const c = F.corners[ci];
-              const py = y + c[1] + (c[1] === 1 ? yTopOffset : 0);
-              pts[ci] = [wx + c[0], py, wz + c[2]];
+              const pt = pts[ci];
+              pt[0] = wx + c[0];
+              pt[1] = y + c[1] + (c[1] === 1 ? yTopOffset : 0);
+              pt[2] = wz + c[2];
 
               if (isWater) {
                 aos[ci] = 1.0;
@@ -6110,10 +6257,12 @@ class World {
       }
     }
 
+    this._opqBuf = opaque.buf;
+    this._watBuf = water.buf;
     ch.dirtyMesh = false;
     return {
-      opaqueData: new Float32Array(opaque),
-      waterData: new Float32Array(water),
+      opaqueData: opaque.len > 0 ? opaque.buf.slice(0, opaque.len) : new Float32Array(0),
+      waterData: water.len > 0 ? water.buf.slice(0, water.len) : new Float32Array(0),
     };
   }
 
@@ -6288,7 +6437,7 @@ mat3 computeTBN(vec3 n) {
   return mat3(t, b, n);
 }
 
-// 9-tap PCF soft shadows with smooth edge fade
+// Fast 5-tap rotated cross PCF shadows (44% fewer texture lookups, crisp sunlit edges!)
 float calcShadow(vec4 shadowCoord, float ndl) {
   if (uShadowsEnabled < 0.5) return 1.0;
   vec3 proj = shadowCoord.xyz / shadowCoord.w;
@@ -6296,16 +6445,14 @@ float calcShadow(vec4 shadowCoord, float ndl) {
   if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 1.0) {
     return 1.0;
   }
-  float bias = max(0.0009, 0.0028 * (1.0 - ndl));
-  float sum = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      float d = texture(uShadowMap, proj.xy + vec2(x, y) * uShadowTexelSize * 1.35).r;
-      sum += (proj.z - bias > d) ? 0.0 : 1.0;
-    }
-  }
-  float shadow = sum / 9.0;
-  // Smooth fade near shadow frustum boundary
+  float bias = max(0.0009, 0.0026 * (1.0 - ndl));
+  float t = uShadowTexelSize * 1.15;
+  float sum = (proj.z - bias > texture(uShadowMap, proj.xy).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2( t,  t)).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(-t,  t)).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2( t, -t)).r) ? 0.0 : 1.0;
+  sum += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(-t, -t)).r) ? 0.0 : 1.0;
+  float shadow = sum * 0.2;
   float edge = max(abs(proj.x - 0.5), abs(proj.y - 0.5));
   float fade = smoothstep(0.42, 0.49, edge);
   return mix(shadow, 1.0, fade);
@@ -6336,7 +6483,7 @@ vec3 getSkyFogColor(vec3 viewDir) {
   vec3 fog = mix(uSkyHorizon, uSkyZenith, pow(clamp(viewDir.y + 0.12, 0.0, 1.0), 0.55));
   float sunAmt = max(dot(viewDir, uSunDir), 0.0);
   // Warm golden Mie horizon scatter toward the sun
-  fog += uSunColor * pow(sunAmt, 5.0) * 0.32 * max(0.18, uDayFactor);
+  fog += uSunColor * pow(sunAmt, 5.0) * 0.26 * max(0.18, uDayFactor);
   return fog;
 }
 
@@ -6366,19 +6513,15 @@ void main() {
       if (uUnderwater > 0.5 && uCamPos.y < vWorldPos.y + 0.08) {
         vec3 underN = normalize(vec3(-rippleN.x * 1.35, -1.0, -rippleN.z * 1.35));
         float cosTheta = max(dot(underN, viewDir), 0.0);
-        // Critical angle for water->air is ~48.6 deg (cos ~ 0.66)
         float snellWindow = smoothstep(0.54, 0.74, cosTheta);
 
-        // Refracted overhead sky + blazing shimmering sun through Snell's Window
         vec3 upDir = normalize(vec3(-viewDir.x * 0.85 + rippleN.x * 0.45, max(0.12, -viewDir.y), -viewDir.z * 0.85 + rippleN.z * 0.45));
         vec3 skyThrough = mix(uSkyHorizon, uSkyZenith, pow(clamp(upDir.y, 0.0, 1.0), 0.5));
         float sunThrough = pow(max(dot(upDir, uSunDir), 0.0), 42.0) * 2.4 + pow(max(dot(upDir, uSunDir), 0.0), 6.0) * 0.45;
         vec3 windowCol = skyThrough * (0.75 + 0.35 * uDayFactor) + uSunColor * sunThrough * uSunIntensity;
 
-        // Total Internal Reflection outside Snell's Window (silvery deep-aqua mirror of seabed caustics!)
         float tirCaustic = causticPattern(vWorldPos.xz * 0.65, uTime);
         vec3 tirCol = mix(vec3(0.03, 0.22, 0.32), vec3(0.14, 0.56, 0.66), 0.35 + tirCaustic * 0.42) * (0.35 + 0.75 * uDayFactor);
-        // Crisp luminous turquoise-white Snell rim ring
         float snellRim = smoothstep(0.48, 0.64, cosTheta) * (1.0 - smoothstep(0.64, 0.78, cosTheta));
         vec3 col = mix(tirCol, windowCol, snellWindow) + vec3(0.32, 0.86, 0.96) * snellRim * 0.55 * uDayFactor;
 
@@ -6397,28 +6540,23 @@ void main() {
       vec3 R = reflect(-viewDir, N);
       vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(clamp(R.y, 0.0, 1.0), 0.45));
 
-      // Crisp glittering sun reflection path across ripples
       vec3 H = normalize(uSunDir + viewDir);
       float ndh = max(dot(N, H), 0.0);
       float spec = pow(ndh, 280.0) * 4.0 + pow(ndh, 42.0) * 0.40;
       float shadow = calcShadow(vShadowPos, max(dot(N, uSunDir), 0.0));
 
-      // Delicate surface shimmer + crystal biome tint
       float cWave = causticPattern(vWorldPos.xz * 0.45, uTime);
       vec3 waterTint = vTint * (0.50 + 0.50 * uDayFactor) + vec3(0.04, 0.16, 0.18) * cWave * 0.35 * uDayFactor;
       vec3 col = mix(waterTint * (0.45 + 0.55 * skyLight), skyRefl, clamp(fresnel * 0.88 + 0.08, 0.0, 0.96));
       col += uSunColor * spec * uSunIntensity * shadow * skyLight;
 
-      // Warm torch/lantern reflection shimmer on water at night
       float blk = vLightFlags.z;
       col += vec3(1.0, 0.58, 0.24) * blk * blk * 0.65;
 
-      // Atmospheric aerial perspective fog
       float fogF = smoothstep(uFogStart, uFogEnd, dist);
       vec3 fogCol = getSkyFogColor(-viewDir);
       col = mix(col, fogCol, fogF);
 
-      // Clearer looking straight down (see fish, coral & caustics!), reflective at horizon
       float alpha = mix(0.46, 0.94, clamp(fresnel * 1.15, 0.0, 1.0));
       fragColor = vec4(col, alpha);
       return;
@@ -6438,80 +6576,86 @@ void main() {
     }
   }
 
-  // ==================== OPAQUE & CUTOUT PBR VOXEL PASS ====================
-  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer), -0.45);
+  // ==================== OPAQUE & CUTOUT AUTHENTIC MINECRAFT VOXEL PASS ====================
+  vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer));
   if (albedoSample.a < 0.45) discard;
 
   vec3 albedo = albedoSample.rgb * vTint;
-  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer), -0.35);
+  vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer));
   float roughness = clamp(pbr.r, 0.08, 0.98);
   float specularStr = pbr.g;
   float emissive = pbr.b;
   float microAO = pbr.a;
 
-  // Normal map with smooth distance attenuation (crisp micro-relief close up, clean afar)
-  vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer), -0.35).xyz * 2.0 - 1.0;
-  float bumpFade = 1.0 - smoothstep(22.0, 64.0, dist);
-  mapN.xy *= 0.92 * bumpFade;
-  mat3 TBN = computeTBN(Ngeom);
-  vec3 N = normalize(TBN * normalize(mapN));
+  // Pure flat-voxel normal on matte Minecraft blocks (sand, dirt, grass, stone, planks, leaves) -> zero blurry bump artifacts + faster FPS!
+  vec3 N = Ngeom;
+  if (specularStr > 0.14 && dist < 32.0) {
+    vec3 mapN = texture(uNormalTex, vec3(vUv, vLayer)).xyz * 2.0 - 1.0;
+    float bumpFade = 1.0 - smoothstep(12.0, 32.0, dist);
+    mapN.xy *= 0.36 * bumpFade;
+    mat3 TBN = computeTBN(Ngeom);
+    N = normalize(TBN * normalize(mapN));
+  }
 
-  float ao = vLightFlags.x * mix(0.65, 1.0, microAO);
+  // Classic Minecraft directional cube-face shading (Top=1.0, N/S=0.88, E/W=0.78, Bottom=0.58)
+  float mcFace = Ngeom.y > 0.5 ? 1.0 : (Ngeom.y < -0.5 ? 0.58 : (abs(Ngeom.z) > 0.5 ? 0.88 : 0.78));
+
+  float ao = vLightFlags.x * mix(0.84, 1.0, microAO);
   float skyLight = vLightFlags.y;
   float blkLight = vLightFlags.z;
 
-  // Direct sunlight / moonlight with soft PCF shadow
+  // Direct sunlight / moonlight with crisp 5-tap PCF shadows
   float ndl = max(dot(N, uSunDir), 0.0);
   float geomNdl = max(dot(Ngeom, uSunDir), 0.0);
   float shadow = (geomNdl > 0.001) ? calcShadow(vShadowPos, geomNdl) : 0.0;
-  // Modulate direct sun in deep caves using skyLight so sunlight doesn't leak underground outside shadow range
   float sunReach = smoothstep(0.08, 0.45, skyLight);
-  vec3 directDiff = uSunColor * uSunIntensity * ndl * shadow * sunReach;
+  vec3 directDiff = uSunColor * uSunIntensity * ndl * shadow * sunReach * mix(0.84, 1.0, mcFace);
 
-  // Subsurface scattering translucency for leaves & foliage!
+  // Subtle foliage sunlight warmth
   vec3 sss = vec3(0.0);
   if (abs(flag - 1.0) < 0.1) {
     float backLight = pow(max(dot(-viewDir, uSunDir), 0.0), 3.0);
-    sss = albedo * uSunColor * uSunIntensity * (0.22 + 0.55 * backLight) * sunReach * mix(0.4, 1.0, shadow);
+    sss = albedo * uSunColor * uSunIntensity * (0.16 + 0.42 * backLight) * sunReach * mix(0.4, 1.0, shadow);
   }
 
-  // PBR GGX-inspired Specular highlight on wet/metallic/crystalline surfaces
-  vec3 H = normalize(uSunDir + viewDir);
-  float ndh = max(dot(N, H), 0.0);
-  float shininess = mix(140.0, 12.0, roughness * roughness);
-  float specNorm = (shininess + 8.0) / 25.13;
-  float specF = 0.04 + 0.96 * pow(1.0 - max(dot(N, viewDir), 0.0), 5.0);
-  vec3 directSpec = uSunColor * uSunIntensity * pow(ndh, shininess) * specNorm * specularStr * (0.28 + 0.72 * specF) * shadow * sunReach * ndl;
+  // Specular highlight ONLY on metallic / gem / crystal blocks (saves ALU & keeps sand/dirt/grass authentically matte!)
+  vec3 directSpec = vec3(0.0);
+  if (specularStr > 0.14 && shadow > 0.05 && ndl > 0.01) {
+    vec3 H = normalize(uSunDir + viewDir);
+    float ndh = max(dot(N, H), 0.0);
+    float shininess = mix(128.0, 14.0, roughness * roughness);
+    float specNorm = (shininess + 8.0) / 25.13;
+    directSpec = uSunColor * uSunIntensity * pow(ndh, shininess) * specNorm * specularStr * 0.55 * shadow * sunReach * ndl;
+  }
 
-  // Hemisphere Sky + Ground bounce ambient (gives crisp console-grade shadows without muddy black faces)
+  // Crisp Minecraft hemisphere ambient + directional face definition
   float hemi = N.y * 0.5 + 0.5;
-  vec3 skyBounce = mix(uGroundColor, mix(uSkyHorizon, uSkyZenith, 0.45), hemi);
-  float ambScale = mix(0.20, 0.54, uDayFactor);
-  // Subtle directional shading by face normal so shadowed faces retain crisp 3D block definition
-  float faceShade = 0.82 + 0.18 * (Ngeom.y * 0.5 + 0.5) + 0.05 * abs(Ngeom.x);
-  vec3 ambient = skyBounce * ambScale * (0.09 + 0.91 * skyLight * skyLight) * ao * faceShade;
+  vec3 skyBounce = mix(uGroundColor, mix(uSkyHorizon, uSkyZenith, 0.42), hemi);
+  float ambScale = mix(0.22, 0.62, uDayFactor);
+  vec3 ambient = skyBounce * ambScale * (0.10 + 0.90 * skyLight * skyLight) * ao * mcFace;
 
   // Warm flickering voxel torch / lantern / lava block light
   float flicker = 0.95 + 0.05 * sin(uTime * 7.5 + vWorldPos.x * 1.7 + vWorldPos.z * 2.3);
-  float blkCurve = pow(blkLight, 1.65) * flicker;
-  vec3 blockGlow = vec3(1.18, 0.68, 0.30) * blkCurve * 1.25 * (0.45 + 0.55 * ao);
+  float blkCurve = pow(blkLight, 1.6) * flicker;
+  vec3 blockGlow = vec3(1.18, 0.72, 0.34) * blkCurve * 1.25 * (0.45 + 0.55 * ao);
 
   // Real-time handheld torch / lantern dynamic point light!
   vec3 handGlow = vec3(0.0);
   if (uHandLightPower > 0.01) {
     vec3 toHand = uHandLightPos - vWorldPos;
     float hd = length(toHand);
-    float att = clamp(1.0 - hd / 11.5, 0.0, 1.0);
-    att = att * att;
-    float hNdl = max(dot(N, toHand / max(hd, 0.001)), 0.15);
-    handGlow = vec3(1.25, 0.74, 0.34) * att * hNdl * uHandLightPower * (0.94 + 0.06 * sin(uTime * 9.0));
+    if (hd < 11.5) {
+      float att = 1.0 - hd / 11.5;
+      att = att * att;
+      float hNdl = max(dot(N, toHand / max(hd, 0.001)), 0.15);
+      handGlow = vec3(1.25, 0.74, 0.34) * att * hNdl * uHandLightPower * (0.94 + 0.06 * sin(uTime * 9.0));
+    }
   }
 
-  // Combine PBR shading + HDR Emissive (triggers bloom!)
+  // Combine authentic Minecraft lighting + emissives
   vec3 color = albedo * (directDiff + ambient + blockGlow + handGlow) + directSpec + sss;
 
   // ---- REALISTIC SUBMERGED CAUSTICS & WATER DEPTH ABSORPTION ----
-  // Applies to any sunlit underwater seabed/ruin (below sea level y=32) viewed from above OR underwater!
   float subDepth = 31.92 - vWorldPos.y;
   if (subDepth > 0.0 && skyLight > 0.15) {
     float depthAtten = exp(-subDepth * 0.14);
@@ -6519,7 +6663,6 @@ void main() {
     vec3 caustics = calcChromaticCaustics(vWorldPos, uTime);
     float causticMask = depthAtten * upFacing * sunReach * mix(0.35, 1.0, shadow) * (0.25 + 0.85 * uDayFactor);
     color += albedo * caustics * uSunColor * 0.78 * causticMask;
-    // Physical Beer-Lambert wavelength absorption with depth below surface (red fades first -> emerald/sapphire)
     vec3 depthTint = exp(-subDepth * vec3(0.12, 0.038, 0.018));
     color *= mix(vec3(1.0), depthTint, clamp(subDepth * 0.45, 0.0, 0.92));
   }
@@ -6531,9 +6674,7 @@ void main() {
 
   // Volumetric Underwater Beer-Lambert Extinction + Directional Sun-Inscatter
   if (uUnderwater > 0.5) {
-    // Physical RGB absorption along view ray through water
     vec3 transmittance = exp(-dist * vec3(0.16, 0.062, 0.038));
-    // Directional sunlight forward scattering underwater (bright turquoise toward sun, deep abyssal blue away)
     float sunScatter = pow(max(dot(-viewDir, uSunDir), 0.0), 3.0);
     float camDepth = max(0.0, 32.0 - uCamPos.y);
     float depthDim = exp(-camDepth * 0.045);
@@ -6541,7 +6682,6 @@ void main() {
     waterInscatter *= (0.24 + 0.82 * uDayFactor) * depthDim;
     color = color * transmittance + waterInscatter * (vec3(1.0) - transmittance);
   } else {
-    // Height-aware aerial perspective fog matching the exact Rayleigh/Mie horizon!
     float fogF = smoothstep(uFogStart, uFogEnd, dist);
     fogF *= mix(1.0, 0.72, clamp((vWorldPos.y - 42.0) / 50.0, 0.0, 1.0));
     vec3 fogCol = getSkyFogColor(-viewDir);
@@ -6610,22 +6750,26 @@ void main() {
   float horizonBand = pow(1.0 - y, 5.0);
   sky += vec3(0.95, 0.36, 0.14) * sunsetBand * horizonBand * 0.55;
 
-  // Mie scattering halo + radiant solar disc
+  // Authentic Minecraft Square Sun & Square Moon with soft atmospheric glow!
+  vec3 sunRef = abs(uSunDir.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 sunRight = normalize(cross(sunRef, uSunDir));
+  vec3 sunUp = cross(uSunDir, sunRight);
+  float bodySq = max(abs(dot(dir, sunRight)), abs(dot(dir, sunUp)));
+
   float sunCos = max(dot(dir, uSunDir), 0.0);
-  float sunGlow = pow(sunCos, 8.0) * 0.35 + pow(sunCos, 64.0) * 0.75;
-  float sunDisc = smoothstep(0.9982, 0.9994, sunCos);
+  float sunGlow = pow(sunCos, 8.0) * 0.28 + pow(sunCos, 48.0) * 0.55;
+  float sunDisc = (dot(dir, uSunDir) > 0.0) ? (1.0 - smoothstep(0.058, 0.064, bodySq)) : 0.0;
   float sunVis = smoothstep(-0.08, 0.12, uSunDir.y);
   sky += uSunColor * sunGlow * sunVis;
-  sky += vec3(3.4, 3.0, 2.3) * sunDisc * sunVis;
+  sky += vec3(3.2, 2.95, 2.35) * sunDisc * sunVis;
 
-  // Moon disc & nocturnal silver aura (opposite sun)
   vec3 moonDir = -uSunDir;
   float moonCos = max(dot(dir, moonDir), 0.0);
   float moonVis = smoothstep(-0.06, 0.14, moonDir.y);
-  float moonHalo = pow(moonCos, 36.0) * 0.25;
-  float moonDisc = smoothstep(0.9985, 0.9993, moonCos);
+  float moonHalo = pow(moonCos, 36.0) * 0.22;
+  float moonDisc = (dot(dir, moonDir) > 0.0) ? (1.0 - smoothstep(0.048, 0.053, bodySq)) : 0.0;
   sky += vec3(0.45, 0.62, 0.88) * moonHalo * moonVis;
-  sky += vec3(1.5, 1.65, 1.95) * moonDisc * moonVis;
+  sky += vec3(1.55, 1.68, 1.95) * moonDisc * moonVis;
 
   // Procedural twinkling starfield at night!
   float nightAmt = clamp(1.0 - uDayFactor * 1.9, 0.0, 1.0) * smoothstep(0.02, 0.25, dir.y);
@@ -6806,9 +6950,9 @@ out vec4 fragColor;
 void main() {
   vec3 col = texture(uSceneTex, vUv).rgb;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  // Soft threshold bloom extraction (only true emissives & sun glint bloom — zero daylight haze!)
-  float knee = 0.22;
-  float thresh = 1.04;
+  // Soft threshold bloom extraction (only true emissives & sun glint bloom — zero daylight haze on sand/snow!)
+  float knee = 0.20;
+  float thresh = 1.18;
   float soft = clamp((lum - thresh + knee) / (2.0 * knee), 0.0, 1.0);
   float contrib = max(lum - thresh, soft * soft * knee) / max(lum, 0.0001);
   vec3 bloom = col * contrib;
@@ -6930,14 +7074,14 @@ void main() {
   // ACES Filmic Tonemapping
   col = acesFilm(col * uExposure);
 
-  // Crisp console saturation & micro-contrast pop
+  // Vibrant authentic Minecraft saturation
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(luma), col, 1.09);
+  col = mix(vec3(luma), col, 1.12);
 
-  // Subtle vignette (cleaner open edges above water, deep ocean-lens frame underwater)
+  // Clean open frame above water, deep ocean-lens frame underwater
   vec2 vig = vUv * 2.0 - 1.0;
-  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.22 : 0.11);
-  col *= clamp(v, 0.72, 1.0);
+  float v = 1.0 - dot(vig, vig) * (uUnderwater > 0.5 ? 0.22 : 0.07);
+  col *= clamp(v, 0.76, 1.0);
 
   // Subtle red damage vignette flash
   if (uDamageFlash > 0.01) {
@@ -7176,18 +7320,29 @@ class Renderer {
     this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
 
-    // Graphics settings (crisp native Retina HiDPI on real GPUs & phones, fast tuned on Software WebGL)
+    // Graphics settings (crisp authentic Minecraft visuals tuned for silky 60+ FPS on PC & mobile)
     this.settings = {
       quality: 'ultra',
       shadows: true,
-      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1280 : 2048),
+      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1024 : 1536),
       bloom: true,
       godRays: !this.isMobile,
       renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 5 : 6),
       fov: this.isMobile ? 76 : 72,
-      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.85 : 2.0),
-      sharpness: this.isSoftwareGPU ? 0.55 : 0.68,
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.45 : 1.5),
+      sharpness: 0.45,
     };
+
+    // Pre-allocated scratch matrices & dynamic mesh buffers (zero per-frame GC stalls!)
+    this._mProj = M4.create();
+    this._mView = M4.create();
+    this._mViewProj = M4.create();
+    this._mInvVP = M4.create();
+    this._mLightView = M4.create();
+    this._mLightProj = M4.create();
+    this._mIdent = M4.identity(M4.create());
+    this._dynBuf = new Float32Array(96000);
+    this._emBuf = new Float32Array(24000);
 
     this._shadowDirty = true;
     this._lastShadowPos = [1e9, 1e9, 1e9];
@@ -7484,25 +7639,25 @@ class Renderer {
     const dpr = window.devicePixelRatio || 1;
     if (preset === 'ultra') {
       this.settings.shadows = true;
-      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1280 : 2048);
+      this.settings.shadowSize = sw ? 768 : (this.isMobile ? 1024 : 1536);
       this.settings.bloom = true;
       this.settings.godRays = !this.isMobile;
-      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.85 : 2.0);
-      this.settings.sharpness = sw ? 0.55 : 0.68;
+      this.settings.pixelRatio = sw ? 0.72 : Math.min(dpr, this.isMobile ? 1.45 : 1.5);
+      this.settings.sharpness = 0.45;
     } else if (preset === 'high') {
       this.settings.shadows = true;
       this.settings.shadowSize = sw ? 512 : 1024;
       this.settings.bloom = true;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.5);
-      this.settings.sharpness = 0.60;
+      this.settings.pixelRatio = sw ? 0.65 : Math.min(dpr, 1.25);
+      this.settings.sharpness = 0.40;
     } else {
       this.settings.shadows = false;
       this.settings.shadowSize = 512;
       this.settings.bloom = false;
       this.settings.godRays = false;
-      this.settings.pixelRatio = sw ? 0.6 : Math.min(dpr, 1.15);
-      this.settings.sharpness = 0.50;
+      this.settings.pixelRatio = sw ? 0.6 : Math.min(dpr, 1.0);
+      this.settings.sharpness = 0.35;
     }
     this._shadowDirty = true;
     this._initShadowFBO(this.settings.shadowSize);
@@ -7513,8 +7668,15 @@ class Renderer {
     const dpr = this.settings.pixelRatio;
     const cw = this.canvas.clientWidth || window.innerWidth;
     const ch = this.canvas.clientHeight || window.innerHeight;
-    const w = Math.max(2, Math.round(cw * dpr));
-    const h = Math.max(2, Math.round(ch * dpr));
+    let w = Math.max(2, Math.round(cw * dpr));
+    let h = Math.max(2, Math.round(ch * dpr));
+    // Cap total rendered pixels (~1080p budget) so 4K/Retina monitors stay silky 60+ FPS while 16x16 voxel art stays razor-sharp!
+    const maxPixels = this.isSoftwareGPU ? 640000 : 2100000;
+    if (w * h > maxPixels) {
+      const scale = Math.sqrt(maxPixels / (w * h));
+      w = Math.max(2, Math.round(w * scale));
+      h = Math.max(2, Math.round(h * scale));
+    }
     if (w !== this.width || h !== this.height || !this.sceneFbo) {
       this.width = w;
       this.height = h;
@@ -8133,10 +8295,10 @@ class Renderer {
 
     const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-    const nightZenith = [0.025, 0.042, 0.095];
-    const dayZenith = [0.14, 0.44, 0.88];
+    const nightZenith = [0.022, 0.040, 0.095];
+    const dayZenith = [0.22, 0.52, 0.96];
     const nightHoriz = [0.055, 0.085, 0.16];
-    const dayHoriz = [0.64, 0.82, 0.98];
+    const dayHoriz = [0.68, 0.85, 1.00];
     const sunsetHoriz = [1.05, 0.54, 0.28];
 
     let zenith = lerp3(nightZenith, dayZenith, dayFactor);
@@ -8146,9 +8308,9 @@ class Renderer {
       horiz = [horiz[0] * biomeFogTint[0], horiz[1] * biomeFogTint[1], horiz[2] * biomeFogTint[2]];
     }
 
-    let sunColor = isNight ? [0.42, 0.56, 0.82] : lerp3([1.28, 0.62, 0.28], [1.06, 0.99, 0.90], Math.min(1, Math.max(0, sunY * 2.2)));
-    const sunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.55 + 0.95 * Math.min(1, Math.max(0, sunY * 2.0)));
-    const groundColor = lerp3([0.04, 0.05, 0.08], [0.28, 0.30, 0.24], dayFactor);
+    let sunColor = isNight ? [0.42, 0.56, 0.82] : lerp3([1.28, 0.62, 0.28], [1.06, 1.00, 0.92], Math.min(1, Math.max(0, sunY * 2.2)));
+    const sunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.58 + 0.92 * Math.min(1, Math.max(0, sunY * 2.0)));
+    const groundColor = lerp3([0.04, 0.05, 0.08], [0.30, 0.32, 0.26], dayFactor);
 
     this.skyState = {
       sunDir: sDir,
@@ -8192,7 +8354,7 @@ class Renderer {
     this.updateAtmosphere(timeOfDay, biomeInfo.fogTint);
     const sky = this.skyState;
 
-    // Camera matrices (supports First-Person and Third-Person Cinematic Orbit!)
+    // Camera matrices (reusing pre-allocated Float32Array(16) buffers for zero GC!)
     const forward = [
       Math.cos(pitch) * Math.sin(yaw),
       Math.sin(pitch),
@@ -8208,10 +8370,10 @@ class Renderer {
     }
 
     const aspect = this.width / this.height;
-    const proj = M4.perspective(M4.create(), (fov * Math.PI) / 180, aspect, 0.1, 360.0);
-    const view = M4.lookAt(M4.create(), camPos, lookTarget, [0, 1, 0]);
-    const viewProj = M4.multiply(M4.create(), proj, view);
-    const invViewProj = M4.invert(M4.create(), viewProj);
+    const proj = M4.perspective(this._mProj, (fov * Math.PI) / 180, aspect, 0.1, 360.0);
+    const view = M4.lookAt(this._mView, camPos, lookTarget, [0, 1, 0]);
+    const viewProj = M4.multiply(this._mViewProj, proj, view);
+    const invViewProj = M4.invert(this._mInvVP, viewProj);
     this.lastInvViewProj = invViewProj;
     this.lastCamPos = camPos;
     const frustum = extractFrustum(viewProj);
@@ -8220,7 +8382,7 @@ class Renderer {
     const visibleChunks = [];
     const shadowChunks = [];
     const maxDist = (this.settings.renderDistance + 1.2) * CHUNK_SIZE;
-    const shadowDist = this.isSoftwareGPU ? 42 : 62;
+    const shadowDist = this.isSoftwareGPU ? 42 : 58;
     for (const ch of world.chunks.values()) {
       if (!ch.generated) continue;
       const cx0 = ch.cx * CHUNK_SIZE;
@@ -8237,13 +8399,13 @@ class Renderer {
     }
     visibleChunks.sort((a, b) => a._sortDist - b._sortDist);
 
-    // Build texel-snapped directional shadow matrix centered on player
+    // Smart dirty-checked directional shadow map (redraws ONLY when chunks change, player moves >0.55m, or sun shifts!)
     this._frameCounter++;
-    const shadowRange = this.isSoftwareGPU ? 40 : 52;
+    const shadowRange = this.isSoftwareGPU ? 40 : 50;
     const lightDir = sky.lightDir;
-    const movedShadow = Math.hypot(pos[0] - this._lastShadowPos[0], pos[1] - this._lastShadowPos[1], pos[2] - this._lastShadowPos[2]) > (this.isSoftwareGPU ? 0.65 : 0.25);
-    const sunChanged = Math.abs(lightDir[1] - this._lastShadowSunY) > 0.004;
-    const needShadowRedraw = this.settings.shadows && (this._shadowDirty || movedShadow || sunChanged || (!this.isSoftwareGPU && (this._frameCounter & 1) === 0));
+    const movedShadow = Math.hypot(pos[0] - this._lastShadowPos[0], pos[1] - this._lastShadowPos[1], pos[2] - this._lastShadowPos[2]) > (this.isSoftwareGPU ? 0.75 : 0.55);
+    const sunChanged = Math.abs(lightDir[1] - this._lastShadowSunY) > 0.008;
+    const needShadowRedraw = this.settings.shadows && (this._shadowDirty || movedShadow || sunChanged);
 
     if (needShadowRedraw) {
       const snap = (shadowRange * 2) / this.shadowSize;
@@ -8251,10 +8413,12 @@ class Renderer {
       const scy = Math.floor(pos[1] / snap) * snap;
       const scz = Math.floor(pos[2] / snap) * snap;
       const lightEye = [scx + lightDir[0] * 75, scy + lightDir[1] * 75, scz + lightDir[2] * 75];
-      const lightView = M4.lookAt(M4.create(), lightEye, [scx, scy, scz], [0, 1, 0]);
-      const lightProj = M4.ortho(M4.create(), -shadowRange, shadowRange, -shadowRange, shadowRange, 5.0, 190.0);
+      const lightView = M4.lookAt(this._mLightView, lightEye, [scx, scy, scz], [0, 1, 0]);
+      const lightProj = M4.ortho(this._mLightProj, -shadowRange, shadowRange, -shadowRange, shadowRange, 5.0, 190.0);
       M4.multiply(this._cachedLightVP, lightProj, lightView);
-      this._lastShadowPos = [pos[0], pos[1], pos[2]];
+      this._lastShadowPos[0] = pos[0];
+      this._lastShadowPos[1] = pos[1];
+      this._lastShadowPos[2] = pos[2];
       this._lastShadowSunY = lightDir[1];
       this._shadowDirty = false;
     }
@@ -8474,30 +8638,57 @@ class Renderer {
 
   _renderDynamicObjects(viewProj, sky, playerPos, playerYaw, thirdPerson, time) {
     const gl = this.gl;
-    const verts = [];
-    const emVerts = [];
+    const verts = { buf: this._dynBuf, len: 0 };
+    const emVerts = { buf: this._emBuf, len: 0 };
+
+    // Static unit-cube face table (allocated once per class, zero per-frame GC!)
+    if (!Renderer._CUBE_FACES) {
+      Renderer._CUBE_FACES = [
+        [0, 1, 0,  -0.5, 0.5, -0.5,  -0.5, 0.5, 0.5,   0.5, 0.5, 0.5,   0.5, 0.5, -0.5],
+        [0, -1, 0, -0.5, -0.5, 0.5,  -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5],
+        [1, 0, 0,   0.5, 0.5, 0.5,    0.5, -0.5, 0.5,  0.5, -0.5, -0.5, 0.5, 0.5, -0.5],
+        [-1, 0, 0, -0.5, 0.5, -0.5,  -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5],
+        [0, 0, 1,  -0.5, 0.5, 0.5,   -0.5, -0.5, 0.5,  0.5, -0.5, 0.5,  0.5, 0.5, 0.5],
+        [0, 0, -1,  0.5, 0.5, -0.5,   0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5],
+      ];
+      Renderer._QUAD_IDX = [0, 1, 2, 0, 2, 3];
+    }
+    const FACES = Renderer._CUBE_FACES;
+    const QIDX = Renderer._QUAD_IDX;
 
     const pushBox = (arr, cx, cy, cz, sx, sy, sz, yaw, col) => {
+      const need = arr.len + 324; // 6 faces * 6 verts * 9 floats
+      if (need > arr.buf.length) {
+        const next = new Float32Array(Math.max(arr.buf.length * 2, need));
+        next.set(arr.buf.subarray(0, arr.len));
+        arr.buf = next;
+      }
+      const b = arr.buf;
+      let o = arr.len;
       const c = Math.cos(yaw), s = Math.sin(yaw);
-      const xform = (x, y, z) => {
-        const px = x * sx, py = y * sy, pz = z * sz;
-        return [cx + px * c + pz * s, cy + py, cz - px * s + pz * c];
-      };
-      const nform = (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c];
-      const faces = [
-        { n: [0, 1, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
-        { n: [0, -1, 0], pts: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
-        { n: [1, 0, 0], pts: [[0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5]] },
-        { n: [-1, 0, 0], pts: [[-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5]] },
-        { n: [0, 0, 1], pts: [[-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5]] },
-        { n: [0, 0, -1], pts: [[0.5, 0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5]] },
-      ];
-      for (const f of faces) {
-        const rn = nform(...f.n);
-        for (const k of [0, 1, 2, 0, 2, 3]) {
-          arr.push(...xform(...f.pts[k]), ...rn, ...col);
+      const r = col[0], g = col[1], bl = col[2];
+      for (let fi = 0; fi < 6; fi++) {
+        const f = FACES[fi];
+        const rnx = f[0] * c + f[2] * s;
+        const rny = f[1];
+        const rnz = -f[0] * s + f[2] * c;
+        for (let qi = 0; qi < 6; qi++) {
+          const base = 3 + QIDX[qi] * 3;
+          const px = f[base] * sx;
+          const py = f[base + 1] * sy;
+          const pz = f[base + 2] * sz;
+          b[o++] = cx + px * c + pz * s;
+          b[o++] = cy + py;
+          b[o++] = cz - px * s + pz * c;
+          b[o++] = rnx;
+          b[o++] = rny;
+          b[o++] = rnz;
+          b[o++] = r;
+          b[o++] = g;
+          b[o++] = bl;
         }
       }
+      arr.len = o;
     };
 
     // Particles
@@ -8615,13 +8806,14 @@ class Renderer {
       pushBox(verts, playerPos[0], fy + 0.36, playerPos[2], 0.46, 0.68, 0.26, playerYaw, [0.24, 0.26, 0.32]); // Trousers
     }
 
-    if (verts.length === 0 && emVerts.length === 0) return;
+    this._dynBuf = verts.buf;
+    this._emBuf = emVerts.buf;
+    if (verts.len === 0 && emVerts.len === 0) return;
 
-    const ident = M4.identity(M4.create());
     gl.useProgram(this.progSolid.program);
     const su = this.progSolid.u;
     gl.uniformMatrix4fv(su.uViewProj, false, viewProj);
-    gl.uniformMatrix4fv(su.uModel, false, ident);
+    gl.uniformMatrix4fv(su.uModel, false, this._mIdent);
     gl.uniform3fv(su.uSunDir, sky.lightDir);
     gl.uniform3fv(su.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
     const amb = 0.28 + 0.42 * sky.dayFactor;
@@ -8629,17 +8821,17 @@ class Renderer {
     gl.uniform1f(su.uAlpha, 1.0);
     gl.bindVertexArray(this.dynVao);
 
-    if (verts.length > 0) {
+    if (verts.len > 0) {
       gl.uniform1f(su.uEmissive, 0.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, verts.length / 9);
+      gl.bufferData(gl.ARRAY_BUFFER, verts.buf.subarray(0, verts.len), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, verts.len / 9);
     }
-    if (emVerts.length > 0) {
+    if (emVerts.len > 0) {
       gl.uniform1f(su.uEmissive, 1.8);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(emVerts), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, emVerts.length / 9);
+      gl.bufferData(gl.ARRAY_BUFFER, emVerts.buf.subarray(0, emVerts.len), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, emVerts.len / 9);
     }
     gl.bindVertexArray(null);
   }
@@ -11012,100 +11204,148 @@ class UIManager {
     this.elCursor.innerHTML = `<img src="${url}" />${this.cursorItem.count > 1 ? `<span>${this.cursorItem.count}</span>` : ''}`;
   }
 
-  // ---- Per-Frame HUD Update (Compass, Telemetry, Vitals, Crosshair Prompt) ----
+  // ---- Per-Frame HUD Update (Zero-Thrash Cached DOM, Dirty Checks & Smart Compass Redraw!) ----
   updateHUD(fps, timeOfDay) {
     const p = this.game.player;
     const world = this.game.world;
+    const now = performance.now();
 
-    // Mode pill
-    const modeDot = document.getElementById('mode-dot');
-    const modeText = document.getElementById('mode-text');
-    modeDot.className = p.creative ? 'dot creative' : 'dot';
-    modeText.textContent = p.creative ? (p.flying ? 'CREATIVE · FLYING' : 'CREATIVE') : 'SURVIVAL';
+    if (!this._hudEls) {
+      this._hudEls = {
+        modeDot: document.getElementById('mode-dot'),
+        modeText: document.getElementById('mode-text'),
+        pointerHint: document.getElementById('pointer-hint'),
+        teleBiome: document.getElementById('tele-biome'),
+        teleCoords: document.getElementById('tele-coords'),
+        vitals: document.getElementById('vitals-bar'),
+        hpFill: document.getElementById('hp-fill'),
+        foodFill: document.getElementById('food-fill'),
+        oxyTrack: document.getElementById('oxy-track'),
+        oxyFill: document.getElementById('oxy-fill'),
+        cross: document.getElementById('crosshair'),
+        hitPop: document.getElementById('hit-damage-pop'),
+        ring: document.getElementById('mining-ring'),
+        arc: document.getElementById('mining-arc'),
+        mobBar: document.getElementById('mob-hp-bar'),
+        mobTop: document.querySelector('#mob-hp-bar .mob-hp-top'),
+        mobName: document.getElementById('mob-hp-name'),
+        mobVal: document.getElementById('mob-hp-val'),
+        mobFill: document.getElementById('mob-hp-fill'),
+        ctxPrompt: document.getElementById('context-prompt'),
+      };
+      this._hudCache = {
+        modeStr: '', teleStr: '', biomeStr: '', ctxHtml: '',
+        hpW: '', foodW: '', oxyW: '', mobKey: '',
+        lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9,
+      };
+    }
+    const el = this._hudEls;
+    const c = this._hudCache;
 
-    // Pointer lock fallback hint (hidden on mobile touch controls)
-    document.getElementById('pointer-hint').classList.toggle('hidden', this.game.isPointerLocked || this.game.touchControlsEnabled || this.activeModal !== null);
+    // Mode pill (dirty-checked)
+    const modeStr = p.creative ? (p.flying ? 'CREATIVE · FLYING' : 'CREATIVE') : 'SURVIVAL';
+    if (c.modeStr !== modeStr) {
+      c.modeStr = modeStr;
+      el.modeDot.className = p.creative ? 'dot creative' : 'dot';
+      el.modeText.textContent = modeStr;
+      el.vitals.style.visibility = p.creative ? 'hidden' : 'visible';
+    }
 
-    // Biome & Discovery Banner
-    const bio = world.getBiomeAt(Math.floor(p.x), Math.floor(p.z));
-    if (bio.id !== this.lastBiomeId) {
-      if (this.lastBiomeId !== -1 && !this.game.onTitleScreen) {
-        this.showDiscovery('Entering Biome', bio.name, bio.subtitle);
+    // Pointer lock fallback hint
+    const hideHint = this.game.isPointerLocked || this.game.touchControlsEnabled || this.activeModal !== null;
+    el.pointerHint.classList.toggle('hidden', hideHint);
+
+    // Throttled 5.5Hz tick for biome lookup, structure discovery scan & coordinates/FPS text
+    if (now - c.lastSlowTick > 180) {
+      c.lastSlowTick = now;
+      const bio = world.getBiomeAt(Math.floor(p.x), Math.floor(p.z));
+      if (bio.id !== this.lastBiomeId) {
+        if (this.lastBiomeId !== -1 && !this.game.onTitleScreen) {
+          this.showDiscovery('Entering Biome', bio.name, bio.subtitle);
+        }
+        this.lastBiomeId = bio.id;
       }
-      this.lastBiomeId = bio.id;
-    }
+      if (c.biomeStr !== bio.name) {
+        c.biomeStr = bio.name;
+        el.teleBiome.textContent = bio.name;
+      }
 
-    // Check proximity to structures for discovery celebration!
-    const nearby = world.structures.getNearbyStructures(p.x, p.z, 2);
-    for (const st of nearby) {
-      const dist = Math.hypot(st.x - p.x, st.z - p.z);
-      const skey = `${st.x},${st.z}`;
-      if (dist < 18 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
-        world.discoveredStructures.add(skey);
-        this.game.audio.playDiscovery();
-        this.showDiscovery('Landmark Discovered', st.type, 'Explore & Search for Treasure Chests');
+      c.nearby = world.structures.getNearbyStructures(p.x, p.z, 2);
+      for (const st of c.nearby) {
+        const dist = Math.hypot(st.x - p.x, st.z - p.z);
+        const skey = `${st.x},${st.z}`;
+        if (dist < 18 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
+          world.discoveredStructures.add(skey);
+          this.game.audio.playDiscovery();
+          this.showDiscovery('Landmark Discovered', st.type, 'Explore & Search for Treasure Chests');
+        }
+      }
+
+      const phase = timeOfDay < 0.22 || timeOfDay > 0.80 ? 'Night'
+        : timeOfDay < 0.34 ? 'Dawn'
+        : timeOfDay < 0.68 ? 'Day' : 'Sunset';
+      const teleStr = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} · ${phase} · ${Math.round(fps)} FPS`;
+      if (c.teleStr !== teleStr) {
+        c.teleStr = teleStr;
+        el.teleCoords.textContent = teleStr;
       }
     }
 
-    // Telemetry text
-    const phase = timeOfDay < 0.22 || timeOfDay > 0.80 ? 'Night'
-      : timeOfDay < 0.34 ? 'Dawn'
-      : timeOfDay < 0.68 ? 'Day' : 'Sunset';
-    document.getElementById('tele-biome').textContent = bio.name;
-    document.getElementById('tele-coords').textContent = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} · ${phase} · ${Math.round(fps)} FPS`;
-
-    // Vitals bars
-    const vitals = document.getElementById('vitals-bar');
-    vitals.style.visibility = p.creative ? 'hidden' : 'visible';
-    document.getElementById('hp-fill').style.width = `${(p.health / p.maxHealth) * 100}%`;
-    document.getElementById('food-fill').style.width = `${(p.hunger / p.maxHunger) * 100}%`;
-    const oxyTrack = document.getElementById('oxy-track');
-    oxyTrack.classList.toggle('hidden', p.oxygen >= p.maxOxygen - 0.1);
-    document.getElementById('oxy-fill').style.width = `${(p.oxygen / p.maxOxygen) * 100}%`;
-
-    // Crosshair Mob Target Lock, Instant Hit Flash & Floating Damage Number!
-    const crossEl = document.getElementById('crosshair');
-    if (crossEl) {
-      crossEl.classList.toggle('on-mob', Boolean(p.targetEntity));
-      crossEl.classList.toggle('hit-flash', p.hitMarkerTimer > 0);
+    // Vitals bars (only mutate styles when values actually change)
+    if (!p.creative) {
+      const hpW = `${Math.round((p.health / p.maxHealth) * 100)}%`;
+      if (c.hpW !== hpW) { c.hpW = hpW; el.hpFill.style.width = hpW; }
+      const foodW = `${Math.round((p.hunger / p.maxHunger) * 100)}%`;
+      if (c.foodW !== foodW) { c.foodW = foodW; el.foodFill.style.width = foodW; }
+      const hideOxy = p.oxygen >= p.maxOxygen - 0.1;
+      el.oxyTrack.classList.toggle('hidden', hideOxy);
+      if (!hideOxy) {
+        const oxyW = `${Math.round((p.oxygen / p.maxOxygen) * 100)}%`;
+        if (c.oxyW !== oxyW) { c.oxyW = oxyW; el.oxyFill.style.width = oxyW; }
+      }
     }
-    const popEl = document.getElementById('hit-damage-pop');
-    if (popEl) {
+
+    // Crosshair Mob Target Lock, Instant Hit Flash & Floating Damage Number
+    if (el.cross) {
+      el.cross.classList.toggle('on-mob', Boolean(p.targetEntity));
+      el.cross.classList.toggle('hit-flash', p.hitMarkerTimer > 0);
+    }
+    if (el.hitPop) {
       if (p.lastDamagePopup && p.lastDamagePopup.timer > 0) {
-        popEl.textContent = p.lastDamagePopup.text;
-        popEl.classList.toggle('crit', Boolean(p.lastDamagePopup.crit));
-        popEl.classList.add('show');
+        if (el.hitPop.textContent !== p.lastDamagePopup.text) el.hitPop.textContent = p.lastDamagePopup.text;
+        el.hitPop.classList.toggle('crit', Boolean(p.lastDamagePopup.crit));
+        el.hitPop.classList.add('show');
       } else {
-        popEl.classList.remove('show');
+        el.hitPop.classList.remove('show');
       }
     }
 
     // Mining ring progress
-    const ring = document.getElementById('mining-ring');
-    const arc = document.getElementById('mining-arc');
     if (p.breakProgress > 0.02) {
-      ring.classList.add('active');
-      arc.setAttribute('stroke-dashoffset', String(94.25 * (1 - Math.min(1, p.breakProgress))));
-    } else {
-      ring.classList.remove('active');
+      el.ring.classList.add('active');
+      el.arc.setAttribute('stroke-dashoffset', String(94.25 * (1 - Math.min(1, p.breakProgress))));
+    } else if (el.ring.classList.contains('active')) {
+      el.ring.classList.remove('active');
     }
 
-    // Live Mob Target Health Bar HUD!
-    const mobBar = document.getElementById('mob-hp-bar');
+    // Live Mob Target Health Bar HUD (dirty-checked)
     const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
-    if (activeMob && mobBar) {
-      mobBar.classList.add('show');
-      const topRow = mobBar.querySelector('.mob-hp-top');
-      if (topRow) topRow.classList.toggle('hostile', Boolean(activeMob.hostile));
-      document.getElementById('mob-hp-name').textContent = activeMob.name;
-      document.getElementById('mob-hp-val').textContent = `${Math.ceil(activeMob.hp)} / ${activeMob.maxHp} HP`;
-      document.getElementById('mob-hp-fill').style.width = `${Math.max(0, Math.min(100, (activeMob.hp / activeMob.maxHp) * 100))}%`;
-    } else if (mobBar) {
-      mobBar.classList.remove('show');
+    if (activeMob && el.mobBar) {
+      el.mobBar.classList.add('show');
+      const mobKey = `${activeMob.name}|${Math.ceil(activeMob.hp)}|${activeMob.maxHp}|${activeMob.hostile}`;
+      if (c.mobKey !== mobKey) {
+        c.mobKey = mobKey;
+        if (el.mobTop) el.mobTop.classList.toggle('hostile', Boolean(activeMob.hostile));
+        el.mobName.textContent = activeMob.name;
+        el.mobVal.textContent = `${Math.ceil(activeMob.hp)} / ${activeMob.maxHp} HP`;
+        el.mobFill.style.width = `${Math.max(0, Math.min(100, (activeMob.hp / activeMob.maxHp) * 100))}%`;
+      }
+    } else if (el.mobBar && c.mobKey !== '') {
+      c.mobKey = '';
+      el.mobBar.classList.remove('show');
     }
 
-    // Context action prompt for mobs, special ore tools & interactive blocks
-    const ctxPrompt = document.getElementById('context-prompt');
+    // Context action prompt (only touches innerHTML when prompt actually changes!)
     const hit = p.targetHit;
     const held = this.game.inventory.getHeld();
     const heldDef = held ? getDef(held.id) : null;
@@ -11131,15 +11371,23 @@ class UIManager {
       else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
       else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
-    if (promptHtml) {
-      ctxPrompt.innerHTML = promptHtml;
-      ctxPrompt.classList.add('show');
-    } else {
-      ctxPrompt.classList.remove('show');
+    if (c.ctxHtml !== promptHtml) {
+      c.ctxHtml = promptHtml;
+      if (promptHtml) {
+        el.ctxPrompt.innerHTML = promptHtml;
+        el.ctxPrompt.classList.add('show');
+      } else {
+        el.ctxPrompt.classList.remove('show');
+      }
     }
 
-    // Draw Console Compass Bar with structure markers!
-    this._drawCompass(p, nearby);
+    // Only redraw 2D Compass Canvas when camera heading or position noticeably changes!
+    if (Math.abs(p.yaw - c.lastYaw) > 0.004 || Math.abs(p.x - c.lastCx) > 0.5 || Math.abs(p.z - c.lastCz) > 0.5) {
+      c.lastYaw = p.yaw;
+      c.lastCx = p.x;
+      c.lastCz = p.z;
+      this._drawCompass(p, c.nearby);
+    }
 
     // Refresh furnace modal live progress if currently open
     if (this.activeModal === 'furnace') this._updateFurnaceLiveBars();
@@ -11783,7 +12031,7 @@ class UIManager {
           <button class="btn-secondary" id="btn-save">Save World</button>
           <button class="btn-secondary" id="btn-open-share" style="border-color:rgba(232,184,92,0.55);color:#ffd98a;">Share World</button>
           ${(this.game.isMobile || this.game.touchControlsEnabled || window.innerWidth <= 960) ? `<button class="btn-secondary" id="btn-landscape-mode" style="border-color:rgba(109,226,245,0.55);color:#a8f1fc;">Landscape Mode</button>` : ''}
-          ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : 'Fullscreen'}</button>` : ''}
+          ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : (this.game.isFullscreenActive() ? 'Exit Fullscreen' : (this.game.isMobile ? 'Fullscreen' : 'Fullscreen (F11)'))}</button>` : ''}
           <button class="btn-secondary" id="btn-golden">Golden Sunset</button>
           <button class="btn-secondary" id="btn-noon">Crisp Noon</button>
           <button class="btn-secondary" id="btn-night">Starry Night</button>
@@ -12063,10 +12311,15 @@ class AethercraftGame {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
+  isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+  }
+
   async requestFullscreenMode() {
+    this._userExitedFullscreen = false;
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-    if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    if (req && !this.isFullscreenActive()) {
       try {
         const p = req.call(el, { navigationUI: 'hide' });
         if (p && typeof p.then === 'function') await p;
@@ -12078,6 +12331,23 @@ class AethercraftGame {
       } catch {}
     }
     this.renderer.resize();
+  }
+
+  async toggleFullscreenMode() {
+    if (this.isFullscreenActive()) {
+      this._userExitedFullscreen = true;
+      const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (exit) {
+        try {
+          const p = exit.call(document);
+          if (p && typeof p.then === 'function') await p;
+        } catch {}
+      }
+      this.renderer.resize();
+      return false;
+    }
+    await this.requestFullscreenMode();
+    return this.isFullscreenActive();
   }
 
   async lockLandscapeMode() {
@@ -12104,6 +12374,11 @@ class AethercraftGame {
         }
         return;
       } catch {}
+    }
+    if (!this.isMobile) {
+      const nowFull = await this.toggleFullscreenMode();
+      this.ui?.showToast(nowFull ? 'Fullscreen Mode Active (F11 to toggle)' : 'Exited Fullscreen');
+      return;
     }
     const mode = await this.lockLandscapeMode();
     if (this.isIOS() && !this.isStandaloneApp()) {
@@ -12153,6 +12428,8 @@ class AethercraftGame {
   }
 
   startNewWorld(seedStr, creative, quality, spawnOverride = null) {
+    // Request Fullscreen immediately inside the synchronous click/Enter user gesture on BOTH PC and Mobile!
+    this.requestFullscreenMode();
     this.audio.unlock();
     this.renderer.applyQualityPreset(quality);
     if (seedStr !== this.seedStr) {
@@ -12177,9 +12454,7 @@ class AethercraftGame {
     this.ui.hideTitle();
     this.ui.refreshHotbar();
     this.ui.syncTouchControlsVisibility();
-    if (this.isMobile) {
-      this.requestFullscreenMode();
-    } else {
+    if (!this.isMobile) {
       this.requestPointerLock();
     }
 
@@ -12231,6 +12506,7 @@ class AethercraftGame {
   }
 
   importWorldData(data, quality = null) {
+    this.requestFullscreenMode();
     this.audio.unlock();
     if (quality) this.renderer.applyQualityPreset(quality);
     this._clearWorldGPU();
@@ -12252,9 +12528,7 @@ class AethercraftGame {
     this.ui.refreshHotbar();
     this.ui.syncTouchControlsVisibility();
     this.ui.showToast('Shared World Loaded!');
-    if (this.isMobile) {
-      this.requestFullscreenMode();
-    } else {
+    if (!this.isMobile) {
       this.requestPointerLock();
     }
   }
@@ -12384,13 +12658,53 @@ class AethercraftGame {
   }
 
   _bindInput() {
+    this._wasFullscreen = this.isFullscreenActive();
+    this._userExitedFullscreen = false;
+
+    const onFullscreenChange = () => {
+      const nowFull = this.isFullscreenActive();
+      if (this._wasFullscreen && !nowFull) {
+        this._userExitedFullscreen = true;
+      }
+      this._wasFullscreen = nowFull;
+      this.renderer.resize();
+      setTimeout(() => this.renderer.resize(), 120);
+      this.ui?.updateInstallButtons();
+      if (this.ui?.activeModal === 'pause') this.ui.renderModal();
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+    // Automatic Full-Screen launch on PC: try immediately (works in PWA/app contexts) AND arm first-click auto-fullscreen!
+    if (!this.isMobile && !this.isStandaloneApp()) {
+      this.requestFullscreenMode();
+      const autoEnterFullscreen = (ev) => {
+        if (this.isFullscreenActive() || this._userExitedFullscreen) return;
+        if (ev.type === 'keydown' && (ev.code === 'Escape' || ev.code === 'F11' || ev.target?.tagName === 'INPUT' || ev.target?.tagName === 'TEXTAREA')) return;
+        this.requestFullscreenMode();
+      };
+      window.addEventListener('pointerdown', autoEnterFullscreen, { capture: true, once: true });
+      window.addEventListener('keydown', autoEnterFullscreen, { capture: true, once: true });
+    }
+
     document.addEventListener('pointerlockchange', () => {
       this.isPointerLocked = document.pointerLockElement === this.canvas;
       if (!this.isPointerLocked) this.input.mining = false;
     });
 
     window.addEventListener('keydown', (e) => {
-      if (this.onTitleScreen) return;
+      // F11 or Alt+Enter toggles Full-Screen cleanly on PC anytime (Title Screen or in-game)
+      if ((e.code === 'F11' || (e.altKey && e.code === 'Enter')) && !e.repeat) {
+        e.preventDefault();
+        this.toggleFullscreenMode();
+        return;
+      }
+      if (this.onTitleScreen) {
+        if (e.code === 'Enter' && !e.repeat && (!e.target || e.target.tagName !== 'BUTTON')) {
+          document.getElementById('btn-play')?.click();
+        }
+        return;
+      }
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
 
       this.audio.unlock();
