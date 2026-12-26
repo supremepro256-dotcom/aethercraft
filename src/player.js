@@ -63,6 +63,8 @@ export class Player {
     this.targetEntity = null;
     this.lastHitEntity = null;
     this.lastHitEntityTimer = 0;
+    this.hitMarkerTimer = 0;
+    this.lastDamagePopup = null;
     this.attackCooldown = 0;
     this.notePitch = 0;
     this.miningPos = null;
@@ -137,47 +139,128 @@ export class Player {
     return null;
   }
 
-  // Raycast against living mob hitboxes for crisp melee combat!
-  raycastEntity(maxDist = 4.8) {
+  // Solid-only occlusion raycast so Tall Grass, Flowers, Rails, Torches & Cobwebs NEVER block hitting mobs!
+  raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist = 6.2) {
+    let bx = Math.floor(ox);
+    let by = Math.floor(oy);
+    let bz = Math.floor(oz);
+    const stepX = dx > 0 ? 1 : -1;
+    const stepY = dy > 0 ? 1 : -1;
+    const stepZ = dz > 0 ? 1 : -1;
+    const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : 1e9;
+    const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : 1e9;
+    const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : 1e9;
+    let tMaxX = dx !== 0 ? ((dx > 0 ? bx + 1 - ox : ox - bx) * tDeltaX) : 1e9;
+    let tMaxY = dy !== 0 ? ((dy > 0 ? by + 1 - oy : oy - by) * tDeltaY) : 1e9;
+    let tMaxZ = dz !== 0 ? ((dz > 0 ? bz + 1 - oz : oz - bz) * tDeltaZ) : 1e9;
+    let dist = 0;
+
+    while (dist <= maxDist) {
+      const id = this.world.getBlock(bx, by, bz);
+      if (id !== B.AIR && id !== B.OAK_FENCE && id !== B.IRON_BARS && BLOCKS[id]?.solid) {
+        return dist;
+      }
+      if (tMaxX < tMaxY) {
+        if (tMaxX < tMaxZ) { bx += stepX; dist = tMaxX; tMaxX += tDeltaX; }
+        else { bz += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ; }
+      } else {
+        if (tMaxY < tMaxZ) { by += stepY; dist = tMaxY; tMaxY += tDeltaY; }
+        else { bz += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ; }
+      }
+    }
+    return maxDist;
+  }
+
+  // True 3D Ray-AABB mob hitbox check + melee swing cone assist (never blocked by tall grass or flowers!)
+  raycastEntity(maxDist = 6.2, customOrigin = null, customDir = null, useConeAssist = true) {
     const ents = this.renderer?.entities;
     if (!ents || ents.length === 0) return null;
-    const [ox, oy, oz] = this.getEyePos();
-    const [dx, dy, dz] = this.getForward();
-    const wallLimit = this.targetHit ? Math.min(maxDist, this.targetHit.dist + 0.45) : maxDist;
+    const [ox, oy, oz] = customOrigin || this.getEyePos();
+    const [dx, dy, dz] = customDir || this.getForward();
+    const wallLimit = this.raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist) + 0.35;
 
     let best = null;
-    let bestDist = wallLimit;
+    let bestDist = Math.min(maxDist, wallLimit);
+    const invX = dx !== 0 ? 1 / dx : 1e9;
+    const invY = dy !== 0 ? 1 / dy : 1e9;
+    const invZ = dz !== 0 ? 1 / dz : 1e9;
+
+    // 1. Exact 3D Ray-AABB slab intersection against every mob bounding box
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
       if (!e || e.hp <= 0) continue;
       const h = e.height || 1.1;
-      const r = (e.radius || 0.65) + 0.22;
-      const cx = e.x;
-      const cy = e.y + (e.kind === 'fish' || e.kind === 'bird' ? 0.0 : h * 0.52);
-      const cz = e.z;
+      const r = (e.radius || 0.65) + 0.36;
+      const minX = e.x - r, maxX = e.x + r;
+      const minZ = e.z - r, maxZ = e.z + r;
+      const minY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y - h * 0.65) : (e.y - 0.18);
+      const maxY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y + h * 0.65) : (e.y + h + 0.34);
 
-      const tx = cx - ox;
-      const ty = cy - oy;
-      const tz = cz - oz;
-      const proj = tx * dx + ty * dy + tz * dz;
-      if (proj < 0.1 || proj > bestDist) continue;
-
-      const px = ox + dx * proj - cx;
-      const py = oy + dy * proj - cy;
-      const pz = oz + dz * proj - cz;
-      const horiz2 = px * px + pz * pz;
-      if (horiz2 <= r * r && Math.abs(py) <= h * 0.68 + 0.25) {
-        best = e;
-        bestDist = proj;
+      const tx1 = (minX - ox) * invX, tx2 = (maxX - ox) * invX;
+      const ty1 = (minY - oy) * invY, ty2 = (maxY - oy) * invY;
+      const tz1 = (minZ - oz) * invZ, tz2 = (maxZ - oz) * invZ;
+      const tmin = Math.max(Math.min(tx1, tx2), Math.min(ty1, ty2), Math.min(tz1, tz2));
+      const tmax = Math.min(Math.max(tx1, tx2), Math.max(ty1, ty2), Math.max(tz1, tz2));
+      if (tmax >= Math.max(0.05, tmin) && tmin <= bestDist) {
+        const hitDist = Math.max(0.05, tmin);
+        if (hitDist < bestDist) {
+          best = e;
+          bestDist = hitDist;
+        }
       }
     }
-    return best;
+    if (best || !useConeAssist) return best;
+
+    // 2. Generous close-range melee swing cone assist (makes combat crisp on moving mobs & mobile touch!)
+    let coneBest = null;
+    let coneScore = 1e9;
+    const coneRange = Math.min(5.6, maxDist);
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!e || e.hp <= 0) continue;
+      const h = e.height || 1.1;
+      const cy = (e.kind === 'fish' || e.kind === 'bird') ? e.y : (e.y + h * 0.55);
+      const vx = e.x - ox, vy = cy - oy, vz = e.z - oz;
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 0.2 || dist > coneRange) continue;
+      const ux = vx / dist, uy = vy / dist, uz = vz / dist;
+      const dot = ux * dx + uy * dy + uz * dz;
+      // Within ~18° of aim direction (wider at point-blank < 2.6m)
+      const minDot = dist < 2.6 ? 0.86 : 0.945;
+      if (dot < minDot) continue;
+      const solidD = this.raycastSolidDist(ox, oy, oz, ux, uy, uz, dist);
+      if (solidD + 0.45 < dist) continue;
+      const score = dist * (1.2 - dot);
+      if (score < coneScore) {
+        coneScore = score;
+        coneBest = e;
+      }
+    }
+    return coneBest;
+  }
+
+  // Hit mob either directly under tapped/clicked screen coordinate OR under crosshair / melee arc!
+  tryHitAtScreenPoint(clientX = null, clientY = null) {
+    let target = null;
+    if (clientX != null && clientY != null && this.renderer?.screenPointToRay) {
+      const ray = this.renderer.screenPointToRay(clientX, clientY);
+      if (ray) {
+        target = this.raycastEntity(6.8, ray.origin, ray.dir, true);
+      }
+    }
+    if (!target) {
+      target = this.targetEntity || this.raycastEntity(6.2, null, null, true);
+    }
+    if (target) {
+      return this.attackEntity(target);
+    }
+    return false;
   }
 
   // Strike targeted mob with weapon damage scaling, critical hit bonus, knockback & loot drops!
   attackEntity(entity) {
     if (!entity || entity.hp <= 0 || this.attackCooldown > 0) return false;
-    this.attackCooldown = 0.34;
+    this.attackCooldown = 0.28;
     this.triggerSwing();
 
     const held = this.inv.getHeld();
@@ -187,24 +270,26 @@ export class Player {
     if (isCrit) dmg = Math.ceil(dmg * 1.4);
 
     entity.hp = Math.max(0, entity.hp - dmg);
-    entity.hurtTimer = 0.30;
+    entity.hurtTimer = 0.34;
     if (!entity.hostile) entity.fleeTimer = 4.5;
 
     // Knockback away from player + upward pop
     const kx = entity.x - this.x;
     const kz = entity.z - this.z;
     const kl = Math.hypot(kx, kz) || 1;
-    entity.vx = (kx / kl) * 7.2;
-    entity.vz = (kz / kl) * 7.2;
-    entity.vy = entity.kind === 'fish' || entity.kind === 'bird' ? 1.8 : 4.6;
+    entity.vx = (kx / kl) * 7.4;
+    entity.vz = (kz / kl) * 7.4;
+    entity.vy = entity.kind === 'fish' || entity.kind === 'bird' ? 1.8 : 4.8;
 
     const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
-    this.renderer.spawnHitParticles(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.96, 0.26, 0.22], isCrit ? 14 : 9);
+    this.renderer.spawnHitParticles(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.98, 0.24, 0.20], isCrit ? 16 : 11);
     this.audio.playAttack();
     this.audio.playMobHurt(entity.hostile);
 
+    this.hitMarkerTimer = 0.24;
+    this.lastDamagePopup = { text: isCrit ? `CRIT -${dmg}` : `-${dmg}`, crit: isCrit, timer: 0.65 };
     this.lastHitEntity = entity;
-    this.lastHitEntityTimer = 3.5;
+    this.lastHitEntityTimer = 3.8;
 
     if (!this.creative && tool && tool.maxDurability) {
       this.inv.damageHeldTool(1);
@@ -287,6 +372,11 @@ export class Player {
     const clampedDt = Math.min(dt, 0.05);
     if (this.placeCooldown > 0) this.placeCooldown -= clampedDt;
     if (this.attackCooldown > 0) this.attackCooldown -= clampedDt;
+    if (this.hitMarkerTimer > 0) this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - clampedDt);
+    if (this.lastDamagePopup) {
+      this.lastDamagePopup.timer -= clampedDt;
+      if (this.lastDamagePopup.timer <= 0) this.lastDamagePopup = null;
+    }
     if (this.lastHitEntityTimer > 0) {
       this.lastHitEntityTimer -= clampedDt;
       if (this.lastHitEntityTimer <= 0) this.lastHitEntity = null;
@@ -339,17 +429,22 @@ export class Player {
       if (input.keys.ArrowDown) this.pitch = Math.max(-1.52, this.pitch - keyLookSpeed * 0.85);
     }
 
-    // Movement vector from WASD
+    // Movement vector from WASD + smooth mobile Virtual Joystick!
     let moveF = 0, moveR = 0;
     if (!uiOpen) {
       if (input.keys.KeyW) moveF += 1;
       if (input.keys.KeyS) moveF -= 1;
       if (input.keys.KeyD) moveR += 1;
       if (input.keys.KeyA) moveR -= 1;
+      if (input.joyY) moveF += input.joyY;
+      if (input.joyX) moveR += input.joyX;
     }
 
-    this.sprinting = !uiOpen && input.keys.ShiftLeft && moveF > 0 && !this.crouching && !inCobweb && (this.creative || this.hunger > 4);
-    this.crouching = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft);
+    const wantJump = !uiOpen && (input.keys.Space || input.touchJump);
+    const wantCrouch = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft || input.touchCrouch);
+    const wantSprint = !uiOpen && (input.keys.ShiftLeft || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !inCobweb && (this.creative || this.hunger > 4);
+    this.sprinting = wantSprint;
+    this.crouching = wantCrouch;
 
     const targetFovOff = this.sprinting ? 7.5 : (this.flying ? 4.0 : 0.0);
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
@@ -360,7 +455,8 @@ export class Player {
     let wishX = moveF * sinY - moveR * cosY;
     let wishZ = moveF * cosY + moveR * sinY;
     const wishLen = Math.hypot(wishX, wishZ);
-    if (wishLen > 0) { wishX /= wishLen; wishZ /= wishLen; }
+    const mag = Math.min(1.0, wishLen);
+    if (wishLen > 0) { wishX = (wishX / wishLen) * mag; wishZ = (wishZ / wishLen) * mag; }
 
     const baseSpeed = this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.6 : 4.9));
     let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
@@ -373,26 +469,26 @@ export class Player {
 
     if (this.flying) {
       let wy = 0;
-      if (!uiOpen && input.keys.Space) wy += 1;
-      if (!uiOpen && (input.keys.ShiftLeft || input.keys.KeyC)) wy -= 1;
+      if (wantJump) wy += 1;
+      if (!uiOpen && (input.keys.ShiftLeft || wantCrouch)) wy -= 1;
       this.vy += (wy * 9.5 - this.vy) * Math.min(1, 12 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.onLadder) {
-      this.vy = (!uiOpen && (input.keys.Space || input.keys.KeyW)) ? 4.5 : (!uiOpen && input.keys.ShiftLeft ? -3.5 : -0.6);
+      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && (input.keys.ShiftLeft || wantCrouch) ? -3.5 : -0.6);
       this.fallStartY = this.y;
     } else if (inCobweb) {
-      this.vy = (!uiOpen && input.keys.Space) ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
+      this.vy = wantJump ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.inWater) {
       this.vy -= 8.0 * clampedDt;
-      if (!uiOpen && input.keys.Space) this.vy = Math.min(4.6, this.vy + 22.0 * clampedDt);
+      if (wantJump) this.vy = Math.min(4.6, this.vy + 22.0 * clampedDt);
       this.vy = Math.max(-4.5, Math.min(4.8, this.vy));
       this.fallStartY = this.y;
     } else {
       // Gravity & crisp jumping
       this.vy -= 25.0 * clampedDt;
       if (this.vy < -36) this.vy = -36;
-      if (!uiOpen && input.keys.Space && this.onGround) {
+      if (wantJump && this.onGround) {
         this.vy = 8.9;
         this.onGround = false;
       }
@@ -495,12 +591,12 @@ export class Player {
       }
     }
 
-    // Raycast target block & living mob hitboxes!
+    // Raycast target block & living mob hitboxes (with solid-only occlusion + melee cone!)
     this.targetHit = this.raycast(6.2);
-    this.targetEntity = this.raycastEntity(4.8);
+    this.targetEntity = this.raycastEntity(6.2, null, null, true);
 
-    // Attack Mobs OR Mine Blocks (Hold Left Mouse or 'F')
-    if (!uiOpen && (input.mining || input.keys.KeyF)) {
+    // Attack Mobs OR Mine Blocks (Hold Left Mouse, 'F', or Touch HIT button)
+    if (!uiOpen && (input.mining || input.touchMining || input.keys.KeyF)) {
       if (this.targetEntity) {
         this.breakProgress = 0;
         this.miningPos = null;

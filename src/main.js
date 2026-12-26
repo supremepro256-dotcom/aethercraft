@@ -33,6 +33,11 @@ export class AethercraftGame {
       }
     }
 
+    this.isMobile = this.renderer.isMobile || urlParams.get('touch') === '1';
+    this.touchControlsEnabled = this.isMobile;
+    this.deferredInstallPrompt = null;
+    this._initPWA();
+
     this.world = new World(stringToSeed(this.seedStr));
     this.inventory = new Inventory(false);
     this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
@@ -46,11 +51,16 @@ export class AethercraftGame {
     this._lastSpaceTap = 0;
     this._autosaveTimer = 0;
 
-    // Input state (supports Pointer Lock + Seamless Drag-to-Look Fallback!)
+    // Input state (Pointer Lock + Drag-to-Look + Full Multi-Touch Mobile Controls!)
     this.isPointerLocked = false;
     this.input = {
       keys: {},
       mining: false,
+      touchMining: false,
+      touchJump: false,
+      touchCrouch: false,
+      joyX: 0,
+      joyY: 0,
       dragging: false,
       dragMoved: false,
       lastMouseX: 0,
@@ -68,6 +78,65 @@ export class AethercraftGame {
 
     this._lastFrame = performance.now();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _initPWA() {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredInstallPrompt = e;
+      if (this.ui) this.ui.updateInstallButtons();
+    });
+    window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
+      if (this.ui) {
+        this.ui.updateInstallButtons();
+        this.ui.showToast('AETHERCRAFT Installed — Launch Fullscreen from Home Screen!');
+      }
+    });
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  isStandaloneApp() {
+    return window.matchMedia?.('(display-mode: fullscreen)').matches
+      || window.matchMedia?.('(display-mode: standalone)').matches
+      || window.navigator.standalone === true;
+  }
+
+  isIOS() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  requestFullscreenMode() {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+      try {
+        const p = req.call(el, { navigationUI: 'hide' });
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
+    }
+  }
+
+  async promptInstallOrFullscreen() {
+    if (this.deferredInstallPrompt) {
+      try {
+        this.deferredInstallPrompt.prompt();
+        const choice = await this.deferredInstallPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          this.deferredInstallPrompt = null;
+          this.ui?.updateInstallButtons();
+        }
+        return;
+      } catch {}
+    }
+    this.requestFullscreenMode();
+    if (this.isIOS() && !this.isStandaloneApp()) {
+      this.ui?.showToast('iPhone/iPad: Tap Share ⬆ → "Add to Home Screen" for full screen!');
+    } else if (!this.isStandaloneApp()) {
+      this.ui?.showToast('Entered Fullscreen · Tip: Use browser menu → "Add to Home screen"');
+    }
   }
 
   _wirePlayerCallbacks() {
@@ -127,26 +196,33 @@ export class AethercraftGame {
     this.ui.lastBiomeId = -1;
     this.ui.hideTitle();
     this.ui.refreshHotbar();
-    this.requestPointerLock();
+    this.ui.syncTouchControlsVisibility();
+    if (this.isMobile) {
+      this.requestFullscreenMode();
+    } else {
+      this.requestPointerLock();
+    }
 
     const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
-    // Seed a couple of nearby wildlife/mobs so the world feels immediately alive!
+    // Seed a couple of nearby wildlife/mobs right in front of the player so the world feels immediately alive!
     if (this.renderer.entities.length < 4) {
       const px = this.player.x, py = this.player.y, pz = this.player.z;
       if (py < 28) {
         this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
         this.renderer.entities.push(this.renderer._makeMob('spider', px - 5, 18, pz - 3));
       } else {
-        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 6), Math.floor(pz - 5));
-        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 6), Math.floor(pz - 4));
-        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 6, c1.height + 1, pz - 5));
-        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 6, c2.height + 1, pz - 4));
+        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
+        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
+        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5));
+        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
       }
     }
     setTimeout(() => {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
-        this.ui.showToast('LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
+        this.ui.showToast(this.touchControlsEnabled
+          ? 'Drag to Look · Tap Mob or HIT to Attack · Hold to Mine'
+          : 'LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
       }
     }, 500);
   }
@@ -442,16 +518,17 @@ export class AethercraftGame {
       if (this.onTitleScreen || this.ui.activeModal) return;
       this.audio.unlock();
 
-      if (!this.isPointerLocked) {
-        // Attempt pointer lock cleanly, while also enabling drag-look fallback immediately
+      if (!this.isPointerLocked && !this.touchControlsEnabled) {
+        // Attempt pointer lock cleanly on desktop, while keeping drag-look fallback
         this.requestPointerLock();
       }
 
       if (e.button === 0) {
-        if (this.player.targetEntity) {
-          this.player.attackEntity(this.player.targetEntity);
-        }
-        this.input.mining = true;
+        const hitMob = this.player.tryHitAtScreenPoint(
+          this.isPointerLocked ? null : e.clientX,
+          this.isPointerLocked ? null : e.clientY
+        );
+        this.input.mining = !hitMob;
         this.input.dragging = !this.isPointerLocked;
         this.input.dragMoved = false;
         this.input.mouseDownX = this.input.lastMouseX = e.clientX;
@@ -481,8 +558,76 @@ export class AethercraftGame {
       }
     });
 
+    // Mobile Multi-Touch Canvas Controls: Drag-to-Look, Quick Tap to Hit Mob or Use/Place, Long-Press to Mine!
+    let lookTouchId = null;
+    let lookStartX = 0, lookStartY = 0, lookLastX = 0, lookLastY = 0;
+    let lookMoved = false, lookStartTime = 0, holdMineTimer = null;
+
+    this.canvas.addEventListener('touchstart', (e) => {
+      if (this.onTitleScreen || this.ui.activeModal) return;
+      e.preventDefault();
+      this.audio.unlock();
+      if (!this.touchControlsEnabled) {
+        this.touchControlsEnabled = true;
+        this.ui.syncTouchControlsVisibility();
+      }
+      if (lookTouchId !== null) return;
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
+      lookStartX = lookLastX = t.clientX;
+      lookStartY = lookLastY = t.clientY;
+      lookMoved = false;
+      lookStartTime = performance.now();
+      clearTimeout(holdMineTimer);
+      holdMineTimer = setTimeout(() => {
+        if (lookTouchId !== null && !lookMoved) {
+          this.input.touchMining = true;
+        }
+      }, 240);
+    }, { passive: false });
+
+    this.canvas.addEventListener('touchmove', (e) => {
+      if (this.onTitleScreen || this.ui.activeModal) return;
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier !== lookTouchId) continue;
+        const dx = t.clientX - lookLastX;
+        const dy = t.clientY - lookLastY;
+        lookLastX = t.clientX;
+        lookLastY = t.clientY;
+        if (!lookMoved && Math.hypot(t.clientX - lookStartX, t.clientY - lookStartY) > 10) {
+          lookMoved = true;
+          clearTimeout(holdMineTimer);
+          this.input.touchMining = false;
+        }
+        const tSens = 0.0054;
+        this.player.yaw -= dx * tSens;
+        this.player.pitch = Math.max(-1.53, Math.min(1.53, this.player.pitch - dy * tSens));
+      }
+    }, { passive: false });
+
+    const endCanvasTouch = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier !== lookTouchId) continue;
+        clearTimeout(holdMineTimer);
+        const dtMs = performance.now() - lookStartTime;
+        const wasTap = !lookMoved && dtMs < 260;
+        lookTouchId = null;
+        this.input.touchMining = false;
+        if (wasTap && !this.onTitleScreen && !this.ui.activeModal) {
+          // Tap directly on a mob to strike it instantly, otherwise place/interact/use!
+          if (!this.player.tryHitAtScreenPoint(t.clientX, t.clientY)) {
+            this._triggerPrimaryUse();
+          }
+        }
+      }
+    };
+    this.canvas.addEventListener('touchend', endCanvasTouch, { passive: true });
+    this.canvas.addEventListener('touchcancel', endCanvasTouch, { passive: true });
+
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('resize', () => this.renderer.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.renderer.resize(), 120));
   }
 
   _triggerPrimaryUse() {

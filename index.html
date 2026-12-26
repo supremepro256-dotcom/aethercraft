@@ -2,10 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>AETHERCRAFT — Next-Gen Voxel Sandbox</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0e13" />
+  <title>AETHERCRAFT</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,9 16,16 2,9' fill='%2378c850'/%3E%3Cpolygon points='2,9 16,16 16,30 2,23' fill='%238c6239'/%3E%3Cpolygon points='30,9 16,16 16,30 30,23' fill='%23634427'/%3E%3C/svg%3E" />
-  <meta name="description" content="Console-grade WebGL2 voxel building, crafting, and exploration sandbox with PBR textures, real-time shadows, reflective water, 7 biomes, and handcrafted structures." />
+  <meta name="description" content="Open-world 3D voxel building, crafting, combat, and mining adventure with PBR textures, real-time shadows, reflective water, 7 biomes, and Abandoned Mineshafts." />
   <style>
 /* ==========================================================================
    AETHERCRAFT — Modern Console HUD & Interface Styling
@@ -16,6 +23,8 @@
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html, body {
@@ -23,7 +32,10 @@ html, body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: #0b0e13;
   color: #f0f2f5;
   font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -36,6 +48,7 @@ html, body {
   width: 100%;
   height: 100%;
   cursor: crosshair;
+  touch-action: none;
 }
 
 .hidden { display: none !important; }
@@ -927,35 +940,231 @@ html, body {
   text-shadow: 0 1px 4px #000;
 }
 
+/* Crosshair Mob Target Lock & Instant Hit Flash + Floating Damage Number */
+#crosshair.on-mob::before, #crosshair.on-mob::after {
+  background: #ff6b6b;
+  box-shadow: 0 0 8px rgba(255, 82, 82, 0.85);
+}
+#crosshair.hit-flash {
+  transform: translate(-50%, -50%) scale(1.48) rotate(45deg);
+}
+#crosshair.hit-flash::before, #crosshair.hit-flash::after {
+  background: #ff3b30;
+  box-shadow: 0 0 12px rgba(255, 59, 48, 0.95);
+}
+#hit-damage-pop {
+  position: absolute;
+  top: calc(50% - 34px);
+  left: 50%;
+  transform: translate(-50%, 0);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ff6b57;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  z-index: 25;
+}
+#hit-damage-pop.show {
+  opacity: 1;
+  transform: translate(-50%, -8px);
+}
+#hit-damage-pop.crit {
+  color: #ffd954;
+  font-size: 18px;
+}
+
+/* ==================== MOBILE MULTI-TOUCH CONTROLS ==================== */
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+}
+
+#touch-joy-zone {
+  position: absolute;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  width: 132px;
+  height: 132px;
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#touch-joy-base {
+  position: relative;
+  width: 114px;
+  height: 114px;
+  border-radius: 50%;
+  background: rgba(14, 18, 26, 0.42);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.36), inset 0 0 18px rgba(255, 255, 255, 0.05);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+#touch-joy-base.active {
+  border-color: rgba(232, 184, 92, 0.72);
+}
+#touch-joy-base.sprinting {
+  border-color: rgba(98, 214, 138, 0.9);
+  box-shadow: 0 0 22px rgba(98, 214, 138, 0.35);
+}
+
+#touch-joy-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55), rgba(232, 184, 92, 0.65));
+  border: 1.5px solid rgba(255, 255, 255, 0.68);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+#touch-action-pad {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: 60px 60px;
+  grid-template-rows: 60px 60px;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-btn {
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: rgba(14, 18, 26, 0.58);
+  color: rgba(255, 255, 255, 0.94);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+}
+.touch-btn.hit {
+  background: rgba(212, 56, 48, 0.62);
+  border-color: rgba(255, 130, 122, 0.72);
+}
+.touch-btn.use {
+  background: rgba(218, 162, 58, 0.56);
+  border-color: rgba(255, 218, 134, 0.72);
+}
+.touch-btn.jump {
+  background: rgba(58, 168, 126, 0.56);
+  border-color: rgba(132, 238, 186, 0.68);
+}
+.touch-btn.sneak {
+  background: rgba(42, 56, 78, 0.58);
+  border-color: rgba(168, 196, 232, 0.45);
+  font-size: 10px;
+}
+.touch-btn.pressed {
+  transform: scale(0.91);
+  filter: brightness(1.25);
+  border-color: #ffffff;
+}
+
 @media (max-width: 1160px) {
   #compass-wrap {
     top: 64px;
     width: min(320px, 68vw);
     height: 30px;
   }
+  #mob-hp-bar { top: 98px; }
   #discovery-banner { top: 106px; }
 }
 
 @media (max-width: 820px) {
-  #title-screen { padding: 24px; }
-  .craft-layout, .map-layout, .settings-grid { grid-template-columns: 1fr; }
-  .inv-grid { grid-template-columns: repeat(9, 36px); }
-  .inv-grid .slot { width: 36px; height: 36px; }
-  #hotbar .slot { width: 42px; height: 42px; }
-  #hotbar .slot img { width: 30px; height: 30px; }
-  .bar-outer { width: 100px; }
-  #hud-top-left { max-width: calc(62vw - 16px); }
-  #compass-wrap { top: 84px; }
-  #discovery-banner { top: 124px; }
+  #title-screen {
+    padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  .title-hero h1 { font-size: clamp(34px, 10vw, 56px); }
+  .title-card { width: 100%; max-width: 420px; padding: 16px; }
+  .title-header { flex-wrap: wrap; gap: 6px; }
+  .title-footer { flex-direction: column; gap: 4px; text-align: center; font-size: 11px; }
+  .modal-backdrop { padding: 10px; }
+  .modal-panel { width: 96vw; max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; gap: 12px; }
+  .craft-layout { display: flex; flex-direction: column; gap: 14px; overflow: visible; min-height: auto; }
+  .craft-left, .craft-right { min-height: auto; flex-shrink: 0; gap: 10px; }
+  .craft-station { padding: 10px; gap: 12px; }
+  .craft-grid.g2 { grid-template-columns: repeat(2, 42px); }
+  .craft-grid.g3 { grid-template-columns: repeat(3, 42px); }
+  .craft-station .slot { width: 42px; height: 42px; }
+  .craft-station .slot img { width: 30px; height: 30px; }
+  .recipe-list, .catalog-grid { max-height: 240px; }
+  .map-layout, .settings-grid { grid-template-columns: 1fr; }
+  #atlas-canvas { width: min(260px, 78vw); height: min(260px, 78vw); margin: 0 auto; }
+  .inv-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; width: 100%; }
+  .inv-grid .slot { width: 100%; height: auto; aspect-ratio: 1; }
+  .inv-grid .slot img { width: 76%; height: 76%; }
+  #hotbar .slot { width: 40px; height: 40px; }
+  #hotbar .slot img { width: 28px; height: 28px; }
+  .bar-outer { width: 92px; }
+  #hud-top-left { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); max-width: calc(64vw - 12px); }
+  #hud-top-right { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
+  #compass-wrap { top: calc(max(10px, env(safe-area-inset-top)) + 44px); width: min(280px, 66vw); }
+  #mob-hp-bar { top: calc(max(10px, env(safe-area-inset-top)) + 80px); }
+  #discovery-banner { top: calc(max(10px, env(safe-area-inset-top)) + 90px); }
 }
 
-@media (max-width: 540px) {
-  #hotbar { gap: 3px; padding: 4px; }
+/* Portrait Phone Layout: Hotbar at bottom edge, Joystick & Action Pad cleanly ABOVE hotbar! */
+@media (max-width: 600px) {
+  #hud-bottom { bottom: max(8px, env(safe-area-inset-bottom)); gap: 4px; }
+  #hotbar { gap: 2px; padding: 4px; }
+  #hotbar .slot { width: 35px; height: 35px; }
+  #hotbar .slot img { width: 25px; height: 25px; }
+  .bar-outer { width: 78px; }
+  #hud-top-right { padding: 5px 8px; font-size: 10px; }
+  .tele-sub { font-size: 9.5px; }
+  .qa-btn { padding: 5px 7px; font-size: 10px; }
+  #compass-wrap { display: none; }
+  #mob-hp-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); width: 196px; }
+  #toast { bottom: 224px; font-size: 12px; max-width: 90vw; white-space: normal; text-align: center; }
+  #touch-joy-zone { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 86px); left: 10px; width: 118px; height: 118px; }
+  #touch-joy-base { width: 104px; height: 104px; }
+  #touch-joy-knob { width: 42px; height: 42px; }
+  #touch-action-pad { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 88px); right: 10px; grid-template-columns: 54px 54px; grid-template-rows: 54px 54px; gap: 8px; }
+}
+
+/* Landscape Phone Layout: Compact hotbar in center flanked by Left Joystick & Right Action Pad! */
+@media (max-height: 500px) and (min-width: 560px) {
+  #title-screen { padding: 12px 20px; }
+  .title-hero h1 { font-size: 32px; margin: 2px 0; }
+  .title-desc { display: none; }
+  .title-card { padding: 12px 16px; gap: 8px; }
+  #hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
+  #hotbar { gap: 2px; padding: 3px; }
   #hotbar .slot { width: 34px; height: 34px; }
   #hotbar .slot img { width: 24px; height: 24px; }
-  .bar-outer { width: 76px; }
-  #hud-top-right { padding: 5px 9px; font-size: 11px; }
-  .qa-btn { padding: 5px 7px; font-size: 10px; }
+  #held-label { font-size: 10px; min-height: 12px; }
+  #vitals-bar { font-size: 10px; }
+  .bar-outer { width: 72px; }
+  #compass-wrap { top: 44px; width: 210px; height: 24px; }
+  #mob-hp-bar { top: 74px; width: 192px; padding: 4px 10px; }
+  #touch-joy-zone { bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: 114px; height: 114px; }
+  #touch-joy-base { width: 100px; height: 100px; }
+  #touch-joy-knob { width: 40px; height: 40px; }
+  #touch-action-pad { bottom: max(10px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); grid-template-columns: 52px 52px; grid-template-rows: 52px 52px; gap: 8px; }
 }
 
   </style>
@@ -6874,28 +7083,31 @@ class Renderer {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg) gpuName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
     this.isSoftwareGPU = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render/i.test(gpuName);
-    this.gpuName = gpuName || 'WebGL2 GPU';
+    this.isMobile = (typeof window !== 'undefined') && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0);
+    this.gpuName = gpuName || 'GPU';
 
     // Optional HDR half-float render target support (use fast RGBA8 on CPU software rasterizers)
     this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
 
-    // Graphics settings (default Ultra Console on GPU, crisp balanced Console on Software WebGL)
+    // Graphics settings (default Ultra Console on GPU, smooth 60 FPS tuned on mobile & Software WebGL)
     this.settings = {
       quality: 'ultra',
       shadows: true,
-      shadowSize: this.isSoftwareGPU ? 768 : 1536,
+      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1024 : 1536),
       bloom: true,
-      godRays: true,
-      renderDistance: this.isSoftwareGPU ? 4 : 6,
-      fov: 72,
-      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, 1.5),
+      godRays: !this.isMobile,
+      renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 5 : 6),
+      fov: this.isMobile ? 76 : 72,
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 1.5),
     };
 
     this._shadowDirty = true;
     this._lastShadowPos = [1e9, 1e9, 1e9];
     this._lastShadowSunY = 1e9;
     this._cachedLightVP = M4.identity(M4.create());
+    this.lastInvViewProj = M4.identity(M4.create());
+    this.lastCamPos = [0, 42, 0];
     this._frameCounter = 0;
 
     // Upload PBR texture arrays
@@ -7672,6 +7884,26 @@ class Renderer {
       sunIntensity,
       dayFactor,
     };
+  }
+
+  // Unproject a screen click/tap point (clientX, clientY) into a world-space 3D ray
+  screenPointToRay(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0 || !this.lastInvViewProj) return null;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const m = this.lastInvViewProj;
+    const wx = m[0] * nx + m[4] * ny + m[8] + m[12];
+    const wy = m[1] * nx + m[5] * ny + m[9] + m[13];
+    const wz = m[2] * nx + m[6] * ny + m[10] + m[14];
+    const ww = m[3] * nx + m[7] * ny + m[11] + m[15];
+    if (Math.abs(ww) < 1e-6) return null;
+    const dx = wx / ww - this.lastCamPos[0];
+    const dy = wy / ww - this.lastCamPos[1];
+    const dz = wz / ww - this.lastCamPos[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-6) return null;
+    return { origin: this.lastCamPos, dir: [dx / len, dy / len, dz / len] };
   }
 
   // ---- Main Frame Render Pipeline ----
@@ -8980,6 +9212,8 @@ class Player {
     this.targetEntity = null;
     this.lastHitEntity = null;
     this.lastHitEntityTimer = 0;
+    this.hitMarkerTimer = 0;
+    this.lastDamagePopup = null;
     this.attackCooldown = 0;
     this.notePitch = 0;
     this.miningPos = null;
@@ -9054,47 +9288,128 @@ class Player {
     return null;
   }
 
-  // Raycast against living mob hitboxes for crisp melee combat!
-  raycastEntity(maxDist = 4.8) {
+  // Solid-only occlusion raycast so Tall Grass, Flowers, Rails, Torches & Cobwebs NEVER block hitting mobs!
+  raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist = 6.2) {
+    let bx = Math.floor(ox);
+    let by = Math.floor(oy);
+    let bz = Math.floor(oz);
+    const stepX = dx > 0 ? 1 : -1;
+    const stepY = dy > 0 ? 1 : -1;
+    const stepZ = dz > 0 ? 1 : -1;
+    const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : 1e9;
+    const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : 1e9;
+    const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : 1e9;
+    let tMaxX = dx !== 0 ? ((dx > 0 ? bx + 1 - ox : ox - bx) * tDeltaX) : 1e9;
+    let tMaxY = dy !== 0 ? ((dy > 0 ? by + 1 - oy : oy - by) * tDeltaY) : 1e9;
+    let tMaxZ = dz !== 0 ? ((dz > 0 ? bz + 1 - oz : oz - bz) * tDeltaZ) : 1e9;
+    let dist = 0;
+
+    while (dist <= maxDist) {
+      const id = this.world.getBlock(bx, by, bz);
+      if (id !== B.AIR && id !== B.OAK_FENCE && id !== B.IRON_BARS && BLOCKS[id]?.solid) {
+        return dist;
+      }
+      if (tMaxX < tMaxY) {
+        if (tMaxX < tMaxZ) { bx += stepX; dist = tMaxX; tMaxX += tDeltaX; }
+        else { bz += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ; }
+      } else {
+        if (tMaxY < tMaxZ) { by += stepY; dist = tMaxY; tMaxY += tDeltaY; }
+        else { bz += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ; }
+      }
+    }
+    return maxDist;
+  }
+
+  // True 3D Ray-AABB mob hitbox check + melee swing cone assist (never blocked by tall grass or flowers!)
+  raycastEntity(maxDist = 6.2, customOrigin = null, customDir = null, useConeAssist = true) {
     const ents = this.renderer?.entities;
     if (!ents || ents.length === 0) return null;
-    const [ox, oy, oz] = this.getEyePos();
-    const [dx, dy, dz] = this.getForward();
-    const wallLimit = this.targetHit ? Math.min(maxDist, this.targetHit.dist + 0.45) : maxDist;
+    const [ox, oy, oz] = customOrigin || this.getEyePos();
+    const [dx, dy, dz] = customDir || this.getForward();
+    const wallLimit = this.raycastSolidDist(ox, oy, oz, dx, dy, dz, maxDist) + 0.35;
 
     let best = null;
-    let bestDist = wallLimit;
+    let bestDist = Math.min(maxDist, wallLimit);
+    const invX = dx !== 0 ? 1 / dx : 1e9;
+    const invY = dy !== 0 ? 1 / dy : 1e9;
+    const invZ = dz !== 0 ? 1 / dz : 1e9;
+
+    // 1. Exact 3D Ray-AABB slab intersection against every mob bounding box
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
       if (!e || e.hp <= 0) continue;
       const h = e.height || 1.1;
-      const r = (e.radius || 0.65) + 0.22;
-      const cx = e.x;
-      const cy = e.y + (e.kind === 'fish' || e.kind === 'bird' ? 0.0 : h * 0.52);
-      const cz = e.z;
+      const r = (e.radius || 0.65) + 0.36;
+      const minX = e.x - r, maxX = e.x + r;
+      const minZ = e.z - r, maxZ = e.z + r;
+      const minY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y - h * 0.65) : (e.y - 0.18);
+      const maxY = (e.kind === 'fish' || e.kind === 'bird') ? (e.y + h * 0.65) : (e.y + h + 0.34);
 
-      const tx = cx - ox;
-      const ty = cy - oy;
-      const tz = cz - oz;
-      const proj = tx * dx + ty * dy + tz * dz;
-      if (proj < 0.1 || proj > bestDist) continue;
-
-      const px = ox + dx * proj - cx;
-      const py = oy + dy * proj - cy;
-      const pz = oz + dz * proj - cz;
-      const horiz2 = px * px + pz * pz;
-      if (horiz2 <= r * r && Math.abs(py) <= h * 0.68 + 0.25) {
-        best = e;
-        bestDist = proj;
+      const tx1 = (minX - ox) * invX, tx2 = (maxX - ox) * invX;
+      const ty1 = (minY - oy) * invY, ty2 = (maxY - oy) * invY;
+      const tz1 = (minZ - oz) * invZ, tz2 = (maxZ - oz) * invZ;
+      const tmin = Math.max(Math.min(tx1, tx2), Math.min(ty1, ty2), Math.min(tz1, tz2));
+      const tmax = Math.min(Math.max(tx1, tx2), Math.max(ty1, ty2), Math.max(tz1, tz2));
+      if (tmax >= Math.max(0.05, tmin) && tmin <= bestDist) {
+        const hitDist = Math.max(0.05, tmin);
+        if (hitDist < bestDist) {
+          best = e;
+          bestDist = hitDist;
+        }
       }
     }
-    return best;
+    if (best || !useConeAssist) return best;
+
+    // 2. Generous close-range melee swing cone assist (makes combat crisp on moving mobs & mobile touch!)
+    let coneBest = null;
+    let coneScore = 1e9;
+    const coneRange = Math.min(5.6, maxDist);
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!e || e.hp <= 0) continue;
+      const h = e.height || 1.1;
+      const cy = (e.kind === 'fish' || e.kind === 'bird') ? e.y : (e.y + h * 0.55);
+      const vx = e.x - ox, vy = cy - oy, vz = e.z - oz;
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 0.2 || dist > coneRange) continue;
+      const ux = vx / dist, uy = vy / dist, uz = vz / dist;
+      const dot = ux * dx + uy * dy + uz * dz;
+      // Within ~18° of aim direction (wider at point-blank < 2.6m)
+      const minDot = dist < 2.6 ? 0.86 : 0.945;
+      if (dot < minDot) continue;
+      const solidD = this.raycastSolidDist(ox, oy, oz, ux, uy, uz, dist);
+      if (solidD + 0.45 < dist) continue;
+      const score = dist * (1.2 - dot);
+      if (score < coneScore) {
+        coneScore = score;
+        coneBest = e;
+      }
+    }
+    return coneBest;
+  }
+
+  // Hit mob either directly under tapped/clicked screen coordinate OR under crosshair / melee arc!
+  tryHitAtScreenPoint(clientX = null, clientY = null) {
+    let target = null;
+    if (clientX != null && clientY != null && this.renderer?.screenPointToRay) {
+      const ray = this.renderer.screenPointToRay(clientX, clientY);
+      if (ray) {
+        target = this.raycastEntity(6.8, ray.origin, ray.dir, true);
+      }
+    }
+    if (!target) {
+      target = this.targetEntity || this.raycastEntity(6.2, null, null, true);
+    }
+    if (target) {
+      return this.attackEntity(target);
+    }
+    return false;
   }
 
   // Strike targeted mob with weapon damage scaling, critical hit bonus, knockback & loot drops!
   attackEntity(entity) {
     if (!entity || entity.hp <= 0 || this.attackCooldown > 0) return false;
-    this.attackCooldown = 0.34;
+    this.attackCooldown = 0.28;
     this.triggerSwing();
 
     const held = this.inv.getHeld();
@@ -9104,24 +9419,26 @@ class Player {
     if (isCrit) dmg = Math.ceil(dmg * 1.4);
 
     entity.hp = Math.max(0, entity.hp - dmg);
-    entity.hurtTimer = 0.30;
+    entity.hurtTimer = 0.34;
     if (!entity.hostile) entity.fleeTimer = 4.5;
 
     // Knockback away from player + upward pop
     const kx = entity.x - this.x;
     const kz = entity.z - this.z;
     const kl = Math.hypot(kx, kz) || 1;
-    entity.vx = (kx / kl) * 7.2;
-    entity.vz = (kz / kl) * 7.2;
-    entity.vy = entity.kind === 'fish' || entity.kind === 'bird' ? 1.8 : 4.6;
+    entity.vx = (kx / kl) * 7.4;
+    entity.vz = (kz / kl) * 7.4;
+    entity.vy = entity.kind === 'fish' || entity.kind === 'bird' ? 1.8 : 4.8;
 
     const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
-    this.renderer.spawnHitParticles(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.96, 0.26, 0.22], isCrit ? 14 : 9);
+    this.renderer.spawnHitParticles(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.98, 0.24, 0.20], isCrit ? 16 : 11);
     this.audio.playAttack();
     this.audio.playMobHurt(entity.hostile);
 
+    this.hitMarkerTimer = 0.24;
+    this.lastDamagePopup = { text: isCrit ? `CRIT -${dmg}` : `-${dmg}`, crit: isCrit, timer: 0.65 };
     this.lastHitEntity = entity;
-    this.lastHitEntityTimer = 3.5;
+    this.lastHitEntityTimer = 3.8;
 
     if (!this.creative && tool && tool.maxDurability) {
       this.inv.damageHeldTool(1);
@@ -9204,6 +9521,11 @@ class Player {
     const clampedDt = Math.min(dt, 0.05);
     if (this.placeCooldown > 0) this.placeCooldown -= clampedDt;
     if (this.attackCooldown > 0) this.attackCooldown -= clampedDt;
+    if (this.hitMarkerTimer > 0) this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - clampedDt);
+    if (this.lastDamagePopup) {
+      this.lastDamagePopup.timer -= clampedDt;
+      if (this.lastDamagePopup.timer <= 0) this.lastDamagePopup = null;
+    }
     if (this.lastHitEntityTimer > 0) {
       this.lastHitEntityTimer -= clampedDt;
       if (this.lastHitEntityTimer <= 0) this.lastHitEntity = null;
@@ -9256,17 +9578,22 @@ class Player {
       if (input.keys.ArrowDown) this.pitch = Math.max(-1.52, this.pitch - keyLookSpeed * 0.85);
     }
 
-    // Movement vector from WASD
+    // Movement vector from WASD + smooth mobile Virtual Joystick!
     let moveF = 0, moveR = 0;
     if (!uiOpen) {
       if (input.keys.KeyW) moveF += 1;
       if (input.keys.KeyS) moveF -= 1;
       if (input.keys.KeyD) moveR += 1;
       if (input.keys.KeyA) moveR -= 1;
+      if (input.joyY) moveF += input.joyY;
+      if (input.joyX) moveR += input.joyX;
     }
 
-    this.sprinting = !uiOpen && input.keys.ShiftLeft && moveF > 0 && !this.crouching && !inCobweb && (this.creative || this.hunger > 4);
-    this.crouching = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft);
+    const wantJump = !uiOpen && (input.keys.Space || input.touchJump);
+    const wantCrouch = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft || input.touchCrouch);
+    const wantSprint = !uiOpen && (input.keys.ShiftLeft || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !inCobweb && (this.creative || this.hunger > 4);
+    this.sprinting = wantSprint;
+    this.crouching = wantCrouch;
 
     const targetFovOff = this.sprinting ? 7.5 : (this.flying ? 4.0 : 0.0);
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
@@ -9277,7 +9604,8 @@ class Player {
     let wishX = moveF * sinY - moveR * cosY;
     let wishZ = moveF * cosY + moveR * sinY;
     const wishLen = Math.hypot(wishX, wishZ);
-    if (wishLen > 0) { wishX /= wishLen; wishZ /= wishLen; }
+    const mag = Math.min(1.0, wishLen);
+    if (wishLen > 0) { wishX = (wishX / wishLen) * mag; wishZ = (wishZ / wishLen) * mag; }
 
     const baseSpeed = this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.6 : 4.9));
     let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
@@ -9290,26 +9618,26 @@ class Player {
 
     if (this.flying) {
       let wy = 0;
-      if (!uiOpen && input.keys.Space) wy += 1;
-      if (!uiOpen && (input.keys.ShiftLeft || input.keys.KeyC)) wy -= 1;
+      if (wantJump) wy += 1;
+      if (!uiOpen && (input.keys.ShiftLeft || wantCrouch)) wy -= 1;
       this.vy += (wy * 9.5 - this.vy) * Math.min(1, 12 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.onLadder) {
-      this.vy = (!uiOpen && (input.keys.Space || input.keys.KeyW)) ? 4.5 : (!uiOpen && input.keys.ShiftLeft ? -3.5 : -0.6);
+      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && (input.keys.ShiftLeft || wantCrouch) ? -3.5 : -0.6);
       this.fallStartY = this.y;
     } else if (inCobweb) {
-      this.vy = (!uiOpen && input.keys.Space) ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
+      this.vy = wantJump ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.inWater) {
       this.vy -= 8.0 * clampedDt;
-      if (!uiOpen && input.keys.Space) this.vy = Math.min(4.6, this.vy + 22.0 * clampedDt);
+      if (wantJump) this.vy = Math.min(4.6, this.vy + 22.0 * clampedDt);
       this.vy = Math.max(-4.5, Math.min(4.8, this.vy));
       this.fallStartY = this.y;
     } else {
       // Gravity & crisp jumping
       this.vy -= 25.0 * clampedDt;
       if (this.vy < -36) this.vy = -36;
-      if (!uiOpen && input.keys.Space && this.onGround) {
+      if (wantJump && this.onGround) {
         this.vy = 8.9;
         this.onGround = false;
       }
@@ -9412,12 +9740,12 @@ class Player {
       }
     }
 
-    // Raycast target block & living mob hitboxes!
+    // Raycast target block & living mob hitboxes (with solid-only occlusion + melee cone!)
     this.targetHit = this.raycast(6.2);
-    this.targetEntity = this.raycastEntity(4.8);
+    this.targetEntity = this.raycastEntity(6.2, null, null, true);
 
-    // Attack Mobs OR Mine Blocks (Hold Left Mouse or 'F')
-    if (!uiOpen && (input.mining || input.keys.KeyF)) {
+    // Attack Mobs OR Mine Blocks (Hold Left Mouse, 'F', or Touch HIT button)
+    if (!uiOpen && (input.mining || input.touchMining || input.keys.KeyF)) {
       if (this.targetEntity) {
         this.breakProgress = 0;
         this.miningPos = null;
@@ -9838,7 +10166,7 @@ class UIManager {
       <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
       <div id="title-screen">
         <div class="title-header">
-          <div class="console-badge">WebGL2 PBR Engine · Dynamic Shadows · ACES HDR</div>
+          <div class="console-badge">PBR Voxel Engine · Dynamic Shadows · ACES HDR</div>
           <div class="console-badge" id="title-gpu-badge">60 FPS Ready</div>
         </div>
 
@@ -9846,8 +10174,8 @@ class UIManager {
           <div class="title-eyebrow">Open-World Voxel Sandbox</div>
           <h1>AETHERCRAFT</h1>
           <p class="title-desc">
-            Explore seven sculpted biomes, uncover ancient watchtowers, pyramids, and crystal vaults,
-            smelt rare ores, and build anything under real-time volumetric sunlight and torchlight.
+            Explore seven sculpted biomes, raid Abandoned Mineshafts, battle cave mobs,
+            scan for diamond & emerald veins, and build anything under real-time lighting.
           </p>
 
           <div class="title-card glass">
@@ -9880,14 +10208,15 @@ class UIManager {
               <button id="btn-play" class="btn-primary">Enter World</button>
               <button id="btn-continue" class="btn-secondary hidden" style="white-space:nowrap;padding:14px 14px;">Load Save</button>
               <button id="btn-import-title" class="btn-secondary" style="white-space:nowrap;padding:14px 14px;" title="Import a shared .json world file">Import</button>
+              <button id="btn-install-title" class="btn-secondary hidden" style="white-space:nowrap;padding:14px 14px;" title="Play Fullscreen without tabs">Fullscreen</button>
               <input id="file-import-world" type="file" accept=".json,application/json" class="hidden" />
             </div>
           </div>
         </div>
 
         <div class="title-footer">
-          <span>WASD Move · Mouse / Drag Look · Left-Click Break · Right-Click Place / Use · E Craft · M Map</span>
-          <span>100% Procedural PBR Materials & Web Audio</span>
+          <span id="title-ctrl-hint">WASD Move · Mouse / Touch Look · Left-Click / Tap Hit & Break · Right-Click Place · E Craft · M Map</span>
+          <span>Procedural PBR Materials · Spatial 3D Audio</span>
         </div>
       </div>
 
@@ -9900,8 +10229,8 @@ class UIManager {
               <span id="mode-text">SURVIVAL</span>
             </div>
             <div id="quick-actions">
-              <button class="qa-btn" id="qa-craft">Craft (E)</button>
-              <button class="qa-btn" id="qa-map">Atlas (M)</button>
+              <button class="qa-btn" id="qa-craft">Craft</button>
+              <button class="qa-btn" id="qa-map">Atlas</button>
               <button class="qa-btn" id="qa-share">Share</button>
               <button class="qa-btn" id="qa-menu">Menu</button>
               <button class="qa-btn" id="qa-help" title="Toggle Controls">?</button>
@@ -9947,6 +10276,7 @@ class UIManager {
         </div>
 
         <div id="crosshair"></div>
+        <div id="hit-damage-pop"></div>
         <svg id="mining-ring" viewBox="0 0 38 38">
           <circle cx="19" cy="19" r="15" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="3" />
           <circle id="mining-arc" cx="19" cy="19" r="15" fill="none" stroke="#e8b85c" stroke-width="3"
@@ -9955,6 +10285,21 @@ class UIManager {
 
         <div id="context-prompt" class="glass"></div>
         <div id="toast" class="glass"></div>
+
+        <!-- MOBILE MULTI-TOUCH CONTROLS (Auto-shown on phones/tablets) -->
+        <div id="touch-controls" class="hidden">
+          <div id="touch-joy-zone">
+            <div id="touch-joy-base">
+              <div id="touch-joy-knob"></div>
+            </div>
+          </div>
+          <div id="touch-action-pad">
+            <button class="touch-btn hit" id="tbtn-hit" aria-label="Hit or Mine">HIT</button>
+            <button class="touch-btn use" id="tbtn-use" aria-label="Use or Place">USE</button>
+            <button class="touch-btn jump" id="tbtn-jump" aria-label="Jump or Fly Up">JUMP</button>
+            <button class="touch-btn sneak" id="tbtn-crouch" aria-label="Sneak or Fly Down">DOWN</button>
+          </div>
+        </div>
 
         <div id="hud-bottom">
           <div id="held-label"></div>
@@ -10041,6 +10386,16 @@ class UIManager {
       this.game.loadSavedWorld(chosenQual);
     });
 
+    const btnInstall = document.getElementById('btn-install-title');
+    btnInstall.addEventListener('click', () => {
+      this.game.promptInstallOrFullscreen();
+    });
+    this.updateInstallButtons();
+    if (this.game.isMobile) {
+      const hint = document.getElementById('title-ctrl-hint');
+      if (hint) hint.textContent = 'Left Stick Move · Drag Look · Tap Mob / HIT to Attack · USE Place / Scan';
+    }
+
     const fileInput = document.getElementById('file-import-world');
     document.getElementById('btn-import-title').addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', (e) => {
@@ -10058,10 +10413,12 @@ class UIManager {
       fileInput.value = '';
     });
 
-    // Quick HUD action buttons (stop mousedown so clicking never rotates camera)
+    // Quick HUD action buttons (stop mousedown/touchstart so tapping never rotates camera)
     const qaWrap = document.getElementById('quick-actions');
     qaWrap.addEventListener('mousedown', (e) => e.stopPropagation());
+    qaWrap.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     this.elHotbar.addEventListener('mousedown', (e) => e.stopPropagation());
+    this.elHotbar.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     document.getElementById('qa-craft').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('craft'); });
     document.getElementById('qa-map').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('map'); });
     document.getElementById('qa-share').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('share'); });
@@ -10070,6 +10427,9 @@ class UIManager {
       e.stopPropagation();
       document.getElementById('controls-strip').classList.toggle('hidden');
     });
+
+    // Bind Mobile Multi-Touch Virtual Joystick & Action Buttons
+    this._bindTouchControls();
 
     // Close modal clicking backdrop
     this.elModalBg.addEventListener('click', (e) => {
@@ -10085,11 +10445,187 @@ class UIManager {
     });
   }
 
+  updateInstallButtons() {
+    const btn = document.getElementById('btn-install-title');
+    if (!btn) return;
+    if (this.game.isStandaloneApp()) {
+      btn.classList.add('hidden');
+      return;
+    }
+    if (this.game.deferredInstallPrompt) {
+      btn.textContent = 'Install App';
+      btn.classList.remove('hidden');
+    } else if (this.game.isMobile) {
+      btn.textContent = 'Fullscreen';
+      btn.classList.remove('hidden');
+    } else {
+      btn.classList.add('hidden');
+    }
+  }
+
+  syncTouchControlsVisibility() {
+    const el = document.getElementById('touch-controls');
+    if (!el) return;
+    const show = this.game.touchControlsEnabled && !this.game.onTitleScreen && !this.activeModal && !this.hudHidden;
+    el.classList.toggle('hidden', !show);
+  }
+
+  _bindTouchControls() {
+    const joyZone = document.getElementById('touch-joy-zone');
+    const joyBase = document.getElementById('touch-joy-base');
+    const joyKnob = document.getElementById('touch-joy-knob');
+    const btnHit = document.getElementById('tbtn-hit');
+    const btnUse = document.getElementById('tbtn-use');
+    const btnJump = document.getElementById('tbtn-jump');
+    const btnCrouch = document.getElementById('tbtn-crouch');
+
+    let joyTouchId = null;
+    let joyCenterX = 0, joyCenterY = 0;
+    const maxR = 42;
+
+    const resetJoy = () => {
+      joyTouchId = null;
+      this.game.input.joyX = 0;
+      this.game.input.joyY = 0;
+      joyKnob.style.transform = 'translate(-50%, -50%)';
+      joyBase.classList.remove('active', 'sprinting');
+    };
+
+    const updateJoy = (cx, cy) => {
+      const dx = cx - joyCenterX;
+      const dy = cy - joyCenterY;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, maxR);
+      const ang = Math.atan2(dy, dx);
+      const ox = Math.cos(ang) * clamped;
+      const oy = Math.sin(ang) * clamped;
+      joyKnob.style.transform = `translate(calc(-50% + ${ox.toFixed(1)}px), calc(-50% + ${oy.toFixed(1)}px))`;
+      const normX = ox / maxR;
+      const normY = -oy / maxR; // up on screen = forward (+1)
+      this.game.input.joyX = Math.abs(normX) > 0.1 ? normX : 0;
+      this.game.input.joyY = Math.abs(normY) > 0.1 ? normY : 0;
+      joyBase.classList.toggle('sprinting', normY > 0.86);
+    };
+
+    joyZone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.game.audio.unlock();
+      if (joyTouchId !== null) return;
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      const rect = joyBase.getBoundingClientRect();
+      joyCenterX = rect.left + rect.width * 0.5;
+      joyCenterY = rect.top + rect.height * 0.5;
+      joyBase.classList.add('active');
+      updateJoy(t.clientX, t.clientY);
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) updateJoy(t.clientX, t.clientY);
+      }
+    }, { passive: false });
+
+    const endJoy = (e) => {
+      e.stopPropagation();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) resetJoy();
+      }
+    };
+    joyZone.addEventListener('touchend', endJoy, { passive: true });
+    joyZone.addEventListener('touchcancel', endJoy, { passive: true });
+
+    // HIT / MINE button: instant mob strike on press + hold to continuously mine or combo-attack!
+    const startHit = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.game.audio.unlock();
+      btnHit.classList.add('pressed');
+      if (!this.game.player.tryHitAtScreenPoint(null, null)) {
+        this.game.player.triggerSwing();
+      }
+      this.game.input.touchMining = true;
+    };
+    const endHit = (e) => {
+      e.stopPropagation();
+      btnHit.classList.remove('pressed');
+      this.game.input.touchMining = false;
+    };
+    btnHit.addEventListener('touchstart', startHit, { passive: false });
+    btnHit.addEventListener('touchend', endHit, { passive: true });
+    btnHit.addEventListener('touchcancel', endHit, { passive: true });
+    btnHit.addEventListener('mousedown', startHit);
+    window.addEventListener('mouseup', () => { btnHit.classList.remove('pressed'); this.game.input.touchMining = false; });
+
+    // USE / PLACE / SCAN button
+    const doUse = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.game.audio.unlock();
+      btnUse.classList.add('pressed');
+      this.game._triggerPrimaryUse();
+      setTimeout(() => btnUse.classList.remove('pressed'), 120);
+    };
+    btnUse.addEventListener('touchstart', doUse, { passive: false });
+    btnUse.addEventListener('mousedown', doUse);
+
+    // JUMP / FLY UP button (double-tap in Creative to toggle Flight!)
+    let lastJumpTap = 0;
+    const startJump = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.game.audio.unlock();
+      btnJump.classList.add('pressed');
+      this.game.input.touchJump = true;
+      if (this.game.player.creative) {
+        const now = performance.now();
+        if (now - lastJumpTap < 320) {
+          this.game.player.flying = !this.game.player.flying;
+          this.game.player.vy = 0;
+          this.showToast(this.game.player.flying ? 'Flight Enabled (JUMP Up / DOWN Down)' : 'Flight Disabled');
+        }
+        lastJumpTap = now;
+      }
+    };
+    const endJump = (e) => {
+      e.stopPropagation();
+      btnJump.classList.remove('pressed');
+      this.game.input.touchJump = false;
+    };
+    btnJump.addEventListener('touchstart', startJump, { passive: false });
+    btnJump.addEventListener('touchend', endJump, { passive: true });
+    btnJump.addEventListener('touchcancel', endJump, { passive: true });
+    btnJump.addEventListener('mousedown', startJump);
+    window.addEventListener('mouseup', () => { btnJump.classList.remove('pressed'); this.game.input.touchJump = false; });
+
+    // CROUCH / FLY DOWN button
+    const startCrouch = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      btnCrouch.classList.add('pressed');
+      this.game.input.touchCrouch = true;
+    };
+    const endCrouch = (e) => {
+      e.stopPropagation();
+      btnCrouch.classList.remove('pressed');
+      this.game.input.touchCrouch = false;
+    };
+    btnCrouch.addEventListener('touchstart', startCrouch, { passive: false });
+    btnCrouch.addEventListener('touchend', endCrouch, { passive: true });
+    btnCrouch.addEventListener('touchcancel', endCrouch, { passive: true });
+    btnCrouch.addEventListener('mousedown', startCrouch);
+    window.addEventListener('mouseup', () => { btnCrouch.classList.remove('pressed'); this.game.input.touchCrouch = false; });
+  }
+
   hideTitle() {
     this.elTitle.style.opacity = '0';
     setTimeout(() => {
       this.elTitle.classList.add('hidden');
       this.elHud.classList.remove('hidden');
+      this.syncTouchControlsVisibility();
     }, 320);
   }
 
@@ -10098,6 +10634,8 @@ class UIManager {
     this.elHud.classList.add('hidden');
     this.elTitle.classList.remove('hidden');
     this.elTitle.style.opacity = '1';
+    this.syncTouchControlsVisibility();
+    this.updateInstallButtons();
     if (this.game.hasSavedWorld()) {
       document.getElementById('btn-continue').classList.remove('hidden');
     }
@@ -10106,6 +10644,7 @@ class UIManager {
   toggleHudHidden() {
     this.hudHidden = !this.hudHidden;
     this.elHud.classList.toggle('hidden', this.hudHidden);
+    this.syncTouchControlsVisibility();
     return this.hudHidden;
   }
 
@@ -10188,8 +10727,8 @@ class UIManager {
     modeDot.className = p.creative ? 'dot creative' : 'dot';
     modeText.textContent = p.creative ? (p.flying ? 'CREATIVE · FLYING' : 'CREATIVE') : 'SURVIVAL';
 
-    // Pointer lock fallback hint
-    document.getElementById('pointer-hint').classList.toggle('hidden', this.game.isPointerLocked || this.activeModal !== null);
+    // Pointer lock fallback hint (hidden on mobile touch controls)
+    document.getElementById('pointer-hint').classList.toggle('hidden', this.game.isPointerLocked || this.game.touchControlsEnabled || this.activeModal !== null);
 
     // Biome & Discovery Banner
     const bio = world.getBiomeAt(Math.floor(p.x), Math.floor(p.z));
@@ -10228,6 +10767,23 @@ class UIManager {
     oxyTrack.classList.toggle('hidden', p.oxygen >= p.maxOxygen - 0.1);
     document.getElementById('oxy-fill').style.width = `${(p.oxygen / p.maxOxygen) * 100}%`;
 
+    // Crosshair Mob Target Lock, Instant Hit Flash & Floating Damage Number!
+    const crossEl = document.getElementById('crosshair');
+    if (crossEl) {
+      crossEl.classList.toggle('on-mob', Boolean(p.targetEntity));
+      crossEl.classList.toggle('hit-flash', p.hitMarkerTimer > 0);
+    }
+    const popEl = document.getElementById('hit-damage-pop');
+    if (popEl) {
+      if (p.lastDamagePopup && p.lastDamagePopup.timer > 0) {
+        popEl.textContent = p.lastDamagePopup.text;
+        popEl.classList.toggle('crit', Boolean(p.lastDamagePopup.crit));
+        popEl.classList.add('show');
+      } else {
+        popEl.classList.remove('show');
+      }
+    }
+
     // Mining ring progress
     const ring = document.getElementById('mining-ring');
     const arc = document.getElementById('mining-arc');
@@ -10257,25 +10813,27 @@ class UIManager {
     const hit = p.targetHit;
     const held = this.game.inventory.getHeld();
     const heldDef = held ? getDef(held.id) : null;
+    const capHit = this.game.touchControlsEnabled ? 'HIT' : 'LMB';
+    const capUse = this.game.touchControlsEnabled ? 'USE' : 'RMB';
     let promptHtml = '';
     if (p.targetEntity) {
-      promptHtml = `<span class="key-cap">LMB</span>Strike ${p.targetEntity.name}`;
+      promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
     } else if (heldDef?.special === 'scanner') {
-      promptHtml = '<span class="key-cap">RMB</span>Ping Ore Sonar (22m Radius)';
+      promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
     } else if (heldDef?.special === 'excavator' && hit) {
-      promptHtml = '<span class="key-cap">RMB</span>Detonate 3×3×3 Quarry Charge';
+      promptHtml = `<span class="key-cap">${capUse}</span>Detonate 3×3×3 Quarry Charge`;
     } else if (hit) {
-      if (hit.id === B.CRAFTING_TABLE) promptHtml = '<span class="key-cap">RMB</span>Open 3×3 Workbench';
-      else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = '<span class="key-cap">RMB</span>Open Smelting Furnace';
-      else if (hit.id === B.CHEST) promptHtml = '<span class="key-cap">RMB</span>Open Treasure Chest';
-      else if (hit.id === B.DOOR_CLOSED) promptHtml = '<span class="key-cap">RMB</span>Open Timber Door';
-      else if (hit.id === B.DOOR_OPEN) promptHtml = '<span class="key-cap">RMB</span>Close Timber Door';
-      else if (hit.id === B.REDSTONE_LAMP) promptHtml = '<span class="key-cap">RMB</span>Switch Redstone Lamp ON';
-      else if (hit.id === B.REDSTONE_LAMP_LIT) promptHtml = '<span class="key-cap">RMB</span>Switch Redstone Lamp OFF';
-      else if (hit.id === B.NOTE_BLOCK) promptHtml = '<span class="key-cap">RMB</span>Play Musical Note';
-      else if (hit.id === B.JUKEBOX) promptHtml = '<span class="key-cap">RMB</span>Play Jukebox Chiptune';
-      else if (hit.id === B.SPONGE) promptHtml = '<span class="key-cap">RMB</span>Absorb Nearby Water';
-      else if (hit.id === B.TNT) promptHtml = '<span class="key-cap">RMB</span>Ignite Explosive TNT';
+      if (hit.id === B.CRAFTING_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open 3×3 Workbench`;
+      else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Smelting Furnace`;
+      else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
+      else if (hit.id === B.DOOR_CLOSED) promptHtml = `<span class="key-cap">${capUse}</span>Open Timber Door`;
+      else if (hit.id === B.DOOR_OPEN) promptHtml = `<span class="key-cap">${capUse}</span>Close Timber Door`;
+      else if (hit.id === B.REDSTONE_LAMP) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp ON`;
+      else if (hit.id === B.REDSTONE_LAMP_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp OFF`;
+      else if (hit.id === B.NOTE_BLOCK) promptHtml = `<span class="key-cap">${capUse}</span>Play Musical Note`;
+      else if (hit.id === B.JUKEBOX) promptHtml = `<span class="key-cap">${capUse}</span>Play Jukebox Chiptune`;
+      else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
+      else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
     if (promptHtml) {
       ctxPrompt.innerHTML = promptHtml;
@@ -10378,6 +10936,7 @@ class UIManager {
     this.openContainerKey = containerKey;
     this.game.releasePointerLock();
     this.elModalBg.classList.remove('hidden');
+    this.syncTouchControlsVisibility();
     this.renderModal();
   }
 
@@ -10398,6 +10957,7 @@ class UIManager {
     this.activeModal = null;
     this.openContainerKey = null;
     this.elModalBg.classList.add('hidden');
+    this.syncTouchControlsVisibility();
     this.refreshHotbar();
   }
 
@@ -10915,6 +11475,7 @@ class UIManager {
         <div class="setting-item">
           <div class="setting-row"><span>Day / Night Cycle</span><input type="checkbox" id="chk-dn" ${this.game.dayCycleEnabled ? 'checked' : ''} /></div>
           <div class="setting-row"><span>Ambient Soundtrack</span><input type="checkbox" id="chk-mu" ${this.game.audio.musicEnabled ? 'checked' : ''} /></div>
+          <div class="setting-row"><span>Touch Controls</span><input type="checkbox" id="chk-tc" ${this.game.touchControlsEnabled ? 'checked' : ''} /></div>
           <div class="setting-row"><span>Camera Mode</span><button class="btn-secondary" id="btn-cam" style="padding:4px 10px;">${this.game.thirdPerson ? '3rd Person' : '1st Person'}</button></div>
         </div>
       </div>
@@ -10923,6 +11484,7 @@ class UIManager {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-secondary" id="btn-save">Save World</button>
           <button class="btn-secondary" id="btn-open-share" style="border-color:rgba(232,184,92,0.55);color:#ffd98a;">Share World</button>
+          ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : 'Fullscreen'}</button>` : ''}
           <button class="btn-secondary" id="btn-golden">Golden Sunset</button>
           <button class="btn-secondary" id="btn-noon">Crisp Noon</button>
           <button class="btn-secondary" id="btn-night">Starry Night</button>
@@ -10960,6 +11522,10 @@ class UIManager {
     this.elModal.querySelector('#chk-gr').addEventListener('change', (e) => { s.godRays = e.target.checked; });
     this.elModal.querySelector('#chk-dn').addEventListener('change', (e) => { this.game.dayCycleEnabled = e.target.checked; });
     this.elModal.querySelector('#chk-mu').addEventListener('change', (e) => { this.game.audio.musicEnabled = e.target.checked; });
+    this.elModal.querySelector('#chk-tc').addEventListener('change', (e) => {
+      this.game.touchControlsEnabled = e.target.checked;
+      this.syncTouchControlsVisibility();
+    });
     this.elModal.querySelector('#btn-cam').addEventListener('click', () => { this.game.thirdPerson = !this.game.thirdPerson; this.renderModal(); });
 
     this.elModal.querySelector('#btn-save').addEventListener('click', () => {
@@ -10969,6 +11535,10 @@ class UIManager {
     this.elModal.querySelector('#btn-open-share').addEventListener('click', () => {
       this.openModal('share');
     });
+    const fsBtn = this.elModal.querySelector('#btn-fullscreen-app');
+    if (fsBtn) {
+      fsBtn.addEventListener('click', () => this.game.promptInstallOrFullscreen());
+    }
     this.elModal.querySelector('#btn-golden').addEventListener('click', () => { this.game.timeOfDay = 0.72; this.renderModal(); });
     this.elModal.querySelector('#btn-noon').addEventListener('click', () => { this.game.timeOfDay = 0.44; this.renderModal(); });
     this.elModal.querySelector('#btn-night').addEventListener('click', () => { this.game.timeOfDay = 0.94; this.renderModal(); });
@@ -11104,6 +11674,11 @@ class AethercraftGame {
       }
     }
 
+    this.isMobile = this.renderer.isMobile || urlParams.get('touch') === '1';
+    this.touchControlsEnabled = this.isMobile;
+    this.deferredInstallPrompt = null;
+    this._initPWA();
+
     this.world = new World(stringToSeed(this.seedStr));
     this.inventory = new Inventory(false);
     this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
@@ -11117,11 +11692,16 @@ class AethercraftGame {
     this._lastSpaceTap = 0;
     this._autosaveTimer = 0;
 
-    // Input state (supports Pointer Lock + Seamless Drag-to-Look Fallback!)
+    // Input state (Pointer Lock + Drag-to-Look + Full Multi-Touch Mobile Controls!)
     this.isPointerLocked = false;
     this.input = {
       keys: {},
       mining: false,
+      touchMining: false,
+      touchJump: false,
+      touchCrouch: false,
+      joyX: 0,
+      joyY: 0,
       dragging: false,
       dragMoved: false,
       lastMouseX: 0,
@@ -11139,6 +11719,65 @@ class AethercraftGame {
 
     this._lastFrame = performance.now();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _initPWA() {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredInstallPrompt = e;
+      if (this.ui) this.ui.updateInstallButtons();
+    });
+    window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
+      if (this.ui) {
+        this.ui.updateInstallButtons();
+        this.ui.showToast('AETHERCRAFT Installed — Launch Fullscreen from Home Screen!');
+      }
+    });
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  isStandaloneApp() {
+    return window.matchMedia?.('(display-mode: fullscreen)').matches
+      || window.matchMedia?.('(display-mode: standalone)').matches
+      || window.navigator.standalone === true;
+  }
+
+  isIOS() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  requestFullscreenMode() {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+      try {
+        const p = req.call(el, { navigationUI: 'hide' });
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
+    }
+  }
+
+  async promptInstallOrFullscreen() {
+    if (this.deferredInstallPrompt) {
+      try {
+        this.deferredInstallPrompt.prompt();
+        const choice = await this.deferredInstallPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          this.deferredInstallPrompt = null;
+          this.ui?.updateInstallButtons();
+        }
+        return;
+      } catch {}
+    }
+    this.requestFullscreenMode();
+    if (this.isIOS() && !this.isStandaloneApp()) {
+      this.ui?.showToast('iPhone/iPad: Tap Share ⬆ → "Add to Home Screen" for full screen!');
+    } else if (!this.isStandaloneApp()) {
+      this.ui?.showToast('Entered Fullscreen · Tip: Use browser menu → "Add to Home screen"');
+    }
   }
 
   _wirePlayerCallbacks() {
@@ -11198,26 +11837,33 @@ class AethercraftGame {
     this.ui.lastBiomeId = -1;
     this.ui.hideTitle();
     this.ui.refreshHotbar();
-    this.requestPointerLock();
+    this.ui.syncTouchControlsVisibility();
+    if (this.isMobile) {
+      this.requestFullscreenMode();
+    } else {
+      this.requestPointerLock();
+    }
 
     const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
-    // Seed a couple of nearby wildlife/mobs so the world feels immediately alive!
+    // Seed a couple of nearby wildlife/mobs right in front of the player so the world feels immediately alive!
     if (this.renderer.entities.length < 4) {
       const px = this.player.x, py = this.player.y, pz = this.player.z;
       if (py < 28) {
         this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
         this.renderer.entities.push(this.renderer._makeMob('spider', px - 5, 18, pz - 3));
       } else {
-        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 6), Math.floor(pz - 5));
-        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 6), Math.floor(pz - 4));
-        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 6, c1.height + 1, pz - 5));
-        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 6, c2.height + 1, pz - 4));
+        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
+        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
+        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5));
+        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
       }
     }
     setTimeout(() => {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
-        this.ui.showToast('LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
+        this.ui.showToast(this.touchControlsEnabled
+          ? 'Drag to Look · Tap Mob or HIT to Attack · Hold to Mine'
+          : 'LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
       }
     }, 500);
   }
@@ -11513,16 +12159,17 @@ class AethercraftGame {
       if (this.onTitleScreen || this.ui.activeModal) return;
       this.audio.unlock();
 
-      if (!this.isPointerLocked) {
-        // Attempt pointer lock cleanly, while also enabling drag-look fallback immediately
+      if (!this.isPointerLocked && !this.touchControlsEnabled) {
+        // Attempt pointer lock cleanly on desktop, while keeping drag-look fallback
         this.requestPointerLock();
       }
 
       if (e.button === 0) {
-        if (this.player.targetEntity) {
-          this.player.attackEntity(this.player.targetEntity);
-        }
-        this.input.mining = true;
+        const hitMob = this.player.tryHitAtScreenPoint(
+          this.isPointerLocked ? null : e.clientX,
+          this.isPointerLocked ? null : e.clientY
+        );
+        this.input.mining = !hitMob;
         this.input.dragging = !this.isPointerLocked;
         this.input.dragMoved = false;
         this.input.mouseDownX = this.input.lastMouseX = e.clientX;
@@ -11552,8 +12199,76 @@ class AethercraftGame {
       }
     });
 
+    // Mobile Multi-Touch Canvas Controls: Drag-to-Look, Quick Tap to Hit Mob or Use/Place, Long-Press to Mine!
+    let lookTouchId = null;
+    let lookStartX = 0, lookStartY = 0, lookLastX = 0, lookLastY = 0;
+    let lookMoved = false, lookStartTime = 0, holdMineTimer = null;
+
+    this.canvas.addEventListener('touchstart', (e) => {
+      if (this.onTitleScreen || this.ui.activeModal) return;
+      e.preventDefault();
+      this.audio.unlock();
+      if (!this.touchControlsEnabled) {
+        this.touchControlsEnabled = true;
+        this.ui.syncTouchControlsVisibility();
+      }
+      if (lookTouchId !== null) return;
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
+      lookStartX = lookLastX = t.clientX;
+      lookStartY = lookLastY = t.clientY;
+      lookMoved = false;
+      lookStartTime = performance.now();
+      clearTimeout(holdMineTimer);
+      holdMineTimer = setTimeout(() => {
+        if (lookTouchId !== null && !lookMoved) {
+          this.input.touchMining = true;
+        }
+      }, 240);
+    }, { passive: false });
+
+    this.canvas.addEventListener('touchmove', (e) => {
+      if (this.onTitleScreen || this.ui.activeModal) return;
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier !== lookTouchId) continue;
+        const dx = t.clientX - lookLastX;
+        const dy = t.clientY - lookLastY;
+        lookLastX = t.clientX;
+        lookLastY = t.clientY;
+        if (!lookMoved && Math.hypot(t.clientX - lookStartX, t.clientY - lookStartY) > 10) {
+          lookMoved = true;
+          clearTimeout(holdMineTimer);
+          this.input.touchMining = false;
+        }
+        const tSens = 0.0054;
+        this.player.yaw -= dx * tSens;
+        this.player.pitch = Math.max(-1.53, Math.min(1.53, this.player.pitch - dy * tSens));
+      }
+    }, { passive: false });
+
+    const endCanvasTouch = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier !== lookTouchId) continue;
+        clearTimeout(holdMineTimer);
+        const dtMs = performance.now() - lookStartTime;
+        const wasTap = !lookMoved && dtMs < 260;
+        lookTouchId = null;
+        this.input.touchMining = false;
+        if (wasTap && !this.onTitleScreen && !this.ui.activeModal) {
+          // Tap directly on a mob to strike it instantly, otherwise place/interact/use!
+          if (!this.player.tryHitAtScreenPoint(t.clientX, t.clientY)) {
+            this._triggerPrimaryUse();
+          }
+        }
+      }
+    };
+    this.canvas.addEventListener('touchend', endCanvasTouch, { passive: true });
+    this.canvas.addEventListener('touchcancel', endCanvasTouch, { passive: true });
+
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('resize', () => this.renderer.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.renderer.resize(), 120));
   }
 
   _triggerPrimaryUse() {

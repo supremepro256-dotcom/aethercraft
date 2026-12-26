@@ -222,28 +222,31 @@ export class Renderer {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg) gpuName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
     this.isSoftwareGPU = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render/i.test(gpuName);
-    this.gpuName = gpuName || 'WebGL2 GPU';
+    this.isMobile = (typeof window !== 'undefined') && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0);
+    this.gpuName = gpuName || 'GPU';
 
     // Optional HDR half-float render target support (use fast RGBA8 on CPU software rasterizers)
     this.extFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     this.useHDR = Boolean(this.extFloat) && !this.isSoftwareGPU;
 
-    // Graphics settings (default Ultra Console on GPU, crisp balanced Console on Software WebGL)
+    // Graphics settings (default Ultra Console on GPU, smooth 60 FPS tuned on mobile & Software WebGL)
     this.settings = {
       quality: 'ultra',
       shadows: true,
-      shadowSize: this.isSoftwareGPU ? 768 : 1536,
+      shadowSize: this.isSoftwareGPU ? 768 : (this.isMobile ? 1024 : 1536),
       bloom: true,
-      godRays: true,
-      renderDistance: this.isSoftwareGPU ? 4 : 6,
-      fov: 72,
-      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, 1.5),
+      godRays: !this.isMobile,
+      renderDistance: this.isSoftwareGPU ? 4 : (this.isMobile ? 5 : 6),
+      fov: this.isMobile ? 76 : 72,
+      pixelRatio: this.isSoftwareGPU ? 0.72 : Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 1.5),
     };
 
     this._shadowDirty = true;
     this._lastShadowPos = [1e9, 1e9, 1e9];
     this._lastShadowSunY = 1e9;
     this._cachedLightVP = M4.identity(M4.create());
+    this.lastInvViewProj = M4.identity(M4.create());
+    this.lastCamPos = [0, 42, 0];
     this._frameCounter = 0;
 
     // Upload PBR texture arrays
@@ -1020,6 +1023,26 @@ export class Renderer {
       sunIntensity,
       dayFactor,
     };
+  }
+
+  // Unproject a screen click/tap point (clientX, clientY) into a world-space 3D ray
+  screenPointToRay(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0 || !this.lastInvViewProj) return null;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const m = this.lastInvViewProj;
+    const wx = m[0] * nx + m[4] * ny + m[8] + m[12];
+    const wy = m[1] * nx + m[5] * ny + m[9] + m[13];
+    const wz = m[2] * nx + m[6] * ny + m[10] + m[14];
+    const ww = m[3] * nx + m[7] * ny + m[11] + m[15];
+    if (Math.abs(ww) < 1e-6) return null;
+    const dx = wx / ww - this.lastCamPos[0];
+    const dy = wy / ww - this.lastCamPos[1];
+    const dz = wz / ww - this.lastCamPos[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-6) return null;
+    return { origin: this.lastCamPos, dir: [dx / len, dy / len, dz / len] };
   }
 
   // ---- Main Frame Render Pipeline ----
