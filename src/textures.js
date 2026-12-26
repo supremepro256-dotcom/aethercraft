@@ -3,7 +3,7 @@
 //               + Isometric 3D Block & Tool Icon Generator
 // ============================================================================
 
-import { B, BLOCKS, ITEMS, TEX, NUM_TEXTURES, RENDER } from './constants.js';
+import { B, BLOCKS, ITEMS, TEX, NUM_TEXTURES, RENDER, isTorchBlock } from './constants.js';
 
 export const TEX_SIZE = 32;
 
@@ -1714,6 +1714,413 @@ function makeTile(layerId) {
       }
       break;
     }
+    case TEX.DOOR_TOP: {
+      // Authentic Minecraft Oak Door Upper Half: timber frame + 4-pane window grid + iron handle
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const border = x < 4 || x >= N - 4 || y < 4 || y >= N - 4;
+          const mullion = (Math.abs(x - 15.5) < 2.1 || Math.abs(y - 13.5) < 2.1) && y < 24;
+          const lowerBar = y >= 24;
+          const inWindow = !border && !lowerBar && !mullion;
+          if (inWindow) {
+            // See-through airy window opening (with subtle corner frame glints)
+            set(x, y, 180, 215, 232, 0, 0.3, 0.2, 0.4, 0, 1);
+          } else {
+            const grain = Math.sin(x * 0.8 + y * 0.15) * 0.15 + fbmTile(x, y, 8, 1501, 2) * 0.35;
+            const c = mixColor([118, 78, 42], [164, 114, 64], grain + 0.35);
+            const handle = x >= 24 && x <= 27 && y >= 26 && y <= 30;
+            if (handle) set(x, y, 54, 58, 66, 255, 0.85, 0.32, 0.72, 0, 1);
+            else set(x, y, c[0], c[1], c[2], 255, border ? 0.72 : 0.56, 0.84, 0.08, 0, border ? 0.96 : 0.86);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.FARMLAND_TOP: {
+      // Moist furrowed dark village farmland soil
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const furrow = (y % 8 < 2);
+          const n = fbmTile(x, y, 8, 1511, 2);
+          const c = furrow ? mixColor([48, 30, 18], [66, 42, 24], n) : mixColor([84, 54, 30], [108, 70, 38], n);
+          set(x, y, c[0], c[1], c[2], 255, furrow ? 0.25 : 0.68, 0.90, 0.05, 0, furrow ? 0.75 : 0.96);
+        }
+      }
+      break;
+    }
+    case TEX.CROP_WHEAT: {
+      // Golden ripe wheat stalks with heavy grain heads
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const stemX = [4, 9, 14, 19, 24, 28];
+          let hit = 0;
+          for (let i = 0; i < stemX.length; i++) {
+            const sx = stemX[i] + Math.round(Math.sin(y * 0.16 + i) * 1.4);
+            const hTop = 4 + (i % 3) * 3;
+            if (y >= hTop && Math.abs(x - sx) <= (y < hTop + 9 ? 1.6 : 1.0)) {
+              hit = y < hTop + 10 ? 2 : 1;
+              break;
+            }
+          }
+          if (hit === 2) {
+            const c = mixColor([218, 178, 56], [248, 220, 102], thash(x, y, 1521));
+            set(x, y, c[0], c[1], c[2], 255, 0.7, 0.85, 0.06, 0, 1);
+          } else if (hit === 1) {
+            const c = mixColor([118, 134, 46], [178, 158, 58], y / N);
+            set(x, y, c[0], c[1], c[2], 255, 0.5, 0.88, 0.04, 0, 0.95);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.CROP_CARROT: {
+      // Bright feathery green carrot tops + emerging orange carrot roots at base
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let drawn = false;
+          for (const cx of [7, 16, 25]) {
+            // Orange carrot root peeking out at bottom
+            if (y >= 24 && Math.abs(x - cx) <= 2.4 - (y - 24) * 0.18) {
+              const c = mixColor([228, 106, 24], [250, 148, 42], thash(x, y, 1531));
+              set(x, y, c[0], c[1], c[2], 255, 0.7, 0.82, 0.08, 0, 1);
+              drawn = true; break;
+            }
+            // Leafy feathery fronds
+            if (y >= 10 && y < 25) {
+              const spread = (25 - y) * 0.42;
+              const dx = Math.abs(x - cx);
+              if (dx <= spread && ((x + y) % 3 !== 0 || dx < 1.5)) {
+                const c = mixColor([48, 138, 38], [92, 186, 56], thash(x, y, 1537));
+                set(x, y, c[0], c[1], c[2], 255, 0.6, 0.88, 0.04, 0, 1);
+                drawn = true; break;
+              }
+            }
+          }
+          if (!drawn) set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+        }
+      }
+      break;
+    }
+    case TEX.CROP_POTATO: {
+      // Bushy green potato plants with tiny golden potatoes at base & pale blossoms
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let drawn = false;
+          for (const cx of [8, 18, 25]) {
+            if (y >= 24 && Math.hypot(x - cx, y - 27.5) <= 3.1) {
+              const c = mixColor([188, 144, 72], [224, 182, 104], thash(x, y, 1543));
+              set(x, y, c[0], c[1], c[2], 255, 0.68, 0.86, 0.05, 0, 1);
+              drawn = true; break;
+            }
+            if (y >= 11 && y <= 25 && Math.hypot((x - cx) * 0.85, y - 18) < 5.6 && thash(x, y, 1549) > 0.24) {
+              const isFlower = y < 15 && thash(x, y, 1553) > 0.86;
+              const c = isFlower ? [246, 240, 194] : mixColor([44, 128, 36], [84, 168, 52], thash(x, y, 1559));
+              set(x, y, c[0], c[1], c[2], 255, 0.6, 0.88, 0.04, 0, 1);
+              drawn = true; break;
+            }
+          }
+          if (!drawn) set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+        }
+      }
+      break;
+    }
+    case TEX.CROP_BEETROOT: {
+      // Lush dark green leaves with ruby-crimson beetroot bulbs at soil line
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let drawn = false;
+          for (const cx of [7, 16, 25]) {
+            if (y >= 22 && Math.hypot(x - cx, y - 26.5) <= 3.6) {
+              const c = mixColor([154, 24, 52], [208, 48, 78], thash(x, y, 1567));
+              set(x, y, c[0], c[1], c[2], 255, 0.72, 0.80, 0.10, 0, 1);
+              drawn = true; break;
+            }
+            if (y >= 10 && y < 23 && Math.abs(x - cx) <= 4.5 && ((x - cx) * (x - cx) + (y - 16) * (y - 16) < 34)) {
+              const isVein = Math.abs(x - cx) < 1.2;
+              const c = isVein ? [168, 48, 66] : mixColor([42, 130, 44], [76, 174, 62], thash(x, y, 1571));
+              set(x, y, c[0], c[1], c[2], 255, 0.6, 0.88, 0.04, 0, 1);
+              drawn = true; break;
+            }
+          }
+          if (!drawn) set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+        }
+      }
+      break;
+    }
+    case TEX.CROP_RICE: {
+      // Lush terraced rice paddy stalks with graceful drooping cream-gold panicles
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let hit = 0;
+          for (let i = 0; i < 6; i++) {
+            const bx = 4 + i * 5;
+            const bend = y < 14 ? Math.round((14 - y) * 0.32 * (i % 2 === 0 ? 1 : -1)) : 0;
+            const sx = bx + bend;
+            if (y >= 3 && Math.abs(x - sx) <= (y < 12 ? 1.5 : 1.0)) {
+              hit = y < 12 ? 2 : 1;
+              break;
+            }
+          }
+          if (hit === 2) {
+            const c = mixColor([228, 222, 156], [248, 244, 198], thash(x, y, 1583));
+            set(x, y, c[0], c[1], c[2], 255, 0.72, 0.84, 0.06, 0, 1);
+          } else if (hit === 1) {
+            const c = mixColor([64, 152, 52], [116, 192, 68], 1 - y / N);
+            set(x, y, c[0], c[1], c[2], 255, 0.56, 0.88, 0.04, 0, 0.96);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SUGARCANE: {
+      // Segmented bright emerald sugarcane reeds
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let drawn = false;
+          for (const sx of [6, 14, 21, 27]) {
+            if (Math.abs(x - sx) <= 1.7) {
+              const node = (y % 8 === 0);
+              const c = node ? [174, 224, 118] : mixColor([98, 174, 58], [134, 206, 78], thash(x, y, 1597));
+              set(x, y, c[0], c[1], c[2], 255, node ? 0.75 : 0.6, 0.82, 0.06, 0, 1);
+              drawn = true; break;
+            }
+          }
+          if (!drawn) set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+        }
+      }
+      break;
+    }
+    case TEX.DEAD_BUSH: {
+      // Dry branching desert scrub twigs
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = x - 16;
+          const trunk = y >= 22 && Math.abs(dx) <= 1.6;
+          const b1 = y >= 10 && y < 24 && Math.abs(dx + (24 - y) * 0.7) <= 1.3;
+          const b2 = y >= 8 && y < 23 && Math.abs(dx - (23 - y) * 0.65) <= 1.3;
+          const b3 = y >= 6 && y < 18 && Math.abs(dx + (18 - y) * 0.25) <= 1.2;
+          const b4 = y >= 12 && y < 20 && Math.abs(dx - 5 + (20 - y) * 0.4) <= 1.1;
+          if (trunk || b1 || b2 || b3 || b4) {
+            const c = mixColor([118, 80, 44], [156, 112, 62], thash(x, y, 1601));
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.94, 0.03, 0, 1);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.LILY_PAD: {
+      // Round notched emerald floating lily pad with tiny lotus blossom
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = x - 15.5, dy = y - 15.5;
+          const dist = Math.hypot(dx, dy);
+          const notch = dx > 2 && Math.abs(dy) < dx * 0.42;
+          if (dist < 13.5 && !notch) {
+            const lotus = Math.hypot(dx + 3, dy + 2) < 3.2;
+            const vein = Math.abs(Math.sin(Math.atan2(dy, dx) * 5)) < 0.14;
+            const c = lotus ? [246, 152, 198] : (vein ? [68, 154, 62] : mixColor([36, 108, 42], [58, 140, 56], thash(x, y, 1607)));
+            set(x, y, c[0], c[1], c[2], 255, lotus ? 0.8 : 0.55, 0.78, 0.12, 0, 1);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SWAMP_WART: {
+      // Mystical glowing crimson-violet Witch Wart clusters
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let hit = 0;
+          for (const [cx, cy, r] of [[8, 15, 4.2], [16, 11, 4.8], [24, 16, 4.0], [12, 22, 2.0], [20, 22, 2.0]]) {
+            if (Math.hypot(x - cx, y - cy) <= r) { hit = 2; break; }
+            if (y >= cy && y <= 31 && Math.abs(x - cx) <= 1.5) { hit = 1; break; }
+          }
+          if (hit === 2) {
+            const c = mixColor([162, 26, 78], [232, 68, 134], thash(x, y, 1613));
+            set(x, y, c[0], c[1], c[2], 255, 0.75, 0.55, 0.25, 0.48, 1);
+          } else if (hit === 1) {
+            set(x, y, 96, 28, 54, 255, 0.5, 0.84, 0.08, 0.12, 0.95);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.RED_MUSHROOM: {
+      // Classic spotted red toadstool mushroom
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const dx = x - 15.5;
+          const cap = y >= 10 && y <= 21 && (dx * dx) / 76 + ((y - 20) * (y - 20)) / 92 <= 1.0;
+          const stem = y >= 20 && y <= 31 && Math.abs(dx) <= 3.2;
+          if (cap) {
+            const spot = Math.hypot(dx + 4, y - 15) < 2.2 || Math.hypot(dx - 4.5, y - 16) < 2.0 || Math.hypot(dx, y - 12.5) < 1.9;
+            const c = spot ? [246, 240, 232] : mixColor([188, 32, 32], [226, 52, 46], thash(x, y, 1621));
+            set(x, y, c[0], c[1], c[2], 255, 0.74, 0.76, 0.12, 0, 1);
+          } else if (stem) {
+            const c = mixColor([208, 198, 178], [234, 226, 210], thash(x, y, 1627));
+            set(x, y, c[0], c[1], c[2], 255, 0.58, 0.86, 0.06, 0, 0.96);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BREWING_STAND: {
+      // Stone plinth + golden blaze alchemy rod + glowing teal/magenta potion flasks
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const base = y >= 27 && x >= 4 && x <= 27;
+          const rod = x >= 14 && x <= 17 && y >= 5 && y <= 27;
+          const arm = y >= 11 && y <= 14 && x >= 6 && x <= 25;
+          const flaskL = Math.hypot(x - 8, y - 22) <= 4.0;
+          const flaskR = Math.hypot(x - 23, y - 22) <= 4.0;
+          if (flaskL) {
+            set(x, y, 86, 228, 248, 255, 0.8, 0.18, 0.72, 0.65, 1);
+          } else if (flaskR) {
+            set(x, y, 224, 88, 242, 255, 0.8, 0.18, 0.72, 0.65, 1);
+          } else if (rod || arm) {
+            const c = mixColor([228, 168, 36], [255, 218, 82], thash(x, y, 1637));
+            set(x, y, c[0], c[1], c[2], 255, 0.85, 0.25, 0.82, 0.35, 1);
+          } else if (base) {
+            const c = mixColor([82, 86, 94], [116, 120, 128], thash(x, y, 1641));
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.85, 0.14, 0, 0.95);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.CAULDRON_SIDE:
+    case TEX.CAULDRON_TOP: {
+      const isTop = layerId === TEX.CAULDRON_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (isTop) {
+            const rim = x < 4 || x >= N - 4 || y < 4 || y >= N - 4;
+            if (rim) {
+              set(x, y, 52, 56, 66, 255, 0.7, 0.42, 0.65, 0, 0.96);
+            } else {
+              const swirl = Math.sin((x - 16) * 0.45 + (y - 16) * 0.35) * 0.5 + 0.5;
+              const c = mixColor([36, 198, 122], [116, 248, 172], swirl);
+              set(x, y, c[0], c[1], c[2], 255, 0.45, 0.18, 0.75, 0.78, 1);
+            }
+          } else {
+            const band = y < 5 || (y >= 14 && y <= 17);
+            const n = thash(x, y, 1657);
+            const c = band ? mixColor([64, 68, 78], [86, 92, 104], n) : mixColor([38, 42, 50], [56, 60, 70], n);
+            set(x, y, c[0], c[1], c[2], 255, band ? 0.72 : 0.52, 0.44, 0.62, 0, 0.95);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SWAMP_LOG_SIDE: {
+      // Dark gnarled mossy swamp cypress bark
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const ridge = Math.sin(x * 0.85 + Math.sin(y * 0.25) * 1.2) * 0.5 + 0.5;
+          const moss = fbmTile(x, y, 6, 1663, 2) > 0.64;
+          const c = moss ? mixColor([46, 88, 44], [74, 124, 58], ridge) : mixColor([54, 44, 34], [86, 70, 52], ridge);
+          set(x, y, c[0], c[1], c[2], 255, 0.4 + ridge * 0.35, 0.94, 0.04, 0, 0.92);
+        }
+      }
+      break;
+    }
+    case TEX.SWAMP_LEAVES: {
+      // Deep moody emerald-olive witchwood canopy
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = thash(x >> 1, y >> 1, 1667);
+          const hole = n < 0.14;
+          if (hole) set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          else {
+            const c = mixColor([38, 82, 46], [72, 124, 68], thash(x, y, 1669));
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.90, 0.04, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.VINE: {
+      // Draping mossy swamp hanging vines
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const strand = Math.abs(x - 6 - Math.sin(y * 0.3) * 2) < 1.8 || Math.abs(x - 16 + Math.cos(y * 0.25) * 2.2) < 2.0 || Math.abs(x - 26 - Math.sin(y * 0.35) * 1.8) < 1.7;
+          const leaf = strand || (thash(x >> 1, y >> 1, 1673) > 0.72 && (x > 2 && x < 30));
+          if (leaf) {
+            const c = mixColor([36, 94, 42], [68, 138, 56], thash(x, y, 1679));
+            set(x, y, c[0], c[1], c[2], 255, 0.5, 0.90, 0.04, 0, 0.95);
+          } else {
+            set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.ACACIA_LOG_SIDE: {
+      // Weathered silver-grey desert acacia bark
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const streak = Math.sin(x * 0.9 + (y >> 2) * 0.4) * 0.5 + 0.5;
+          const c = mixColor([86, 80, 74], [122, 114, 104], streak * 0.65 + thash(x, y, 1693) * 0.35);
+          set(x, y, c[0], c[1], c[2], 255, 0.45 + streak * 0.3, 0.92, 0.05, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.ACACIA_LEAVES: {
+      // Sun-warmed olive-emerald desert oasis / acacia leaves
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = thash(x >> 1, y >> 1, 1697);
+          if (n < 0.18) set(x, y, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+          else {
+            const c = mixColor([78, 128, 44], [128, 174, 62], thash(x, y, 1699));
+            set(x, y, c[0], c[1], c[2], 255, 0.55, 0.90, 0.04, 0, 0.96);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.MUD: {
+      // Rich moist swamp peat mud
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = thash(x >> 1, y >> 1, 1709);
+          const c = mixColor([48, 44, 46], [72, 66, 68], n);
+          set(x, y, c[0], c[1], c[2], 255, 0.45 + n * 0.25, 0.84, 0.10, 0, 0.92);
+        }
+      }
+      break;
+    }
+    case TEX.PATH_TOP:
+    case TEX.PATH_SIDE: {
+      const isTop = layerId === TEX.PATH_TOP;
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const n = thash(x >> 1, y >> 1, 1721);
+          if (isTop || y < 6) {
+            const c = mixColor([154, 128, 72], [192, 164, 98], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.5 + n * 0.2, 0.92, 0.04, 0, 0.95);
+          } else {
+            const c = mixColor([104, 72, 46], [134, 96, 64], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.48 + n * 0.2, 0.94, 0.03, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
     default: {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -1833,7 +2240,7 @@ export class TextureAtlas {
     const it = ITEMS[id];
 
     if (b) {
-      if (b.id === B.TORCH) {
+      if (isTorchBlock(b.id)) {
         // Crisp glowing handheld torch icon
         ctx.fillStyle = '#6b4523';
         ctx.fillRect(20, 17, 8, 25);
@@ -1858,6 +2265,46 @@ export class TextureAtlas {
         ctx.fillRect(20, 20, 8, 12);
         ctx.strokeStyle = '#3b424d'; ctx.lineWidth = 2.5;
         ctx.strokeRect(16, 18, 16, 16);
+      } else if (b.render === RENDER.BREWING) {
+        // 3D Alchemy Brewing Stand icon with golden rod & glowing potion phials
+        ctx.fillStyle = '#5c626b';
+        ctx.fillRect(10, 35, 28, 7);
+        ctx.fillStyle = '#808894';
+        ctx.fillRect(12, 36, 24, 3);
+        ctx.fillStyle = '#f5b82e';
+        ctx.fillRect(22, 10, 4, 26);
+        ctx.fillStyle = '#ffe378';
+        ctx.fillRect(23, 10, 2, 25);
+        ctx.strokeStyle = '#d99326'; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(24, 16); ctx.lineTo(13, 21);
+        ctx.moveTo(24, 16); ctx.lineTo(35, 21);
+        ctx.stroke();
+        ctx.fillStyle = '#c084fc';
+        ctx.beginPath(); ctx.arc(13, 28, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(35, 28, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath(); ctx.arc(24, 30, 4, 0, Math.PI * 2); ctx.fill();
+      } else if (b.render === RENDER.CAULDRON) {
+        // Cast-iron Witch Cauldron with glowing emerald brew
+        ctx.fillStyle = '#2d323a';
+        ctx.fillRect(10, 15, 28, 22);
+        ctx.fillRect(12, 37, 6, 5);
+        ctx.fillRect(30, 37, 6, 5);
+        ctx.fillStyle = '#444b57';
+        ctx.fillRect(8, 13, 32, 5);
+        ctx.fillStyle = '#35c768';
+        ctx.fillRect(13, 14, 22, 4);
+        ctx.fillStyle = '#8ef5a8';
+        ctx.beginPath(); ctx.arc(19, 13, 2.2, 0, Math.PI * 2); ctx.arc(28, 12, 1.8, 0, Math.PI * 2); ctx.fill();
+      } else if (b.render === RENDER.DOOR) {
+        // Full 2-block-tall wooden oak door icon (upper windowed panel + lower panel)
+        ctx.drawImage(this.tileCanvases[TEX.DOOR_TOP], 13, 4, 22, 20);
+        ctx.drawImage(this.tileCanvases[TEX.DOOR], 13, 24, 22, 20);
+        ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(13, 4, 22, 40);
       } else if (b.render === RENDER.FENCE) {
         // Classic wooden fence icon (2 vertical posts + 2 horizontal bars)
         ctx.fillStyle = '#7d542c';
@@ -1870,7 +2317,7 @@ export class TextureAtlas {
         ctx.fillRect(31, 11, 5, 28);
         ctx.fillRect(7, 17, 34, 3);
         ctx.fillRect(7, 29, 34, 3);
-      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.DOOR || b.render === RENDER.RAIL || b.id === B.IRON_BARS) {
+      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.RAIL || b.render === RENDER.PAD || b.id === B.IRON_BARS) {
         ctx.save();
         if (b.tintGrass) ctx.filter = 'sepia(1) saturate(2.5) hue-rotate(55deg) brightness(0.95)';
         ctx.drawImage(this.tileCanvases[b.texSide], 6, 6, 36, 36);
@@ -2102,7 +2549,7 @@ export class TextureAtlas {
         ctx.fillStyle = it.color;
         ctx.beginPath();
         ctx.arc(24, 27, 9, Math.PI, 0); ctx.lineTo(35, 31); ctx.lineTo(13, 31); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#ff9c9c';
+        ctx.fillStyle = '#ffffff';
         ctx.beginPath(); ctx.arc(21, 22, 2, 0, Math.PI * 2); ctx.arc(28, 25, 1.8, 0, Math.PI * 2); ctx.fill();
         break;
       }
@@ -2158,11 +2605,9 @@ export class TextureAtlas {
         ctx.beginPath(); ctx.roundRect(12, 12, 24, 28, 6); ctx.fill();
         ctx.strokeStyle = it.accent; ctx.lineWidth = 2.5;
         ctx.strokeRect(13, 13, 22, 26);
-        // Antenna
         ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(29, 12); ctx.lineTo(34, 5); ctx.stroke();
         ctx.fillStyle = '#ff4d4d'; ctx.beginPath(); ctx.arc(34, 5, 2.5, 0, Math.PI * 2); ctx.fill();
-        // Radar dish screen
         ctx.fillStyle = '#07222b';
         ctx.beginPath(); ctx.arc(24, 24, 8, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = it.color; ctx.lineWidth = 1.6;
@@ -2172,7 +2617,7 @@ export class TextureAtlas {
         break;
       }
       case 'charge': {
-        // Quarry Mining Blasting Charge (3 sticks of dynamite + brass detonator)
+        // Quarry Mining Blasting Charge
         ctx.fillStyle = it.accent;
         ctx.fillRect(11, 16, 8, 22); ctx.fillRect(20, 14, 8, 24); ctx.fillRect(29, 16, 8, 22);
         ctx.fillStyle = '#333b48';
@@ -2204,6 +2649,186 @@ export class TextureAtlas {
         ctx.beginPath(); ctx.ellipse(24, 24, 15, 8, -0.2, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#f5d296'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(16, 21); ctx.lineTo(20, 25); ctx.moveTo(23, 19); ctx.lineTo(27, 23); ctx.moveTo(30, 18); ctx.lineTo(33, 22); ctx.stroke();
+        break;
+      }
+      case 'wheat': {
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(12, 38); ctx.lineTo(34, 10); ctx.moveTo(17, 39); ctx.lineTo(38, 15); ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(14, 35); ctx.lineTo(34, 10); ctx.moveTo(19, 36); ctx.lineTo(38, 15); ctx.stroke();
+        ctx.fillStyle = '#c2410c';
+        ctx.fillRect(14, 28, 10, 4);
+        break;
+      }
+      case 'carrot': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.moveTo(32, 14); ctx.lineTo(39, 7); ctx.lineTo(35, 16); ctx.lineTo(42, 13); ctx.lineTo(34, 19); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.moveTo(10, 38); ctx.lineTo(28, 12); ctx.lineTo(36, 20); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(22, 22); ctx.lineTo(26, 26); ctx.moveTo(17, 29); ctx.lineTo(21, 32); ctx.stroke();
+        break;
+      }
+      case 'potato': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.ellipse(24, 25, 14, 10, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.ellipse(23, 23, 12, 8.5, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(70,42,16,0.45)';
+        ctx.beginPath(); ctx.arc(19, 24, 1.5, 0, Math.PI * 2); ctx.arc(28, 21, 1.3, 0, Math.PI * 2); ctx.arc(25, 28, 1.2, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'beetroot': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.ellipse(24, 12, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(24, 26, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(18, 33); ctx.lineTo(24, 42); ctx.lineTo(30, 33); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#e86882';
+        ctx.beginPath(); ctx.arc(20, 23, 3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'rice': {
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(16, 39); ctx.quadraticCurveTo(18, 22, 32, 12); ctx.moveTo(24, 39); ctx.quadraticCurveTo(28, 24, 37, 18); ctx.stroke();
+        ctx.fillStyle = it.color;
+        for (const [rx, ry] of [[25, 16], [30, 13], [34, 16], [28, 21], [33, 21], [36, 25], [22, 21]]) {
+          ctx.beginPath(); ctx.ellipse(rx, ry, 3.2, 1.8, -0.5, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case 'bowl': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.arc(24, 26, 15, 0, Math.PI); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.ellipse(24, 25, 13, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath(); ctx.ellipse(20, 23, 5, 2, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        break;
+      }
+      case 'leather': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(13, 12); ctx.lineTo(35, 10); ctx.lineTo(38, 24); ctx.lineTo(34, 38); ctx.lineTo(14, 37); ctx.lineTo(10, 24);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(15, 14); ctx.lineTo(33, 13); ctx.lineTo(35, 24); ctx.lineTo(31, 35); ctx.lineTo(16, 34); ctx.lineTo(13, 24);
+        ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'bottle': {
+        ctx.fillStyle = '#9c6838';
+        ctx.fillRect(20, 7, 8, 5);
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 2.6;
+        ctx.fillStyle = 'rgba(111,216,245,0.45)';
+        ctx.beginPath();
+        ctx.moveTo(20, 12); ctx.lineTo(28, 12); ctx.lineTo(28, 18); ctx.lineTo(36, 26); ctx.lineTo(36, 37); ctx.lineTo(12, 37); ctx.lineTo(12, 26); ctx.lineTo(20, 18);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = it.color;
+        ctx.fillRect(14, 27, 20, 8);
+        break;
+      }
+      case 'eye': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.arc(24, 24, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(24, 24, 9.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.beginPath(); ctx.arc(24, 24, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(21, 21, 2.2, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'wart': {
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(13, 27, 22, 11);
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(17, 23, 7, 0, Math.PI * 2); ctx.arc(25, 19, 8.5, 0, Math.PI * 2); ctx.arc(32, 24, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f472b6';
+        ctx.beginPath(); ctx.arc(23, 17, 2.5, 0, Math.PI * 2); ctx.arc(31, 22, 2, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'ember': {
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.moveTo(24, 6); ctx.quadraticCurveTo(38, 18, 34, 34); ctx.quadraticCurveTo(24, 42, 14, 34); ctx.quadraticCurveTo(10, 18, 24, 6); ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.moveTo(24, 14); ctx.quadraticCurveTo(32, 24, 29, 34); ctx.quadraticCurveTo(24, 38, 19, 34); ctx.quadraticCurveTo(16, 24, 24, 14); ctx.fill();
+        break;
+      }
+      case 'potion': {
+        // Glowing corked arcane potion flask!
+        ctx.fillStyle = '#9c6838';
+        ctx.fillRect(20, 6, 8, 5);
+        ctx.fillStyle = 'rgba(226,242,255,0.32)';
+        ctx.strokeStyle = '#e2f2ff'; ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(20, 11); ctx.lineTo(28, 11); ctx.lineTo(28, 17);
+        ctx.quadraticCurveTo(38, 23, 37, 33);
+        ctx.quadraticCurveTo(36, 41, 24, 41);
+        ctx.quadraticCurveTo(12, 41, 11, 33);
+        ctx.quadraticCurveTo(10, 23, 20, 17);
+        ctx.closePath();
+        ctx.fill();
+        // Potion liquid
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(24, 30, 10.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.arc(24, 33, 8.5, 0.1, Math.PI - 0.1);
+        ctx.fill();
+        // Glass rim + glint
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.beginPath(); ctx.ellipse(18, 26, 2.2, 4.5, -0.35, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'helmet': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.roundRect(10, 12, 28, 24, [10, 10, 3, 3]); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.roundRect(12, 14, 24, 20, [8, 8, 2, 2]); ctx.fill();
+        ctx.fillStyle = '#181c24';
+        ctx.fillRect(15, 24, 18, 10);
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(22, 14, 4, 14);
+        break;
+      }
+      case 'chestplate': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(8, 12); ctx.lineTo(18, 10); ctx.lineTo(24, 16); ctx.lineTo(30, 10); ctx.lineTo(40, 12);
+        ctx.lineTo(40, 24); ctx.lineTo(34, 24); ctx.lineTo(34, 39); ctx.lineTo(14, 39); ctx.lineTo(14, 24); ctx.lineTo(8, 24);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(10, 14); ctx.lineTo(18, 12); ctx.lineTo(24, 18); ctx.lineTo(30, 12); ctx.lineTo(38, 14);
+        ctx.lineTo(38, 22); ctx.lineTo(32, 22); ctx.lineTo(32, 37); ctx.lineTo(16, 37); ctx.lineTo(16, 22); ctx.lineTo(10, 22);
+        ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'leggings': {
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(12, 10, 24, 9);
+        ctx.fillRect(12, 19, 10, 20);
+        ctx.fillRect(26, 19, 10, 20);
+        ctx.fillStyle = it.color;
+        ctx.fillRect(14, 12, 20, 6);
+        ctx.fillRect(14, 18, 7, 19);
+        ctx.fillRect(27, 18, 7, 19);
+        break;
+      }
+      case 'boots': {
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(9, 17, 12, 20); ctx.fillRect(7, 29, 14, 8);
+        ctx.fillRect(27, 17, 12, 20); ctx.fillRect(27, 29, 14, 8);
+        ctx.fillStyle = it.color;
+        ctx.fillRect(11, 19, 8, 16); ctx.fillRect(9, 31, 10, 4);
+        ctx.fillRect(29, 19, 8, 16); ctx.fillRect(29, 31, 10, 4);
         break;
       }
       default: {

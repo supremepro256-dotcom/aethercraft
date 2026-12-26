@@ -118,6 +118,7 @@ uniform vec3 uHandLightPos;
 uniform float uHandLightPower;
 uniform int uIsWaterPass;
 uniform float uUnderwater;
+uniform float uNightVision;
 
 in vec3 vWorldPos;
 in vec3 vNormal;
@@ -395,6 +396,12 @@ void main() {
   float ambScale = mix(0.20, 0.64, uDayFactor);
   vec3 ambient = (skyBounce * ambScale + shadowSkyFill) * (0.10 + 0.90 * skyLight * skyLight) * ao * mcFace;
 
+  // Night Vision Potion: crystal-clear sapphire-lit cave & midnight visibility!
+  if (uNightVision > 0.01) {
+    vec3 nvFloor = vec3(0.62, 0.72, 0.88) * ao * mcFace * uNightVision;
+    ambient = max(ambient, nvFloor);
+  }
+
   // Warm flickering voxel torch / lantern / lava block light
   float flicker = 0.95 + 0.05 * sin(uTime * 7.5 + vWorldPos.x * 1.7 + vWorldPos.z * 2.3);
   float blkCurve = pow(blkLight, 1.55) * flicker;
@@ -662,6 +669,7 @@ uniform float uFogEnd;
 uniform float uRimPower;
 uniform float uEmissive;
 uniform float uAlpha;
+uniform float uNightVision;
 
 in vec3 vNormal;
 in vec3 vColor;
@@ -674,6 +682,9 @@ void main() {
   // Subtle directional hemisphere shading + warm/cool fill so voxel mobs have crisp 3D volume
   float hemi = N.y * 0.5 + 0.5;
   vec3 ambLit = uAmbient * mix(0.76, 1.12, hemi);
+  if (uNightVision > 0.01) {
+    ambLit = max(ambLit, vec3(0.60, 0.70, 0.85) * uNightVision);
+  }
   vec3 col = vColor * (ambLit + uSunColor * ndl * 0.88) + vColor * uEmissive;
 
   // Crisp subtle Fresnel sky/sun rim-light on living mobs & held tools

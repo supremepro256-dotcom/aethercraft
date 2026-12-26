@@ -12,7 +12,136 @@ import { SoundEngine } from './audio.js';
 import { Player } from './player.js';
 import { UIManager } from './ui.js';
 
-const SAVE_KEY = 'aethercraft_save_v1';
+const SAVE_KEY = 'aethercraft_save_v5';
+const LEGACY_SAVE_KEY = 'aethercraft_save_v1';
+const SAVE_META_KEY = 'aethercraft_save_meta_v5';
+const IDB_NAME = 'AethercraftWorldDB';
+const IDB_STORE = 'saves';
+const IDB_RECORD_KEY = 'primary';
+
+// Dual IndexedDB + localStorage World Save Storage (high-capacity, crash-resistant, offline-safe)
+const WorldStorage = {
+  _dbPromise: null,
+  _openDB() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (!this._dbPromise) {
+      this._dbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+    return this._dbPromise;
+  },
+
+  async write(payload) {
+    const meta = {
+      hasSave: true,
+      seedStr: payload.seedStr || 'AETHER-2026',
+      savedAt: payload.savedAt || Date.now(),
+      modCount: Array.isArray(payload.world?.mods) ? payload.world.mods.length : 0,
+      creative: Boolean(payload.player?.creative),
+    };
+    let savedIdb = false;
+    let savedLs = false;
+
+    const db = await this._openDB();
+    if (db) {
+      savedIdb = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(payload, IDB_RECORD_KEY);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+
+    try {
+      localStorage.setItem(SAVE_META_KEY, JSON.stringify(meta));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      savedLs = true;
+    } catch {
+      // Large world exceeded localStorage quota — IndexedDB holds full world safely!
+      try { localStorage.setItem(SAVE_META_KEY, JSON.stringify(meta)); } catch {}
+    }
+    return { ok: savedIdb || savedLs, meta };
+  },
+
+  writeSyncBackup(payload) {
+    try {
+      const meta = {
+        hasSave: true,
+        seedStr: payload.seedStr || 'AETHER-2026',
+        savedAt: payload.savedAt || Date.now(),
+        modCount: Array.isArray(payload.world?.mods) ? payload.world.mods.length : 0,
+        creative: Boolean(payload.player?.creative),
+      };
+      localStorage.setItem(SAVE_META_KEY, JSON.stringify(meta));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async read() {
+    let idbData = null;
+    const db = await this._openDB();
+    if (db) {
+      idbData = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(IDB_RECORD_KEY);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    let lsData = null;
+    try {
+      const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
+      if (raw) lsData = JSON.parse(raw);
+    } catch {}
+
+    if (idbData && lsData) {
+      return (idbData.savedAt || 0) >= (lsData.savedAt || 0) ? idbData : lsData;
+    }
+    return idbData || lsData || null;
+  },
+
+  readMetaSync() {
+    try {
+      const rawMeta = localStorage.getItem(SAVE_META_KEY);
+      if (rawMeta) return JSON.parse(rawMeta);
+      const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          hasSave: true,
+          seedStr: parsed.seedStr || 'AETHER-2026',
+          savedAt: parsed.savedAt || null,
+          modCount: Array.isArray(parsed.world?.mods) ? parsed.world.mods.length : 0,
+          creative: Boolean(parsed.player?.creative),
+        };
+      }
+    } catch {}
+    return null;
+  },
+};
 
 export class AethercraftGame {
   constructor() {
@@ -36,6 +165,8 @@ export class AethercraftGame {
     this.isMobile = this.renderer.isMobile || urlParams.get('touch') === '1';
     this.touchControlsEnabled = this.isMobile;
     this.deferredInstallPrompt = null;
+    this.savedMeta = WorldStorage.readMetaSync();
+    this.lastSaveTime = this.savedMeta?.savedAt || null;
     this._initPWA();
 
     this.world = new World(stringToSeed(this.seedStr));
@@ -71,13 +202,29 @@ export class AethercraftGame {
 
     this.ui = new UIManager(this);
     this._wirePlayerCallbacks();
+    this._refreshSavedMetaAsync();
 
-    // Pre-generate immediate spawn chunks synchronously so the very first rendered frame is breathtaking!
+    // Pre-generate immediate spawn & Frontier Village chunks synchronously so frame 1 is alive!
     this._primeSpawnChunks(3);
     this._bindInput();
 
     this._lastFrame = performance.now();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  async _refreshSavedMetaAsync() {
+    const data = await WorldStorage.read();
+    if (data && data.world && data.player) {
+      this.savedMeta = {
+        hasSave: true,
+        seedStr: data.seedStr || 'AETHER-2026',
+        savedAt: data.savedAt || Date.now(),
+        modCount: Array.isArray(data.world?.mods) ? data.world.mods.length : 0,
+        creative: Boolean(data.player?.creative),
+      };
+      this.lastSaveTime = this.savedMeta.savedAt;
+      if (this.ui) this.ui.updateSaveStatus();
+    }
   }
 
   _initPWA() {
@@ -273,19 +420,34 @@ export class AethercraftGame {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
         this.ui.showToast(this.touchControlsEnabled
-          ? 'Drag to Look · Tap Mob or HIT to Attack · Hold to Mine'
-          : 'LMB Break / Hit Mobs · Press E to Craft · Explore nearby Mineshaft (M)');
+          ? 'Drag to Look · Tap Mob / HIT Attack · Explore the nearby Village!'
+          : 'LMB Break / Hit Mobs · RMB Trade / Brew / Doors · B Potions · V 3rd-Person · M Atlas');
       }
     }, 500);
   }
 
+  toggleThirdPerson() {
+    this.thirdPerson = !this.thirdPerson;
+    if (this.player) this.player.thirdPerson = this.thirdPerson;
+    if (this.ui) {
+      this.ui.showToast(this.thirdPerson ? 'Third-Person View (Behind Character)' : 'First-Person View');
+    }
+    return this.thirdPerson;
+  }
+
   hasSavedWorld() {
-    try { return Boolean(localStorage.getItem(SAVE_KEY)); } catch { return false; }
+    if (this.savedMeta?.hasSave) return true;
+    try {
+      return Boolean(localStorage.getItem(SAVE_META_KEY) || localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY));
+    } catch {
+      return false;
+    }
   }
 
   buildSavePayload() {
     return {
-      version: 1,
+      version: 5,
+      savedAt: Date.now(),
       seedStr: this.seedStr,
       timeOfDay: this.timeOfDay,
       world: this.world.serialize(),
@@ -294,15 +456,35 @@ export class AethercraftGame {
     };
   }
 
-  saveWorld() {
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.buildSavePayload()));
-    } catch {
-      // Sandboxed iframe without localStorage access: silently skip
+  async saveWorld(showToast = false) {
+    if (this.onTitleScreen) return false;
+    const payload = this.buildSavePayload();
+    const res = await WorldStorage.write(payload);
+    if (res.ok) {
+      this.savedMeta = res.meta;
+      this.lastSaveTime = res.meta.savedAt;
+      if (this.ui) this.ui.updateSaveStatus();
+      if (showToast && this.ui) {
+        this.ui.showToast(`World Saved (${res.meta.modCount} edits · IndexedDB + Local)`);
+      }
+    } else if (showToast && this.ui) {
+      this.ui.showToast('Storage blocked — use Export Save (.json) instead');
     }
+    return res.ok;
+  }
+
+  _saveWorldSyncBeforeUnload() {
+    if (this.onTitleScreen) return;
+    const payload = this.buildSavePayload();
+    WorldStorage.writeSyncBackup(payload);
+    WorldStorage.write(payload).catch(() => {});
   }
 
   importWorldData(data, quality = null) {
+    if (!data || typeof data !== 'object' || !data.world) {
+      this.ui?.showToast('Invalid world save data');
+      return;
+    }
     this.requestFullscreenMode();
     this.audio.unlock();
     if (quality) this.renderer.applyQualityPreset(quality);
@@ -315,6 +497,7 @@ export class AethercraftGame {
     this.inventory.deserialize(data.inv);
     this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
     this.player.deserialize(data.player);
+    this.thirdPerson = Boolean(this.player.thirdPerson);
     this._wirePlayerCallbacks();
     this._primeSpawnChunks(3);
 
@@ -324,22 +507,81 @@ export class AethercraftGame {
     this.ui.hideTitle();
     this.ui.refreshHotbar();
     this.ui.syncTouchControlsVisibility();
-    this.ui.showToast('Shared World Loaded!');
+    this.ui.showToast('World Restored!');
     if (!this.isMobile) {
       this.requestPointerLock();
     }
   }
 
-  loadSavedWorld(quality) {
+  async loadSavedWorld(quality) {
     this.audio.unlock();
     this.renderer.applyQualityPreset(quality);
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return this.startNewWorld(this.seedStr, false, quality);
-      this.importWorldData(JSON.parse(raw), quality);
-      this.ui.showToast('Saved World Restored');
+      const data = await WorldStorage.read();
+      if (!data) return this.startNewWorld(this.seedStr, false, quality);
+      this.importWorldData(data, quality);
+      this.ui.showToast(`Saved World Restored (${this.seedStr})`);
     } catch {
       this.startNewWorld(this.seedStr, false, quality);
+    }
+  }
+
+  downloadOfflineApp() {
+    try {
+      const styles = Array.from(document.querySelectorAll('style')).map((s) => s.textContent || '').join('\n');
+      const scripts = Array.from(document.querySelectorAll('script'))
+        .filter((s) => !s.src && (s.textContent || '').includes('AethercraftGame'))
+        .map((s) => s.textContent || '');
+      const appJs = scripts.join('\n');
+      if (!appJs) {
+        this.ui?.showToast('Offline bundle unavailable in modular dev view');
+        return false;
+      }
+
+      const closeStyle = '<' + '/style>';
+      const closeHead = '<' + '/head>';
+      const closeScript = '<' + '/script>';
+      const closeBody = '<' + '/body>';
+      const closeHtml = '<' + '/html>';
+
+      const offlineHtml = [
+        '<!DOCTYPE html>',
+        '<html lang="en">',
+        '<head>',
+        '  <meta charset="UTF-8" />',
+        '  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />',
+        '  <meta name="apple-mobile-web-app-capable" content="yes" />',
+        '  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />',
+        '  <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />',
+        '  <meta name="mobile-web-app-capable" content="yes" />',
+        '  <meta name="theme-color" content="#0b0e13" />',
+        '  <title>AETHERCRAFT (Offline Edition)</title>',
+        `  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,9 16,16 2,9' fill='%2378c850'/%3E%3Cpolygon points='2,9 16,16 16,30 2,23' fill='%238c6239'/%3E%3Cpolygon points='30,9 16,16 16,30 30,23' fill='%23634427'/%3E%3C/svg%3E" />`,
+        '  <style>',
+        styles,
+        '  ' + closeStyle,
+        closeHead,
+        '<body>',
+        '  <canvas id="game-canvas"></canvas>',
+        '  <script>',
+        appJs,
+        '  ' + closeScript,
+        closeBody,
+        closeHtml,
+      ].join('\n');
+
+      const blob = new Blob([offlineHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'AETHERCRAFT-Offline.html';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.ui?.showToast('Downloaded AETHERCRAFT-Offline.html — double-click anytime to play 100% offline!');
+      return true;
+    } catch {
+      this.ui?.showToast('Could not generate offline file');
+      return false;
     }
   }
 
@@ -423,6 +665,10 @@ export class AethercraftGame {
       timeOfDay: this.timeOfDay,
       underwater: this.player.headUnderwater,
       heldItem: this.inventory.getHeld(),
+      armor: this.inventory.armor,
+      nightVision: this.player.nightVisionLevel,
+      isInvisible: this.player.isInvisible,
+      moveSpeed: 0,
       swingProg: 0,
       walkBob: 0,
       targetHit: null,
@@ -520,6 +766,12 @@ export class AethercraftGame {
         else if (!this.ui.activeModal) this.ui.openModal('craft');
         return;
       }
+      if ((e.code === 'KeyB' || k === 'b') && !e.repeat) {
+        e.preventDefault();
+        if (this.ui.activeModal === 'brewing') this.ui.closeModal();
+        else if (!this.ui.activeModal) this.ui.openBrewingModal(false);
+        return;
+      }
       if ((e.code === 'KeyM' || k === 'm') && !e.repeat) {
         e.preventDefault();
         if (this.ui.activeModal === 'map') this.ui.closeModal();
@@ -558,11 +810,10 @@ export class AethercraftGame {
       if ((e.code === 'KeyR' || k === 'r') && !e.repeat) {
         this._triggerPrimaryUse();
       }
-      // V / F5 = Toggle Third-Person Camera
+      // V / F5 = Toggle Third-Person Camera (authentic view from behind character!)
       if ((e.code === 'KeyV' || k === 'v' || e.code === 'F5') && !e.repeat) {
         e.preventDefault();
-        this.thirdPerson = !this.thirdPerson;
-        this.ui.showToast(this.thirdPerson ? 'Third-Person Camera' : 'First-Person Camera');
+        this.toggleThirdPerson();
       }
       // H = Photo Mode (Hide HUD)
       if ((e.code === 'KeyH' || k === 'h') && !e.repeat) {
@@ -735,6 +986,13 @@ export class AethercraftGame {
     if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
       screen.orientation.addEventListener('change', onViewportResize);
     }
+
+    // Automatic crash-safe world save whenever switching tabs or closing the window!
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this._saveWorldSyncBeforeUnload();
+    });
+    window.addEventListener('pagehide', () => this._saveWorldSyncBeforeUnload());
+    window.addEventListener('beforeunload', () => this._saveWorldSyncBeforeUnload());
   }
 
   _triggerPrimaryUse() {
@@ -742,7 +1000,9 @@ export class AethercraftGame {
       () => this.ui.openModal('workbench'),
       (key) => this.ui.openModal('furnace', key),
       (key) => this.ui.openModal('chest', key),
-      (msg) => this.ui.showToast(msg)
+      (msg) => this.ui.showToast(msg),
+      (atStation) => this.ui.openBrewingModal(atStation),
+      (villager) => this.ui.openTradeModal(villager)
     );
     this.ui.refreshHotbar();
   }
@@ -813,13 +1073,16 @@ export class AethercraftGame {
     this._streamChunks();
 
     if (this.onTitleScreen) {
-      // Cinematic sweeping AAA console title orbit camera over the Highlands, Watchtower & Sky!
-      const ang = this.elapsedTime * 0.13 + 0.45;
-      const orbitR = 32;
-      const camX = 24 + Math.cos(ang) * orbitR;
-      const camZ = -20 + Math.sin(ang) * orbitR;
-      const camY = SEA_LEVEL + 21 + Math.sin(ang * 1.4) * 2.8;
-      const lookX = 26, lookY = SEA_LEVEL + 16, lookZ = -22;
+      // Cinematic sweeping AAA console title orbit camera over the Frontier Village, farms & sunlit valley!
+      const ang = this.elapsedTime * 0.11 + 3.65;
+      const orbitR = 30;
+      const lookX = 36, lookZ = 36;
+      const villageGround = this.world.sampler.sampleColumn(lookX, lookZ).height;
+      const lookY = Math.max(SEA_LEVEL + 6, villageGround + 5);
+      const camX = lookX + Math.cos(ang) * orbitR;
+      const camZ = lookZ + Math.sin(ang) * orbitR;
+      const camGround = this.world.sampler.sampleColumn(Math.floor(camX), Math.floor(camZ)).height;
+      const camY = Math.max(lookY + 12, camGround + 12) + Math.sin(ang * 1.4) * 2.2;
       const dx = lookX - camX, dy = lookY - camY, dz = lookZ - camZ;
       const yaw = Math.atan2(dx, dz);
       const pitch = Math.atan2(dy, Math.hypot(dx, dz));
@@ -831,9 +1094,13 @@ export class AethercraftGame {
         pitch,
         fov: 66,
         time: this.elapsedTime,
-        timeOfDay: 0.36 + Math.sin(this.elapsedTime * 0.04) * 0.05,
+        timeOfDay: 0.37 + Math.sin(this.elapsedTime * 0.04) * 0.05,
         underwater: false,
         heldItem: null,
+        armor: null,
+        nightVision: 0,
+        isInvisible: false,
+        moveSpeed: 0,
         swingProg: 0,
         walkBob: 0,
         targetHit: null,
@@ -848,11 +1115,11 @@ export class AethercraftGame {
       this.renderer.updateParticlesAndWildlife(dt, this.player.getEyePos(), this.world, this.renderer.skyState.dayFactor, this.player);
       this.audio.tickAmbientMusic(dt, this.renderer.skyState.dayFactor);
 
-      // Periodic autosave every 30s
+      // Periodic autosave every 25s (dual IndexedDB + localStorage)
       this._autosaveTimer += dt;
-      if (this._autosaveTimer > 30) {
+      if (this._autosaveTimer > 25) {
         this._autosaveTimer = 0;
-        this.saveWorld();
+        this.saveWorld(false);
       }
 
       // Skip redundant WebGL redraws while a fullscreen modal covers the canvas on software WebGL
@@ -866,6 +1133,10 @@ export class AethercraftGame {
           timeOfDay: this.timeOfDay,
           underwater: this.player.headUnderwater,
           heldItem: this.inventory.getHeld(),
+          armor: this.inventory.armor,
+          nightVision: this.player.nightVisionLevel,
+          isInvisible: this.player.isInvisible,
+          moveSpeed: Math.hypot(this.player.vx, this.player.vz),
           swingProg: this.player.swingProg,
           walkBob: this.player.walkBob,
           targetHit: this.player.targetHit,

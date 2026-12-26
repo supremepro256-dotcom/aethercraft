@@ -128,9 +128,37 @@ export const B = {
   WOOL_BLACK: 115,       // ID 35:15
   BONE_BLOCK: 116,       // ID 216
   PACKED_ICE: 117,       // ID 174
+  // Directional Wall-Mounted Torches (118..121) & 2-Block-High Door Upper Halves (122..123)
+  TORCH_N: 118,          // attached to -Z wall (tilts +Z)
+  TORCH_S: 119,          // attached to +Z wall (tilts -Z)
+  TORCH_E: 120,          // attached to +X wall (tilts -X)
+  TORCH_W: 121,          // attached to -X wall (tilts +X)
+  DOOR_TOP_CLOSED: 122,  // upper half of 2-block door (closed)
+  DOOR_TOP_OPEN: 123,    // upper half of 2-block door (open)
+  // Farming, Village Crops, Witch Swamp & Realistic Desert Flora (124..127, 180..195)
+  FARMLAND: 124,
+  CROP_WHEAT: 125,
+  CROP_CARROT: 126,
+  CROP_POTATO: 127,
+  CROP_BEETROOT: 180,
+  CROP_RICE: 181,
+  SUGARCANE: 182,
+  DEAD_BUSH: 183,
+  LILY_PAD: 184,
+  SWAMP_WART: 185,
+  RED_MUSHROOM: 186,
+  BREWING_STAND: 187,
+  CAULDRON: 188,
+  SWAMP_LOG: 189,
+  SWAMP_LEAVES: 190,
+  VINE: 191,
+  ACACIA_LOG: 192,
+  ACACIA_LEAVES: 193,
+  MUD: 194,
+  PATH_BLOCK: 195,
 };
 
-// Non-block Item IDs (start at 128)
+// Non-block Item IDs (128..170 original, 260..320 expanded crops/potions/armor — disjoint from Uint8Array block IDs)
 export const ITEM = {
   STICK: 128,
   COAL: 129,
@@ -163,7 +191,7 @@ export const ITEM = {
   DIAMOND_AXE: 157,
   DIAMOND_SHOVEL: 158,
   DIAMOND_SWORD: 159,
-  // New Classic Mining, Mob Loot & Ore-Finding Items
+  // Classic Mining, Mob Loot & Ore-Finding Items
   REDSTONE: 160,
   LAPIS: 161,
   EMERALD: 162,
@@ -175,6 +203,52 @@ export const ITEM = {
   RAW_FISH: 168,
   ORE_SCANNER: 169,      // Sonar pings nearby ore veins!
   EXCAVATOR_CHARGE: 170, // Carves 3x3x3 mining chamber & collects ores!
+  // Village Harvest Crops, Foods & Crafting Materials (260..272)
+  WHEAT: 260,
+  CARROT: 261,
+  POTATO: 262,
+  BAKED_POTATO: 263,
+  BEETROOT: 264,
+  RICE: 265,
+  RICE_BOWL: 266,
+  BEETROOT_SOUP: 267,
+  GOLDEN_CARROT: 268,
+  SUGAR: 269,
+  LEATHER: 270,
+  // Witch Biome & Alchemy Brewing Ingredients (275..282)
+  GLASS_BOTTLE: 275,
+  SPIDER_EYE: 276,
+  FERMENTED_EYE: 277,
+  SWAMP_WART_ITEM: 278,
+  GLOW_DUST: 279,
+  MAGMA_EMBER: 280,
+  GLISTERING_MELON: 281,
+  // Brewed Potions (290..297)
+  POTION_HASTE: 290,
+  POTION_SPEED: 291,
+  POTION_INVIS: 292,
+  POTION_NIGHT_VISION: 293,
+  POTION_HEAL: 294,
+  POTION_REGEN: 295,
+  POTION_JUMP: 296,
+  POTION_WATER_BREATH: 297,
+  // Full 4-Tier Armor Sets (300..315)
+  LEATHER_HELMET: 300,
+  LEATHER_CHESTPLATE: 301,
+  LEATHER_LEGGINGS: 302,
+  LEATHER_BOOTS: 303,
+  IRON_HELMET: 304,
+  IRON_CHESTPLATE: 305,
+  IRON_LEGGINGS: 306,
+  IRON_BOOTS: 307,
+  GOLD_HELMET: 308,
+  GOLD_CHESTPLATE: 309,
+  GOLD_LEGGINGS: 310,
+  GOLD_BOOTS: 311,
+  DIAMOND_HELMET: 312,
+  DIAMOND_CHESTPLATE: 313,
+  DIAMOND_LEGGINGS: 314,
+  DIAMOND_BOOTS: 315,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -264,7 +338,7 @@ export const TEX = {
   BAMBOO: 82,
   RED_BRICK_ROOF: 83,
   SANDSTONE_BRICKS: 84,
-  // New Classic Minecraft Textures (85..131)
+  // Classic Minecraft Textures (85..132)
   LAPIS_ORE: 85,
   LAPIS_BLOCK: 86,
   REDSTONE_ORE: 87,
@@ -313,24 +387,51 @@ export const TEX = {
   BONE_SIDE: 130,
   BONE_TOP: 131,
   PACKED_ICE: 132,
+  // Village, Crops, Witch Swamp & 2-Block Door Textures (133..155)
+  DOOR_TOP: 133,
+  FARMLAND_TOP: 134,
+  CROP_WHEAT: 135,
+  CROP_CARROT: 136,
+  CROP_POTATO: 137,
+  CROP_BEETROOT: 138,
+  CROP_RICE: 139,
+  SUGARCANE: 140,
+  DEAD_BUSH: 141,
+  LILY_PAD: 142,
+  SWAMP_WART: 143,
+  RED_MUSHROOM: 144,
+  BREWING_STAND: 145,
+  CAULDRON_SIDE: 146,
+  CAULDRON_TOP: 147,
+  SWAMP_LOG_SIDE: 148,
+  SWAMP_LEAVES: 149,
+  VINE: 150,
+  ACACIA_LOG_SIDE: 151,
+  ACACIA_LEAVES: 152,
+  MUD: 153,
+  PATH_TOP: 154,
+  PATH_SIDE: 155,
 };
 
-export const NUM_TEXTURES = 133;
+export const NUM_TEXTURES = 156;
 
 // Render types
 export const RENDER = {
   SOLID: 0,
   CUTOUT: 1,      // leaves, spawner, iron bars
   WATER: 2,       // translucent water mesh
-  CROSS: 3,       // X-shaped flora & cobwebs
-  TORCH: 4,       // thin glowing post
+  CROSS: 3,       // X-shaped flora, crops & cobwebs
+  TORCH: 4,       // upright or surface-angled wall torch
   LANTERN: 5,     // hanging/standing lantern mesh
-  DOOR: 6,        // thin panel door
+  DOOR: 6,        // 2-block-tall panel door
   LADDER: 7,      // wall-mounted climbable mesh
   CAMPFIRE: 8,    // crossed logs + glowing embers
   GLASS: 9,       // translucent glass / ice / slime
   RAIL: 10,       // flat floor railway track
-  FENCE: 11,      // wooden post & horizontal rails (Mineshaft supports & fences)
+  FENCE: 11,      // wooden post & horizontal rails
+  BREWING: 12,    // 3D alchemy brewing stand
+  CAULDRON: 13,   // witch's bubbling potion cauldron
+  PAD: 14,        // flat floating lily pad
 };
 
 // Material sound groups
@@ -370,6 +471,8 @@ function defBlock(id, name, opts = {}) {
     interactive: opts.interactive ?? false,
     bouncy: opts.bouncy ?? false,
     slow: opts.slow ?? false,
+    wallSide: opts.wallSide ?? null,
+    doorTop: opts.doorTop ?? false,
     texTop: opts.texTop ?? texAll,
     texBottom: opts.texBottom ?? opts.texTop ?? texAll,
     texSide: opts.texSide ?? texAll,
@@ -501,22 +604,54 @@ const registerBlocks = [
   defBlock(B.WOOL_BLACK, 'Black Wool', { tex: TEX.WOOL_BLACK, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
   defBlock(B.BONE_BLOCK, 'Bone Block', { texTop: TEX.BONE_TOP, texBottom: TEX.BONE_TOP, texSide: TEX.BONE_SIDE, hardness: 2.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.PACKED_ICE, 'Packed Ice', { tex: TEX.PACKED_ICE, hardness: 0.5, tool: 'pickaxe', mat: MAT.GLASS, category: 'blocks' }),
+  // Directional Wall-Mounted Torches (all drop B.TORCH when broken)
+  defBlock(B.TORCH_N, 'Wall Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.0, tool: 'any', drop: B.TORCH, wallSide: 'n', mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.TORCH_S, 'Wall Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.0, tool: 'any', drop: B.TORCH, wallSide: 's', mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.TORCH_E, 'Wall Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.0, tool: 'any', drop: B.TORCH, wallSide: 'e', mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.TORCH_W, 'Wall Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.0, tool: 'any', drop: B.TORCH, wallSide: 'w', mat: MAT.WOOD, category: 'lighting' }),
+  // 2-Block-High Oak Door Upper Halves (windowed upper panel)
+  defBlock(B.DOOR_TOP_CLOSED, 'Oak Door', { tex: TEX.DOOR_TOP, solid: true, opaque: false, render: RENDER.DOOR, hardness: 3.0, tool: 'axe', drop: B.DOOR_CLOSED, doorTop: true, mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  defBlock(B.DOOR_TOP_OPEN, 'Oak Door (Open)', { tex: TEX.DOOR_TOP, solid: false, opaque: false, render: RENDER.DOOR, hardness: 3.0, tool: 'axe', drop: B.DOOR_CLOSED, doorTop: true, mat: MAT.WOOD, interactive: true, category: 'utility' }),
+  // Village Farming, Crops, Desert Flora & Witch Swamp Blocks
+  defBlock(B.FARMLAND, 'Farmland', { texTop: TEX.FARMLAND_TOP, texSide: TEX.DIRT, texBottom: TEX.DIRT, hardness: 0.6, tool: 'shovel', drop: B.DIRT, mat: MAT.GRASS, category: 'nature' }),
+  defBlock(B.CROP_WHEAT, 'Wheat Crop', { tex: TEX.CROP_WHEAT, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.WHEAT, dropCount: 2, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.CROP_CARROT, 'Carrot Crop', { tex: TEX.CROP_CARROT, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.CARROT, dropCount: 3, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.CROP_POTATO, 'Potato Crop', { tex: TEX.CROP_POTATO, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.POTATO, dropCount: 3, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.CROP_BEETROOT, 'Beetroot Crop', { tex: TEX.CROP_BEETROOT, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.BEETROOT, dropCount: 2, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.CROP_RICE, 'Rice Paddy Crop', { tex: TEX.CROP_RICE, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.RICE, dropCount: 3, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.SUGARCANE, 'Sugar Cane', { tex: TEX.SUGARCANE, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.DEAD_BUSH, 'Desert Scrub', { tex: TEX.DEAD_BUSH, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.STICK, dropCount: 2, mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.LILY_PAD, 'Swamp Lily Pad', { tex: TEX.LILY_PAD, solid: false, opaque: false, render: RENDER.PAD, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.SWAMP_WART, 'Witch Wart', { tex: TEX.SWAMP_WART, solid: false, opaque: false, render: RENDER.CROSS, light: 6, hardness: 0.05, tool: 'any', drop: ITEM.SWAMP_WART_ITEM, dropCount: 2, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.RED_MUSHROOM, 'Red Toadstool', { tex: TEX.RED_MUSHROOM, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.BREWING_STAND, 'Brewing Stand', { tex: TEX.BREWING_STAND, solid: true, opaque: false, render: RENDER.BREWING, light: 8, hardness: 0.5, tool: 'pickaxe', interactive: true, mat: MAT.METAL, category: 'utility' }),
+  defBlock(B.CAULDRON, 'Witch Cauldron', { texTop: TEX.CAULDRON_TOP, texSide: TEX.CAULDRON_SIDE, texBottom: TEX.CAULDRON_SIDE, solid: true, opaque: false, render: RENDER.CAULDRON, light: 7, hardness: 2.0, tool: 'pickaxe', minTier: 1, interactive: true, mat: MAT.METAL, category: 'utility' }),
+  defBlock(B.SWAMP_LOG, 'Cypress Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.SWAMP_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.SWAMP_LEAVES, 'Swamp Canopy', { tex: TEX.SWAMP_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.VINE, 'Hanging Vines', { tex: TEX.VINE, solid: false, opaque: false, render: RENDER.CROSS, climbable: true, hardness: 0.2, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.ACACIA_LOG, 'Desert Acacia Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.ACACIA_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.ACACIA_LEAVES, 'Oasis Palm Leaves', { tex: TEX.ACACIA_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.MUD, 'Swamp Peat Mud', { tex: TEX.MUD, hardness: 0.5, tool: 'shovel', mat: MAT.GRASS, category: 'nature' }),
+  defBlock(B.PATH_BLOCK, 'Village Dirt Path', { texTop: TEX.PATH_TOP, texSide: TEX.PATH_SIDE, texBottom: TEX.DIRT, hardness: 0.65, tool: 'shovel', drop: B.DIRT, mat: MAT.GRASS, category: 'blocks' }),
 ];
 
 for (const b of registerBlocks) {
   BLOCKS[b.id] = b;
 }
 
-// Item / Tool Definitions
+// Item / Tool / Armor / Potion Definitions
 export const ITEMS = {};
 function defItem(id, name, opts = {}) {
   ITEMS[id] = {
     id,
     name,
     isBlock: false,
-    stackSize: opts.toolType || opts.special === 'scanner' ? 1 : (opts.stackSize ?? 64),
+    stackSize: opts.toolType || opts.armorSlot || opts.special === 'scanner' ? 1 : (opts.potionEffect ? 8 : (opts.stackSize ?? 64)),
     toolType: opts.toolType ?? null,
-    special: opts.special ?? null, // 'scanner' | 'excavator'
+    armorSlot: opts.armorSlot ?? null, // 'helmet' | 'chestplate' | 'leggings' | 'boots'
+    armor: opts.armor ?? 0,
+    armorTier: opts.armorTier ?? null,
+    special: opts.special ?? null,     // 'scanner' | 'excavator'
     tier: opts.tier ?? 0,
     speed: opts.speed ?? 1.0,
     damage: opts.damage ?? 2,
@@ -524,6 +659,10 @@ function defItem(id, name, opts = {}) {
     food: opts.food ?? 0,
     heal: opts.heal ?? 0,
     fuel: opts.fuel ?? 0,
+    plantBlock: opts.plantBlock ?? null,
+    potionEffect: opts.potionEffect ?? null,
+    potionDuration: opts.potionDuration ?? 0,
+    potionDesc: opts.potionDesc ?? '',
     icon: opts.icon ?? 'gem',
     color: opts.color ?? '#d8dee9',
     accent: opts.accent ?? '#8b5e3c',
@@ -554,6 +693,62 @@ defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent:
 defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 64, category: 'tools' });
 defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special: 'excavator', color: '#ff8a2b', accent: '#d6362b', stackSize: 16, category: 'tools' });
 
+// Village Crops, Foods & Crafting Materials
+defItem(ITEM.WHEAT, 'Golden Wheat', { icon: 'wheat', color: '#ebd064', accent: '#a88428', plantBlock: B.CROP_WHEAT, category: 'food' });
+defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 4, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
+defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 2, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
+defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 6, heal: 4, category: 'food' });
+defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 3, heal: 2, plantBlock: B.CROP_BEETROOT, category: 'food' });
+defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
+defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 8, heal: 5, category: 'food' });
+defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 8, heal: 6, category: 'food' });
+defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 7, heal: 5, category: 'alchemy' });
+defItem(ITEM.SUGAR, 'Cane Sugar', { icon: 'powder', color: '#f5f7fa', accent: '#c8d2de', category: 'alchemy' });
+defItem(ITEM.LEATHER, 'Cured Leather', { icon: 'leather', color: '#a86438', accent: '#6e3d1e', category: 'materials' });
+
+// Witch Biome & Alchemy Brewing Ingredients
+defItem(ITEM.GLASS_BOTTLE, 'Water Vial', { icon: 'bottle', color: '#6fd8f5', accent: '#cceef8', category: 'alchemy' });
+defItem(ITEM.SPIDER_EYE, 'Spider Eye', { icon: 'eye', color: '#8f1d32', accent: '#46b84a', category: 'alchemy' });
+defItem(ITEM.FERMENTED_EYE, 'Fermented Spider Eye', { icon: 'eye', color: '#5c2142', accent: '#a8346b', category: 'alchemy' });
+defItem(ITEM.SWAMP_WART_ITEM, 'Witch Wart', { icon: 'wart', color: '#c42b62', accent: '#6b143b', category: 'alchemy' });
+defItem(ITEM.GLOW_DUST, 'Glowstone Dust', { icon: 'powder', color: '#ffe56b', accent: '#d99824', category: 'alchemy' });
+defItem(ITEM.MAGMA_EMBER, 'Blazing Ember', { icon: 'ember', color: '#ff7b24', accent: '#ffe169', category: 'alchemy' });
+defItem(ITEM.GLISTERING_MELON, 'Glistening Melon', { icon: 'melon', color: '#ff5268', accent: '#ffd644', category: 'alchemy' });
+
+// Brewed Potions (All drinkable via RMB / USE with real gameplay + visual effects!)
+defItem(ITEM.POTION_HASTE, 'Potion of Haste', {
+  icon: 'potion', color: '#ffd84a', accent: '#f59e0b', category: 'potions',
+  potionEffect: 'haste', potionDuration: 180, potionDesc: '+65% Mining & Swing Speed (3:00)',
+});
+defItem(ITEM.POTION_SPEED, 'Potion of Swiftness', {
+  icon: 'potion', color: '#5ce1ff', accent: '#2563eb', category: 'potions',
+  potionEffect: 'speed', potionDuration: 180, potionDesc: '+42% Sprint & Move Speed (3:00)',
+});
+defItem(ITEM.POTION_INVIS, 'Potion of Invisibility', {
+  icon: 'potion', color: '#cbd5e1', accent: '#94a3b8', category: 'potions',
+  potionEffect: 'invisibility', potionDuration: 180, potionDesc: 'Ghostly Stealth — Mobs Ignore You (3:00)',
+});
+defItem(ITEM.POTION_NIGHT_VISION, 'Potion of Night Vision', {
+  icon: 'potion', color: '#6b7aff', accent: '#22d3ee', category: 'potions',
+  potionEffect: 'night_vision', potionDuration: 240, potionDesc: 'Crystal-Bright Cave & Night Vision (4:00)',
+});
+defItem(ITEM.POTION_HEAL, 'Potion of Healing', {
+  icon: 'potion', color: '#ff4757', accent: '#ff8a95', category: 'potions',
+  potionEffect: 'healing', potionDuration: 1, potionDesc: 'Instantly Restores +10 HP',
+});
+defItem(ITEM.POTION_REGEN, 'Potion of Regeneration', {
+  icon: 'potion', color: '#f472b6', accent: '#db2777', category: 'potions',
+  potionEffect: 'regeneration', potionDuration: 60, potionDesc: 'Continuous Health Regeneration (1:00)',
+});
+defItem(ITEM.POTION_JUMP, 'Potion of Leaping', {
+  icon: 'potion', color: '#4ade80', accent: '#16a34a', category: 'potions',
+  potionEffect: 'jump', potionDuration: 180, potionDesc: 'High Leap & Reduced Fall Damage (3:00)',
+});
+defItem(ITEM.POTION_WATER_BREATH, 'Potion of Water Breathing', {
+  icon: 'potion', color: '#38bdf8', accent: '#0284c7', category: 'potions',
+  potionEffect: 'water_breathing', potionDuration: 240, potionDesc: 'Infinite Underwater Oxygen (4:00)',
+});
+
 // Authentic Minecraft tool speed multipliers (Wood 2x, Stone 4x, Iron 6x, Diamond 8x, Gold 12x) & harvest tiers!
 const toolTiers = [
   { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD], tier: 1, speed: 2.0, dur: 59, dmg: [3, 4, 2, 5], color: '#b5844e', accent: '#7a5229' },
@@ -581,6 +776,39 @@ for (const t of toolTiers) {
   }
 }
 
+// Authentic Minecraft 4-Tier Armor Sets (Leather 7, Gold 11, Iron 15, Diamond 20 defense points!)
+const armorTiers = [
+  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [55, 80, 75, 65], color: '#a86438', accent: '#6b3b1c' },
+  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [165, 240, 225, 195], color: '#e2e8f0', accent: '#8e9aa8' },
+  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [77, 112, 105, 91], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [363, 528, 495, 429], color: '#5ff5f0', accent: '#1ba3b8' },
+];
+const armorSlots = ['helmet', 'chestplate', 'leggings', 'boots'];
+const armorLabels = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
+
+for (const at of armorTiers) {
+  for (let i = 0; i < 4; i++) {
+    defItem(at.ids[i], `${at.prefix} ${armorLabels[i]}`, {
+      armorSlot: armorSlots[i],
+      armor: at.def[i],
+      armorTier: at.tierKey,
+      durability: at.dur[i],
+      icon: armorSlots[i],
+      color: at.color,
+      accent: at.accent,
+      category: 'armor',
+    });
+  }
+}
+
+export function isTorchBlock(id) {
+  return id === B.TORCH || id === B.TORCH_N || id === B.TORCH_S || id === B.TORCH_E || id === B.TORCH_W;
+}
+
+export function isDoorBlock(id) {
+  return id === B.DOOR_CLOSED || id === B.DOOR_OPEN || id === B.DOOR_TOP_CLOSED || id === B.DOOR_TOP_OPEN;
+}
+
 export function getDef(id) {
   return BLOCKS[id] || ITEMS[id] || null;
 }
@@ -603,7 +831,7 @@ export function getBlockLight(id) {
 export function isFuel(id) {
   if (id === B.COAL_BLOCK) return 40;
   if (id === ITEM.COAL) return 8;
-  if (id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG || id === B.JUNGLE_LOG) return 2;
+  if (id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG || id === B.JUNGLE_LOG || id === B.SWAMP_LOG || id === B.ACACIA_LOG) return 2;
   if (id === B.OAK_PLANKS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE) return 1.5;
   if (id === ITEM.STICK) return 0.5;
   return 0;

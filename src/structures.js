@@ -1,5 +1,5 @@
 // ============================================================================
-// AETHERCRAFT — Handcrafted Procedural Structures & Exploration Landmarks
+// AETHERCRAFT — Handcrafted Villages, Farms, Witch Huts, Mines & Landmarks
 // ============================================================================
 
 import { B, ITEM, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT } from './constants.js';
@@ -7,6 +7,10 @@ import { hashCoords, mulberry32 } from './noise.js';
 import { BIOME } from './biomes.js';
 
 export const STRUCT_TYPE = {
+  VILLAGE: 'Frontier Village',
+  DESERT_VILLAGE: 'Oasis Sandstone Village',
+  WITCH_HUT: 'Witchwood Apothecary Hut',
+  SURFACE_MINE: 'Deep Ore Quarry Mine',
   CABIN: 'Woodland Outpost',
   WATCHTOWER: 'Ancient Watchtower',
   MINESHAFT: 'Abandoned Mineshaft',
@@ -36,26 +40,52 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     }
   };
 
-  // Guaranteed exciting rewards tailored to structure theme
   addItem(B.TORCH, 8 + ((rand() * 12) | 0));
   addItem(ITEM.APPLE, 3 + ((rand() * 5) | 0));
   addItem(ITEM.BREAD, 2 + ((rand() * 4) | 0));
 
-  if (type === STRUCT_TYPE.MINESHAFT) {
+  if (type === STRUCT_TYPE.VILLAGE || type === STRUCT_TYPE.DESERT_VILLAGE) {
+    addItem(ITEM.CARROT, 4 + ((rand() * 6) | 0));
+    addItem(ITEM.POTATO, 4 + ((rand() * 6) | 0));
+    addItem(ITEM.BEETROOT, 3 + ((rand() * 5) | 0));
+    addItem(ITEM.RICE, 4 + ((rand() * 6) | 0));
+    addItem(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.EMERALD, 3 + ((rand() * 5) | 0));
+    addItem(pick([ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
+    addItem(pick([ITEM.IRON_PICKAXE, ITEM.IRON_SWORD, ITEM.STONE_AXE]), 1);
+    addItem(ITEM.IRON_INGOT, 4 + ((rand() * 5) | 0));
+    addItem(ITEM.GLASS_BOTTLE, 3);
+    addItem(B.DOOR_CLOSED, 2);
+  } else if (type === STRUCT_TYPE.WITCH_HUT) {
+    // Rich alchemy cache so explorers can immediately experiment & brew potions!
+    addItem(ITEM.GLASS_BOTTLE, 6 + ((rand() * 4) | 0));
+    addItem(ITEM.SWAMP_WART_ITEM, 5 + ((rand() * 5) | 0));
+    addItem(ITEM.GLOW_DUST, 4 + ((rand() * 5) | 0));
+    addItem(ITEM.SPIDER_EYE, 3 + ((rand() * 3) | 0));
+    addItem(ITEM.SUGAR, 4 + ((rand() * 4) | 0));
+    addItem(ITEM.GOLDEN_CARROT, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.MAGMA_EMBER, 2 + ((rand() * 2) | 0));
+    addItem(ITEM.GLISTERING_MELON, 2);
+    addItem(pick([ITEM.POTION_NIGHT_VISION, ITEM.POTION_HASTE]), 1);
+    addItem(pick([ITEM.POTION_SPEED, ITEM.POTION_INVIS]), 1);
+    addItem(ITEM.POTION_HEAL, 1);
+    addItem(ITEM.AMETHYST_SHARD, 4);
+  } else if (type === STRUCT_TYPE.MINESHAFT || type === STRUCT_TYPE.SURFACE_MINE) {
     addItem(ITEM.ORE_SCANNER, 1);
     addItem(ITEM.EXCAVATOR_CHARGE, 4 + ((rand() * 4) | 0));
     addItem(pick([ITEM.IRON_PICKAXE, ITEM.STONE_PICKAXE]), 1);
-    addItem(ITEM.IRON_SWORD, 1);
+    addItem(pick([ITEM.IRON_HELMET, ITEM.IRON_LEGGINGS, ITEM.IRON_SWORD]), 1);
     addItem(B.RAIL, 16 + ((rand() * 16) | 0));
     addItem(ITEM.REDSTONE, 8 + ((rand() * 8) | 0));
     addItem(ITEM.LAPIS, 8 + ((rand() * 8) | 0));
     addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
-    if (rand() > 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
+    if (rand() > 0.42) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
   } else if (type === STRUCT_TYPE.CABIN) {
     addItem(ITEM.STONE_PICKAXE, 1);
     addItem(ITEM.STONE_AXE, 1);
+    addItem(ITEM.LEATHER_CHESTPLATE, 1);
     addItem(ITEM.ORE_SCANNER, 1);
     addItem(B.OAK_PLANKS, 24);
     addItem(ITEM.COAL, 12);
@@ -63,12 +93,14 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
   } else if (type === STRUCT_TYPE.WATCHTOWER) {
     addItem(ITEM.IRON_SWORD, 1);
     addItem(ITEM.IRON_PICKAXE, 1);
+    addItem(ITEM.IRON_CHESTPLATE, 1);
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.EXCAVATOR_CHARGE, 3);
     addItem(B.TNT, 3);
     addItem(B.LANTERN, 4);
   } else if (type === STRUCT_TYPE.PYRAMID) {
     addItem(ITEM.GOLD_INGOT, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.GOLD_HELMET, 1);
     addItem(ITEM.DIAMOND, 2 + ((rand() * 3) | 0));
     addItem(ITEM.EMERALD, 3 + ((rand() * 3) | 0));
     addItem(ITEM.GOLD_PICKAXE, 1);
@@ -80,14 +112,17 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(B.SAKURA_LEAVES, 24);
     addItem(ITEM.IRON_AXE, 1);
     addItem(ITEM.DIAMOND, 2);
+    addItem(ITEM.RICE_BOWL, 3);
   } else if (type === STRUCT_TYPE.SUNKEN_RUIN) {
     addItem(B.SEA_LANTERN, 6);
     addItem(B.PRISMARINE, 24);
     addItem(B.SPONGE, 4);
     addItem(ITEM.DIAMOND, 3);
     addItem(ITEM.GOLD_INGOT, 8);
+    addItem(ITEM.POTION_WATER_BREATH, 1);
   } else if (type === STRUCT_TYPE.CRYSTAL_VAULT) {
     addItem(ITEM.DIAMOND_PICKAXE, 1);
+    addItem(ITEM.DIAMOND_HELMET, 1);
     addItem(ITEM.ORE_SCANNER, 1);
     addItem(ITEM.DIAMOND, 4 + ((rand() * 4) | 0));
     addItem(ITEM.AMETHYST_SHARD, 12);
@@ -113,10 +148,27 @@ export class StructureManager {
     const key = `${rx},${rz}`;
     if (this.regionCache.has(key)) return this.regionCache.get(key);
 
-    // Special curated landmarks near spawn: Watchtower, Explorer Cabin, and Abandoned Mineshaft!
+    // Curated starter landmarks around Spawn:
+    // 1. Living Frontier Village right southeast of spawn (36, 36) with crops, houses, 2-block doors & villagers!
     if (rx === 0 && rz === 0) {
+      const wx = 36;
+      const wz = 36;
+      const col = this.sampler.sampleColumn(wx, wz);
+      const st = {
+        rx, rz,
+        x: wx,
+        y: Math.max(SEA_LEVEL + 2, col.height),
+        z: wz,
+        type: STRUCT_TYPE.VILLAGE,
+        radius: 26,
+      };
+      this.regionCache.set(key, st);
+      return st;
+    }
+    // 2. Ancient Watchtower northeast of spawn
+    if (rx === 0 && rz === -1) {
       const wx = 26;
-      const wz = -22;
+      const wz = -26;
       const col = this.sampler.sampleColumn(wx, wz);
       const st = {
         rx, rz,
@@ -129,6 +181,7 @@ export class StructureManager {
       this.regionCache.set(key, st);
       return st;
     }
+    // 3. Woodland Outpost Cabin west of spawn
     if (rx === -1 && rz === 0) {
       const wx = -28;
       const wz = 18;
@@ -144,8 +197,8 @@ export class StructureManager {
       this.regionCache.set(key, st);
       return st;
     }
+    // 4. Abandoned Mineshaft right northwest of spawn
     if (rx === -1 && rz === -1) {
-      // Guaranteed Abandoned Mineshaft right near spawn (surface minehead + deep branching tunnels!)
       const wx = -14;
       const wz = -34;
       const col = this.sampler.sampleColumn(wx, wz);
@@ -160,15 +213,31 @@ export class StructureManager {
       this.regionCache.set(key, st);
       return st;
     }
+    // 5. Extra Deep Ore Quarry Mine east of the Frontier Village!
+    if (rx === 1 && rz === 0) {
+      const wx = 96;
+      const wz = 24;
+      const col = this.sampler.sampleColumn(wx, wz);
+      const st = {
+        rx, rz,
+        x: wx,
+        y: Math.max(SEA_LEVEL + 2, col.height),
+        z: wz,
+        type: STRUCT_TYPE.SURFACE_MINE,
+        radius: 24,
+      };
+      this.regionCache.set(key, st);
+      return st;
+    }
 
     const rChance = hashCoords(this.seed, rx, rz, 777);
-    if (rChance > 0.80) {
+    if (rChance > 0.88) {
       this.regionCache.set(key, null);
       return null;
     }
 
-    const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (REGION_CHUNKS * CHUNK_SIZE - 44)) + 22;
-    const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (REGION_CHUNKS * CHUNK_SIZE - 44)) + 22;
+    const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (REGION_CHUNKS * CHUNK_SIZE - 48)) + 24;
+    const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (REGION_CHUNKS * CHUNK_SIZE - 48)) + 24;
     const wx = rx * REGION_CHUNKS * CHUNK_SIZE + ox;
     const wz = rz * REGION_CHUNKS * CHUNK_SIZE + oz;
     const col = this.sampler.sampleColumn(wx, wz);
@@ -177,26 +246,48 @@ export class StructureManager {
     let y = col.height;
     let radius = 12;
 
-    if (col.height <= SEA_LEVEL - 3) {
+    if (col.biomeId === BIOME.SWAMP) {
+      if (rChance < 0.56) {
+        type = STRUCT_TYPE.WITCH_HUT;
+        y = Math.max(SEA_LEVEL + 2, col.height + 1);
+        radius = 10;
+      } else if (rChance < 0.78) {
+        type = STRUCT_TYPE.MINESHAFT;
+        y = Math.max(SEA_LEVEL + 2, col.height);
+        radius = 24;
+      } else {
+        type = STRUCT_TYPE.WAYSTONE;
+        y = Math.max(SEA_LEVEL + 1, col.height);
+      }
+    } else if (col.height <= SEA_LEVEL - 3) {
       type = STRUCT_TYPE.SUNKEN_RUIN;
       y = Math.max(12, col.height);
     } else if (col.biomeId === BIOME.DESERT) {
-      type = rChance < 0.28 ? STRUCT_TYPE.MINESHAFT : STRUCT_TYPE.PYRAMID;
-      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
+      if (rChance < 0.34) { type = STRUCT_TYPE.DESERT_VILLAGE; radius = 26; }
+      else if (rChance < 0.64) { type = STRUCT_TYPE.PYRAMID; radius = 12; }
+      else { type = STRUCT_TYPE.MINESHAFT; radius = 24; }
+    } else if (col.biomeId === BIOME.SAVANNA) {
+      if (rChance < 0.38) { type = STRUCT_TYPE.VILLAGE; radius = 26; }
+      else if (rChance < 0.72) { type = STRUCT_TYPE.SURFACE_MINE; radius = 24; }
+      else { type = STRUCT_TYPE.WATCHTOWER; radius = 10; }
     } else if (col.biomeId === BIOME.SAKURA) {
-      type = STRUCT_TYPE.PAGODA;
+      if (rChance < 0.30) { type = STRUCT_TYPE.VILLAGE; radius = 26; }
+      else if (rChance < 0.58) { type = STRUCT_TYPE.PAGODA; radius = 12; }
+      else { type = STRUCT_TYPE.MINESHAFT; radius = 24; }
     } else if (col.biomeId === BIOME.ALPINE) {
-      type = rChance < 0.30 ? STRUCT_TYPE.MINESHAFT : (rChance < 0.56 ? STRUCT_TYPE.WATCHTOWER : STRUCT_TYPE.BRIDGE);
-      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
+      if (rChance < 0.44) { type = STRUCT_TYPE.SURFACE_MINE; radius = 24; }
+      else if (rChance < 0.68) { type = STRUCT_TYPE.WATCHTOWER; radius = 10; }
+      else { type = STRUCT_TYPE.BRIDGE; radius = 12; }
     } else if (col.biomeId === BIOME.VOLCANIC) {
-      type = rChance < 0.40 ? STRUCT_TYPE.MINESHAFT : STRUCT_TYPE.WAYSTONE;
-      if (type === STRUCT_TYPE.MINESHAFT) radius = 24;
+      type = rChance < 0.52 ? STRUCT_TYPE.SURFACE_MINE : STRUCT_TYPE.WAYSTONE;
+      if (type === STRUCT_TYPE.SURFACE_MINE) radius = 24;
     } else {
       const pickVal = hashCoords(this.seed, rx, rz, 303);
-      if (pickVal < 0.26) { type = STRUCT_TYPE.MINESHAFT; radius = 24; }
-      else if (pickVal < 0.48) type = STRUCT_TYPE.WATCHTOWER;
-      else if (pickVal < 0.70) type = STRUCT_TYPE.CABIN;
-      else if (pickVal < 0.88) type = STRUCT_TYPE.WAYSTONE;
+      if (pickVal < 0.30) { type = STRUCT_TYPE.VILLAGE; radius = 26; }
+      else if (pickVal < 0.52) { type = STRUCT_TYPE.MINESHAFT; radius = 24; }
+      else if (pickVal < 0.66) { type = STRUCT_TYPE.SURFACE_MINE; radius = 24; }
+      else if (pickVal < 0.78) { type = STRUCT_TYPE.WATCHTOWER; radius = 10; }
+      else if (pickVal < 0.90) { type = STRUCT_TYPE.CABIN; radius = 10; }
       else {
         type = STRUCT_TYPE.CRYSTAL_VAULT;
         y = 14 + Math.floor(hashCoords(this.seed, rx, rz, 404) * 10);
@@ -208,7 +299,7 @@ export class StructureManager {
     return st;
   }
 
-  getNearbyStructures(wx, wz, regionRadius = 3) {
+  getNearbyStructures(wx, wz, regionRadius = 4) {
     const crx = Math.floor(wx / (REGION_CHUNKS * CHUNK_SIZE));
     const crz = Math.floor(wz / (REGION_CHUNKS * CHUNK_SIZE));
     const list = [];
@@ -219,6 +310,25 @@ export class StructureManager {
       }
     }
     return list;
+  }
+
+  getNearestStructureOfTypes(wx, wz, typeList, regionRadius = 12) {
+    const crx = Math.floor(wx / (REGION_CHUNKS * CHUNK_SIZE));
+    const crz = Math.floor(wz / (REGION_CHUNKS * CHUNK_SIZE));
+    let best = null;
+    let bestD2 = Infinity;
+    for (let dz = -regionRadius; dz <= regionRadius; dz++) {
+      for (let dx = -regionRadius; dx <= regionRadius; dx++) {
+        const st = this.getRegionStructure(crx + dx, crz + dz);
+        if (!st || !typeList.includes(st.type)) continue;
+        const d2 = (st.x - wx) ** 2 + (st.z - wz) ** 2;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = st;
+        }
+      }
+    }
+    return best;
   }
 
   // Stamp any structures overlapping chunk (cx, cz) into chunk.blocks
@@ -242,10 +352,14 @@ export class StructureManager {
       if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) return;
       const lx = wx - minX;
       const lz = wz - minZ;
-      for (let y = topY - 1; y >= Math.max(2, topY - 12); y--) {
+      for (let y = topY - 1; y >= Math.max(2, topY - 14); y--) {
         const idx = (y * CHUNK_SIZE + lz) * CHUNK_SIZE + lx;
         const cur = chunkBlocks[idx];
-        if (cur !== B.AIR && cur !== B.WATER && cur !== B.TALL_GRASS && cur !== B.OAK_LEAVES && cur !== B.SPRUCE_LEAVES && cur !== B.SAKURA_LEAVES) {
+        if (
+          cur !== B.AIR && cur !== B.WATER && cur !== B.TALL_GRASS && cur !== B.LILY_PAD &&
+          cur !== B.OAK_LEAVES && cur !== B.SPRUCE_LEAVES && cur !== B.SAKURA_LEAVES &&
+          cur !== B.SWAMP_LEAVES && cur !== B.ACACIA_LEAVES && cur !== B.VINE && cur !== B.DEAD_BUSH
+        ) {
           break;
         }
         chunkBlocks[idx] = blockId;
@@ -259,6 +373,12 @@ export class StructureManager {
       }
     };
 
+    // Place a synchronized 2-block-tall wooden door cleanly
+    const placeDoor2 = (wx, wy, wz) => {
+      setB(wx, wy, wz, B.DOOR_CLOSED);
+      setB(wx, wy + 1, wz, B.DOOR_TOP_CLOSED);
+    };
+
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const st = this.getRegionStructure(crx + dx, crz + dz);
@@ -266,17 +386,336 @@ export class StructureManager {
         if (st.x + st.radius < minX || st.x - st.radius > maxX || st.z + st.radius < minZ || st.z - st.radius > maxZ) {
           continue;
         }
-        this._buildStructure(st, setB, fillFoundation, placeChest);
+        this._buildStructure(st, setB, fillFoundation, placeChest, placeDoor2);
       }
     }
   }
 
-  _buildStructure(st, setB, fillFoundation, placeChest) {
+  _buildStructure(st, setB, fillFoundation, placeChest, placeDoor2) {
     const { x: sx, y: sy, z: sz, type } = st;
+
+    // =========================================================================
+    // REALISTIC FRONTIER VILLAGE & OASIS SANDSTONE VILLAGE
+    // Central Well, Paved Crossroads, 4 Distinct Buildings with 2-Block Doors &
+    // Surface-Mounted Wall Torches, Blacksmith Forge, Apothecary, & 5 Crop Farms!
+    // =========================================================================
+    if (type === STRUCT_TYPE.VILLAGE || type === STRUCT_TYPE.DESERT_VILLAGE) {
+      const desert = type === STRUCT_TYPE.DESERT_VILLAGE;
+      const roadMat = desert ? B.SANDSTONE_BRICKS : B.PATH_BLOCK;
+      const foundMat = desert ? B.SANDSTONE : B.COBBLESTONE;
+      const wallLow = desert ? B.SANDSTONE_BRICKS : B.COBBLESTONE;
+      const wallHi = desert ? B.SANDSTONE : B.TIMBER_FRAME;
+      const cornerMat = desert ? B.TERRACOTTA : B.OAK_LOG;
+      const floorMat = desert ? B.SANDSTONE : B.OAK_PLANKS;
+      const roofMat = desert ? B.SANDSTONE_BRICKS : B.ROOF_SHINGLES;
+      const roofAccent = desert ? B.TERRACOTTA : B.RED_BRICK_ROOF;
+
+      const sampleY = (wx, wz) => Math.max(SEA_LEVEL + 1, this.sampler.sampleColumn(wx, wz).height);
+
+      // 1. Crossroads Village Streets (North-South & East-West terrain-hugging pathways)
+      for (let d = -21; d <= 21; d++) {
+        for (let w = -1; w <= 1; w++) {
+          // East-West avenue
+          const rx = sx + d, rz = sz + w;
+          const ry = Math.abs(d) <= 4 ? sy : sampleY(rx, rz);
+          fillFoundation(rx, ry, rz, foundMat);
+          setB(rx, ry, rz, roadMat);
+          for (let cy = 1; cy <= 12; cy++) setB(rx, ry + cy, rz, B.AIR);
+
+          // North-South avenue
+          const nx = sx + w, nz = sz + d;
+          const ny = Math.abs(d) <= 4 ? sy : sampleY(nx, nz);
+          fillFoundation(nx, ny, nz, foundMat);
+          setB(nx, ny, nz, roadMat);
+          for (let cy = 1; cy <= 12; cy++) setB(nx, ny + cy, nz, B.AIR);
+        }
+      }
+
+      // 2. Central Town Plaza & Stone Village Well (sx ± 4, sz ± 4)
+      for (let dx = -4; dx <= 4; dx++) {
+        for (let dz = -4; dz <= 4; dz++) {
+          fillFoundation(sx + dx, sy, sz + dz, foundMat);
+          setB(sx + dx, sy, sz + dz, ((dx + dz) & 1) === 0 ? (desert ? B.SANDSTONE_BRICKS : B.COBBLESTONE) : roadMat);
+          for (let y = 1; y <= 12; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
+        }
+      }
+      // 2x2 Deep Crystal Well Basin with Stone Curb, Corner Posts & Roofed Lantern
+      for (let dx = -2; dx <= 1; dx++) {
+        for (let dz = -2; dz <= 1; dz++) {
+          const inner = (dx === -1 || dx === 0) && (dz === -1 || dz === 0);
+          if (inner) {
+            for (let wy = -4; wy <= 0; wy++) setB(sx + dx, sy + wy, sz + dz, B.WATER);
+          } else {
+            setB(sx + dx, sy + 1, sz + dz, desert ? B.SANDSTONE_BRICKS : B.STONE_BRICKS);
+          }
+        }
+      }
+      for (const [px, pz] of [[-2, -2], [1, -2], [-2, 1], [1, 1]]) {
+        setB(sx + px, sy + 2, sz + pz, B.OAK_FENCE);
+        setB(sx + px, sy + 3, sz + pz, B.OAK_FENCE);
+      }
+      for (let dx = -2; dx <= 1; dx++) {
+        for (let dz = -2; dz <= 1; dz++) {
+          setB(sx + dx, sy + 4, sz + dz, roofMat);
+        }
+      }
+      setB(sx, sy + 3, sz, B.LANTERN);
+
+      // Village Street Lamp Posts with Surface-Aligned Wall Torches on all 4 cardinal sides!
+      for (const [lx, lz] of [[sx + 5, sz + 3], [sx - 5, sz - 3], [sx + 3, sz - 10], [sx - 3, sz + 10]]) {
+        const ly = sampleY(lx, lz);
+        fillFoundation(lx, ly, lz, foundMat);
+        setB(lx, ly, lz, wallLow);
+        setB(lx, ly + 1, lz, B.OAK_FENCE);
+        setB(lx, ly + 2, lz, B.OAK_FENCE);
+        setB(lx, ly + 3, lz, cornerMat);
+        setB(lx, ly + 3, lz + 1, B.TORCH_N);
+        setB(lx, ly + 3, lz - 1, B.TORCH_S);
+        setB(lx + 1, ly + 3, lz, B.TORCH_W);
+        setB(lx - 1, ly + 3, lz, B.TORCH_E);
+      }
+
+      // Helper to build a realistic leveled village house with 2-block door & wall torches
+      const buildHouse = (hx, hz, halfW, halfD, wallH, role) => {
+        const hy = sampleY(hx, hz);
+        // Foundation plinth + floor + clear interior airspace
+        for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+          for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
+            fillFoundation(hx + dx, hy, hz + dz, foundMat);
+            const inside = Math.abs(dx) <= halfW && Math.abs(dz) <= halfD;
+            setB(hx + dx, hy, hz + dz, inside ? floorMat : wallLow);
+            for (let y = 1; y <= wallH + 6; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+          }
+        }
+        // Walls, glass windows & 2-block-tall front door on +Z wall!
+        for (let y = 1; y <= wallH; y++) {
+          for (let dx = -halfW; dx <= halfW; dx++) {
+            for (let dz = -halfD; dz <= halfD; dz++) {
+              const onWall = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
+              const corner = Math.abs(dx) === halfW && Math.abs(dz) === halfD;
+              if (!onWall) continue;
+              if (dz === halfD && dx === 0 && (y === 1 || y === 2)) continue; // reserved for 2-block door
+              if (!corner && y === 2 && (Math.abs(dx) === 2 || dz === 0)) {
+                setB(hx + dx, hy + y, hz + dz, B.GLASS);
+              } else if (corner) {
+                setB(hx + dx, hy + y, hz + dz, cornerMat);
+              } else {
+                setB(hx + dx, hy + y, hz + dz, y === 1 ? wallLow : wallHi);
+              }
+            }
+          }
+        }
+        // True 2-block-tall Oak Door + exterior wall-mounted porch torches!
+        placeDoor2(hx, hy + 1, hz + halfD);
+        setB(hx - 1, hy + 2, hz + halfD + 1, B.TORCH_N);
+        setB(hx + 1, hy + 2, hz + halfD + 1, B.TORCH_N);
+        // Interior wall-mounted torch on rear wall (-Z wall -> TORCH_N)
+        setB(hx, hy + 3, hz - halfD + 1, B.TORCH_N);
+
+        // Roof (pitched shingle roof for Frontier Village, crenellated terracotta terrace for Desert)
+        if (desert) {
+          for (let dx = -halfW; dx <= halfW; dx++) {
+            for (let dz = -halfD; dz <= halfD; dz++) {
+              setB(hx + dx, hy + wallH + 1, hz + dz, roofMat);
+              const edge = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
+              if (edge && ((dx + dz) & 1) === 0) {
+                setB(hx + dx, hy + wallH + 2, hz + dz, roofAccent);
+              }
+            }
+          }
+        } else {
+          const roofLayers = halfD + 1;
+          for (let r = 0; r <= roofLayers; r++) {
+            const zOff = halfD + 1 - r;
+            for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+              setB(hx + dx, hy + wallH + r, hz - zOff, role === 'apothecary' ? roofAccent : roofMat);
+              setB(hx + dx, hy + wallH + r, hz + zOff, role === 'apothecary' ? roofAccent : roofMat);
+              if (Math.abs(dx) === halfW && r < roofLayers) {
+                for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) {
+                  setB(hx + dx, hy + wallH + r, hz + dz, B.OAK_PLANKS);
+                }
+              }
+            }
+          }
+        }
+
+        // Tailored authentic village interiors!
+        if (role === 'elder') {
+          setB(hx - halfW + 1, hy + 1, hz - halfD + 1, B.BOOKSHELF);
+          setB(hx - halfW + 2, hy + 1, hz - halfD + 1, B.BOOKSHELF);
+          setB(hx + halfW - 1, hy + 1, hz - halfD + 1, B.CRAFTING_TABLE);
+          placeChest(hx + halfW - 1, hy + 1, hz + halfD - 1, type);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (role === 'blacksmith') {
+          // Glowing lava forge + dual lit furnaces + iron bars + blacksmith armor chest!
+          setB(hx - halfW + 1, hy + 1, hz - halfD + 1, B.FURNACE_LIT);
+          setB(hx - halfW + 2, hy + 1, hz - halfD + 1, B.FURNACE_LIT);
+          setB(hx + halfW - 1, hy + 1, hz - halfD + 1, B.LAVA);
+          setB(hx + halfW - 1, hy + 1, hz - halfD + 2, B.IRON_BARS);
+          setB(hx + halfW - 2, hy + 1, hz - halfD + 1, B.COBBLESTONE);
+          setB(hx + halfW - 1, hy + 2, hz - halfD + 1, B.IRON_BARS);
+          placeChest(hx - halfW + 1, hy + 1, hz + halfD - 1, type);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (role === 'apothecary') {
+          // Village Apothecary with Brewing Stand, Cauldron, Bookshelves & Pantry Chest!
+          setB(hx - halfW + 1, hy + 1, hz - halfD + 1, B.BREWING_STAND);
+          setB(hx - halfW + 2, hy + 1, hz - halfD + 1, B.CAULDRON);
+          setB(hx + halfW - 1, hy + 1, hz - halfD + 1, B.BOOKSHELF);
+          placeChest(hx + halfW - 1, hy + 1, hz + halfD - 1, type);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else {
+          // Farmer's Homestead with exterior hay bales + crafting table
+          setB(hx - halfW + 1, hy + 1, hz - halfD + 1, B.CRAFTING_TABLE);
+          setB(hx + halfW - 1, hy + 1, hz - halfD + 1, B.FURNACE);
+          placeChest(hx - halfW + 1, hy + 1, hz + halfD - 1, type);
+          setB(hx + halfW + 2, hy + 1, hz - 1, B.HAY_BALE);
+          setB(hx + halfW + 2, hy + 1, hz, B.HAY_BALE);
+          setB(hx + halfW + 2, hy + 2, hz, B.HAY_BALE);
+        }
+      };
+
+      // Build 4 rich village houses flanking the central plaza
+      buildHouse(sx - 12, sz - 11, 4, 3, 4, 'elder');
+      buildHouse(sx + 12, sz - 11, 4, 3, 4, 'blacksmith');
+      buildHouse(sx - 12, sz + 11, 4, 3, 4, 'apothecary');
+      buildHouse(sx + 12, sz + 11, 3, 3, 4, 'farmer');
+
+      // 3. Irrigated Realistic Crop Farms (Wheat, Carrots, Potatoes, Beetroot & Terraced Rice Paddy!)
+      const buildFarmPlot = (fx, fz, halfW, halfD, cropA, cropB, isRicePaddy = false) => {
+        const fy = sampleY(fx, fz);
+        for (let dx = -halfW; dx <= halfW; dx++) {
+          for (let dz = -halfD; dz <= halfD; dz++) {
+            const wx = fx + dx, wz = fz + dz;
+            const border = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
+            fillFoundation(wx, fy, wz, foundMat);
+            for (let cy = 1; cy <= 4; cy++) setB(wx, fy + cy, wz, B.AIR);
+            if (border) {
+              setB(wx, fy, wz, desert ? B.SANDSTONE : B.OAK_LOG);
+              // Corner posts & upright ground torches illuminating the farm at dusk
+              if (Math.abs(dx) === halfW && Math.abs(dz) === halfD) {
+                setB(wx, fy + 1, wz, B.OAK_FENCE);
+                setB(wx, fy + 2, wz, B.TORCH);
+              }
+            } else if (isRicePaddy) {
+              // Authentic flooded Rice Paddy: alternating water channels & mud ridges planted with Rice & Sugarcane!
+              if (dz === 0 || Math.abs(dx) === 2) {
+                setB(wx, fy, wz, B.WATER);
+                setB(wx, fy - 1, wz, B.MUD);
+              } else {
+                setB(wx, fy, wz, B.MUD);
+                setB(wx, fy + 1, wz, Math.abs(dx) === halfW - 1 && Math.abs(dz) === halfD - 1 ? B.SUGARCANE : B.CROP_RICE);
+              }
+            } else {
+              // Classic timber-framed irrigated Farmland with central crystal water trench!
+              if (dx === 0) {
+                setB(wx, fy, wz, B.WATER);
+                setB(wx, fy - 1, wz, B.DIRT);
+              } else {
+                setB(wx, fy, wz, B.FARMLAND);
+                setB(wx, fy + 1, wz, dx < 0 ? cropA : cropB);
+              }
+            }
+          }
+        }
+      };
+
+      // North Farm: Golden Wheat & Carrots
+      buildFarmPlot(sx, sz - 15, 4, 3, B.CROP_WHEAT, B.CROP_CARROT, false);
+      // East Farm: Potatoes & Beetroot
+      buildFarmPlot(sx + 15, sz, 4, 3, B.CROP_POTATO, B.CROP_BEETROOT, false);
+      // West Farm: Flooded Terraced Rice Paddy!
+      buildFarmPlot(sx - 15, sz, 4, 3, B.CROP_RICE, B.CROP_RICE, true);
+      // South Garden: Mixed Carrots & Beetroot beside the village gate
+      buildFarmPlot(sx, sz + 16, 4, 2, B.CROP_CARROT, B.CROP_BEETROOT, false);
+      return;
+    }
+
+    // =========================================================================
+    // WITCHWOOD APOTHECARY HUT (Authentic Stilted Swamp Witch Hut!)
+    // Brewing Stand, Bubbling Cauldron, Witch Wart Planter, 2-Block Door & Loot
+    // =========================================================================
+    if (type === STRUCT_TYPE.WITCH_HUT) {
+      const floorY = sy + 2;
+      // 4 Swamp Cypress stilts reaching firmly into bog bed
+      for (const [px, pz] of [[-3, -3], [3, -3], [-3, 3], [3, 3], [-3, 5], [3, 5]]) {
+        for (let y = sy - 4; y <= floorY; y++) setB(sx + px, y, sz + pz, B.SWAMP_LOG);
+        fillFoundation(sx + px, sy - 4, sz + pz, B.SWAMP_LOG);
+      }
+      // Wooden deck + hut floor + front porch (z = -3..5)
+      for (let dx = -3; dx <= 3; dx++) {
+        for (let dz = -3; dz <= 5; dz++) {
+          setB(sx + dx, floorY, sz + dz, B.OAK_PLANKS);
+          for (let y = 1; y <= 7; y++) setB(sx + dx, floorY + y, sz + dz, B.AIR);
+        }
+      }
+      // Entry ramp stairs descending from porch (+Z)
+      for (let step = 1; step <= 3; step++) {
+        setB(sx, floorY - step, sz + 5 + step, B.OAK_PLANKS);
+        setB(sx - 1, floorY - step, sz + 5 + step, B.OAK_PLANKS);
+        fillFoundation(sx, floorY - step, sz + 5 + step, B.SWAMP_LOG);
+        fillFoundation(sx - 1, floorY - step, sz + 5 + step, B.SWAMP_LOG);
+      }
+      // Porch railing
+      for (let dx = -3; dx <= 3; dx++) {
+        if (dx !== 0 && dx !== -1) setB(sx + dx, floorY + 1, sz + 5, B.OAK_FENCE);
+      }
+      setB(sx - 3, floorY + 1, sz + 4, B.OAK_FENCE);
+      setB(sx + 3, floorY + 1, sz + 4, B.OAK_FENCE);
+
+      // Dark Swamp Timber Walls (x = -3..3, z = -3..3) + 2-Block Door + Windows
+      for (let y = 1; y <= 4; y++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          for (let dz = -3; dz <= 3; dz++) {
+            const onWall = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+            const corner = Math.abs(dx) === 3 && Math.abs(dz) === 3;
+            if (!onWall) continue;
+            if (dz === 3 && dx === 0 && (y === 1 || y === 2)) continue;
+            if (!corner && y === 2 && (dx === 0 || dz === 0)) {
+              setB(sx + dx, floorY + y, sz + dz, B.GLASS);
+            } else if (corner) {
+              setB(sx + dx, floorY + y, sz + dz, B.SWAMP_LOG);
+            } else {
+              setB(sx + dx, floorY + y, sz + dz, y === 1 ? B.SWAMP_LOG : B.OAK_PLANKS);
+            }
+          }
+        }
+      }
+      // 2-Block Door + Surface-Mounted Wall Torches
+      placeDoor2(sx, floorY + 1, sz + 3);
+      setB(sx - 2, floorY + 2, sz + 4, B.TORCH_N);
+      setB(sx + 2, floorY + 2, sz + 4, B.TORCH_N);
+      setB(sx, floorY + 3, sz - 2, B.TORCH_N);
+
+      // Overhanging Pitched Slate Shingle Witch Roof
+      for (let r = 0; r <= 4; r++) {
+        const zOff = 4 - r;
+        for (let dx = -4; dx <= 4; dx++) {
+          setB(sx + dx, floorY + 4 + r, sz - zOff, B.ROOF_SHINGLES);
+          setB(sx + dx, floorY + 4 + r, sz + zOff, B.ROOF_SHINGLES);
+          if (Math.abs(dx) === 3 && r < 4) {
+            for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) {
+              setB(sx + dx, floorY + 4 + r, sz + dz, B.SWAMP_LOG);
+            }
+          }
+        }
+      }
+
+      // Authentic Witch Alchemy Interior!
+      setB(sx - 2, floorY + 1, sz - 2, B.CAULDRON);
+      setB(sx - 1, floorY + 1, sz - 2, B.BREWING_STAND);
+      setB(sx + 2, floorY + 1, sz - 2, B.CRAFTING_TABLE);
+      setB(sx + 2, floorY + 1, sz - 1, B.BOOKSHELF);
+      setB(sx + 2, floorY + 2, sz - 1, B.BOOKSHELF);
+      placeChest(sx - 2, floorY + 1, sz + 1, type);
+      setB(sx, floorY + 4, sz, B.LANTERN);
+      // Porch Witch Wart & Red Mushroom Planter Boxes
+      setB(sx + 2, floorY + 1, sz + 4, B.SWAMP_WART);
+      setB(sx - 2, floorY + 1, sz + 4, B.RED_MUSHROOM);
+      return;
+    }
 
     if (type === STRUCT_TYPE.WATCHTOWER) {
       const H = 15;
-      // Stone plinth & foundation
       for (let dx = -4; dx <= 4; dx++) {
         for (let dz = -4; dz <= 4; dz++) {
           if (Math.abs(dx) === 4 && Math.abs(dz) === 4) continue;
@@ -284,19 +723,16 @@ export class StructureManager {
           setB(sx + dx, sy, sz + dz, B.STONE_BRICKS);
         }
       }
-      // Tower shaft
       for (let y = 1; y <= H; y++) {
         for (let dx = -3; dx <= 3; dx++) {
           for (let dz = -3; dz <= 3; dz++) {
             const onEdge = Math.abs(dx) === 3 || Math.abs(dz) === 3;
             const corner = Math.abs(dx) === 3 && Math.abs(dz) === 3;
             if (onEdge) {
-              // Doorway on south face
               if (dz === 3 && dx === 0 && (y === 1 || y === 2)) {
-                setB(sx + dx, sy + y, sz + dz, y === 1 ? B.DOOR_CLOSED : B.AIR);
+                setB(sx + dx, sy + y, sz + dz, y === 1 ? B.DOOR_CLOSED : B.DOOR_TOP_CLOSED);
                 continue;
               }
-              // Slit windows on mid levels
               if (!corner && (dx === 0 || dz === 0) && (y === 5 || y === 6 || y === 10 || y === 11)) {
                 setB(sx + dx, sy + y, sz + dz, B.GLASS);
                 continue;
@@ -304,7 +740,6 @@ export class StructureManager {
               const mat = corner ? B.CARVED_STONE : ((dx + dz + y) % 5 === 0 ? B.MOSSY_BRICKS : B.STONE_BRICKS);
               setB(sx + dx, sy + y, sz + dz, mat);
             } else {
-              // Interior floors at y=5, y=10, y=14
               if (y === 5 || y === 10 || y === 14) {
                 if (dx === -2 && dz === -2) {
                   setB(sx + dx, sy + y, sz + dz, B.LADDER);
@@ -317,12 +752,10 @@ export class StructureManager {
             }
           }
         }
-        // Climbable interior ladder column
         if (y >= 1 && y <= H) {
           setB(sx - 2, sy + y, sz - 2, B.LADDER);
         }
       }
-      // Battlement parapet overhang + corner lanterns
       for (let dx = -4; dx <= 4; dx++) {
         for (let dz = -4; dz <= 4; dz++) {
           const edge = Math.abs(dx) === 4 || Math.abs(dz) === 4;
@@ -333,23 +766,22 @@ export class StructureManager {
           }
         }
       }
-      // Glowing beacon lanterns & roof treasure chest!
       setB(sx - 4, sy + H + 2, sz - 4, B.LANTERN);
       setB(sx + 4, sy + H + 2, sz - 4, B.LANTERN);
       setB(sx - 4, sy + H + 2, sz + 4, B.LANTERN);
       setB(sx + 4, sy + H + 2, sz + 4, B.LANTERN);
       setB(sx, sy + 1, sz, B.CRAFTING_TABLE);
       setB(sx + 2, sy + 1, sz - 2, B.FURNACE_LIT);
-      setB(sx, sy + 3, sz - 2, B.TORCH);
-      setB(sx, sy + 7, sz + 2, B.TORCH);
-      setB(sx, sy + 12, sz - 2, B.TORCH);
+      // Surface-mounted wall torches attached cleanly to interior walls!
+      setB(sx, sy + 3, sz - 2, B.TORCH_N);
+      setB(sx, sy + 7, sz + 2, B.TORCH_S);
+      setB(sx, sy + 12, sz - 2, B.TORCH_N);
       placeChest(sx + 1, sy + H, sz + 1, type);
       setB(sx, sy + H, sz - 1, B.CAMPFIRE);
       return;
     }
 
     if (type === STRUCT_TYPE.CABIN) {
-      // Cozy timber-framed Explorer's Cabin with slate shingle pitched roof & chimney
       for (let dx = -5; dx <= 5; dx++) {
         for (let dz = -4; dz <= 4; dz++) {
           fillFoundation(sx + dx, sy, sz + dz, B.COBBLESTONE);
@@ -366,7 +798,7 @@ export class StructureManager {
               continue;
             }
             if (dz === 3 && dx === 0 && (y === 1 || y === 2)) {
-              setB(sx + dx, sy + y, sz + dz, y === 1 ? B.DOOR_CLOSED : B.AIR);
+              setB(sx + dx, sy + y, sz + dz, y === 1 ? B.DOOR_CLOSED : B.DOOR_TOP_CLOSED);
             } else if (!corner && y === 2 && (Math.abs(dx) === 2 || dz === 0)) {
               setB(sx + dx, sy + y, sz + dz, B.GLASS);
             } else if (corner) {
@@ -377,7 +809,6 @@ export class StructureManager {
           }
         }
       }
-      // Pitched slate shingle roof
       for (let r = 0; r <= 4; r++) {
         for (let dx = -5; dx <= 5; dx++) {
           setB(sx + dx, sy + 4 + r, sz - (4 - r), B.ROOF_SHINGLES);
@@ -389,24 +820,20 @@ export class StructureManager {
           }
         }
       }
-      // Stone chimney
       for (let y = 1; y <= 10; y++) setB(sx - 3, sy + y, sz - 2, B.COBBLESTONE);
-      // Furnishings
       setB(sx - 2, sy + 1, sz - 2, B.FURNACE_LIT);
       setB(sx - 1, sy + 1, sz - 2, B.CRAFTING_TABLE);
       setB(sx + 2, sy + 1, sz - 2, B.BOOKSHELF);
       setB(sx + 3, sy + 1, sz - 2, B.BOOKSHELF);
       placeChest(sx + 3, sy + 1, sz + 1, type);
       setB(sx, sy + 3, sz, B.LANTERN);
-      setB(sx - 1, sy + 2, sz + 4, B.LANTERN);
-      setB(sx + 1, sy + 2, sz + 4, B.LANTERN);
-      // Exterior cozy campfire
+      setB(sx - 1, sy + 2, sz + 4, B.TORCH_N);
+      setB(sx + 1, sy + 2, sz + 4, B.TORCH_N);
       setB(sx + 2, sy + 1, sz + 5, B.CAMPFIRE);
       return;
     }
 
     if (type === STRUCT_TYPE.PYRAMID) {
-      // Stepped sandstone pyramid with recessed glowing vault & gold treasure
       const baseR = 8;
       for (let step = 0; step <= baseR; step++) {
         const r = baseR - step;
@@ -425,7 +852,6 @@ export class StructureManager {
           }
         }
       }
-      // Grand doorway on +Z side
       for (let dz = 4; dz <= 9; dz++) {
         for (let y = 1; y <= 3; y++) {
           setB(sx, sy + y, sz + dz, B.AIR);
@@ -433,9 +859,9 @@ export class StructureManager {
           setB(sx + 1, sy + y, sz + dz, B.AIR);
         }
       }
-      setB(sx - 2, sy + 3, sz + 8, B.TORCH);
-      setB(sx + 2, sy + 3, sz + 8, B.TORCH);
-      // Inner sanctuary pillars + glowing gold altar
+      // Surface-mounted entrance wall torches attached to sandstone flanking blocks!
+      setB(sx - 2, sy + 2, sz + 8, B.TORCH_N);
+      setB(sx + 2, sy + 2, sz + 8, B.TORCH_N);
       for (const [px, pz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
         for (let y = 1; y <= 4; y++) setB(sx + px, sy + y, sz + pz, B.CARVED_STONE);
         setB(sx + px, sy + 5, sz + pz, B.GLOWSTONE);
@@ -448,7 +874,6 @@ export class StructureManager {
     }
 
     if (type === STRUCT_TYPE.PAGODA) {
-      // Multi-tier Sakura Pagoda Shrine
       for (let dx = -5; dx <= 5; dx++) {
         for (let dz = -5; dz <= 5; dz++) {
           fillFoundation(sx + dx, sy, sz + dz, B.STONE_BRICKS);
@@ -465,15 +890,10 @@ export class StructureManager {
             }
           }
         }
-        // Flared red pagoda eaves
         for (let dx = -roofW; dx <= roofW; dx++) {
           for (let dz = -roofW; dz <= roofW; dz++) {
-            const onOuter = Math.abs(dx) === roofW || Math.abs(dz) === roofW;
             const corner = Math.abs(dx) === roofW && Math.abs(dz) === roofW;
             setB(sx + dx, baseY + height + (corner ? 1 : 0), sz + dz, B.RED_BRICK_ROOF);
-            if (onOuter && !corner && Math.abs(dx) === 0 || Math.abs(dz) === 0) {
-              // subtle lantern hang
-            }
           }
         }
         setB(sx - roofW, baseY + height - 1, sz - roofW, B.LANTERN);
@@ -484,10 +904,8 @@ export class StructureManager {
       makeTier(sy, 4, 4, 6);
       makeTier(sy + 5, 3, 4, 5);
       makeTier(sy + 10, 2, 3, 3);
-      // Golden finial spire
       for (let y = 14; y <= 17; y++) setB(sx, sy + y, sz, B.GOLD_BLOCK);
       setB(sx, sy + 18, sz, B.GLOWSTONE);
-      // Shrine interior crystal altar + loot chest
       setB(sx, sy + 1, sz, B.AMETHYST_BLOCK);
       setB(sx, sy + 2, sz, B.LANTERN);
       placeChest(sx + 2, sy + 1, sz, type);
@@ -495,7 +913,6 @@ export class StructureManager {
     }
 
     if (type === STRUCT_TYPE.WAYSTONE) {
-      // Overgrown Ancient Stone Archways & Aether Crystal Obelisk
       for (let dx = -5; dx <= 5; dx++) {
         for (let dz = -5; dz <= 5; dz++) {
           if (dx * dx + dz * dz <= 26) {
@@ -504,14 +921,12 @@ export class StructureManager {
           }
         }
       }
-      // 4 rune arches
       for (const [ax, az] of [[-4, 0], [4, 0], [0, -4], [0, 4]]) {
         for (let y = 1; y <= 5; y++) {
           setB(sx + ax, sy + y, sz + az, y === 3 ? B.CARVED_STONE : B.MOSSY_BRICKS);
         }
         setB(sx + ax, sy + 6, sz + az, B.LANTERN);
       }
-      // Central floating/glowing aether obelisk
       setB(sx, sy + 1, sz, B.CARVED_STONE);
       setB(sx, sy + 2, sz, B.AMETHYST_BLOCK);
       setB(sx, sy + 3, sz, B.AMETHYST_BLOCK);
@@ -522,7 +937,6 @@ export class StructureManager {
     }
 
     if (type === STRUCT_TYPE.BRIDGE) {
-      // Sculpted Alpine Stone Archway with lanterns
       for (let dx = -7; dx <= 7; dx++) {
         const archY = Math.round(Math.cos((dx / 7) * (Math.PI / 2)) * 3);
         for (let dz = -2; dz <= 2; dz++) {
@@ -544,7 +958,6 @@ export class StructureManager {
     }
 
     if (type === STRUCT_TYPE.SUNKEN_RUIN) {
-      // Underwater Glowing Prismarine Sanctuary
       for (let dx = -5; dx <= 5; dx++) {
         for (let dz = -5; dz <= 5; dz++) {
           fillFoundation(sx + dx, sy, sz + dz, B.PRISMARINE);
@@ -564,7 +977,6 @@ export class StructureManager {
     }
 
     if (type === STRUCT_TYPE.CRYSTAL_VAULT) {
-      // Subterranean Amethyst & Diamond Dungeon Chamber
       for (let y = -1; y <= 6; y++) {
         for (let dx = -5; dx <= 5; dx++) {
           for (let dz = -5; dz <= 5; dz++) {
@@ -587,9 +999,9 @@ export class StructureManager {
       return;
     }
 
-    if (type === STRUCT_TYPE.MINESHAFT) {
-      // 1. Visible Surface Minehead Gantry + Supply Station + Vertical Ladder Shaft down to y=18!
-      const baseY = 18;
+    if (type === STRUCT_TYPE.MINESHAFT || type === STRUCT_TYPE.SURFACE_MINE) {
+      const baseY = type === STRUCT_TYPE.SURFACE_MINE ? 14 : 18;
+      // 1. Visible Surface Minehead Gantry + Supply Station + Vertical Ladder Shaft
       for (let dx = -4; dx <= 4; dx++) {
         for (let dz = -4; dz <= 4; dz++) {
           fillFoundation(sx + dx, sy, sz + dz, B.COBBLESTONE);
@@ -598,7 +1010,6 @@ export class StructureManager {
           for (let y = 1; y <= 6; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
         }
       }
-      // Corner timber A-frame gantry pillars & overhead minehead pulley roof
       for (const [px, pz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
         for (let y = 1; y <= 5; y++) setB(sx + px, sy + y, sz + pz, B.OAK_LOG);
       }
@@ -613,7 +1024,6 @@ export class StructureManager {
           }
         }
       }
-      // Safety fences around minehead rim + surface supply station (Chest with Ore Scanner!)
       for (let dx = -3; dx <= 3; dx++) {
         if (dx !== 0) setB(sx + dx, sy + 1, sz + 3, B.OAK_FENCE);
         setB(sx + dx, sy + 1, sz - 3, B.OAK_FENCE);
@@ -621,13 +1031,12 @@ export class StructureManager {
       setB(sx - 2, sy + 1, sz - 2, B.CRAFTING_TABLE);
       setB(sx - 1, sy + 1, sz - 2, B.FURNACE_LIT);
       placeChest(sx + 2, sy + 1, sz - 2, type);
-      setB(sx - 2, sy + 4, sz + 3, B.LANTERN);
-      setB(sx + 2, sy + 4, sz + 3, B.LANTERN);
+      setB(sx - 3, sy + 3, sz + 4, B.TORCH_N);
+      setB(sx + 3, sy + 3, sz + 4, B.TORCH_N);
       setB(sx, sy + 5, sz, B.LANTERN);
-      // Surface iron rail lead-in
       for (let dz = 1; dz <= 4; dz++) setB(sx + 1, sy + 1, sz + dz, B.RAIL);
 
-      // 2. Vertical 2x1 Timber-Lined Ladder Shaft descending straight from surface (sy) to underground hub (baseY=18)
+      // 2. Vertical 2x1 Timber-Lined Ladder Shaft descending straight from surface (sy) to deep hub
       for (let y = baseY; y <= sy; y++) {
         for (let dx = -1; dx <= 2; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
@@ -640,15 +1049,15 @@ export class StructureManager {
             }
           }
         }
-        // Solid timber column at (sx, y, sz - 1) so the ladder mounts cleanly all the way down
         setB(sx, y, sz - 1, B.OAK_LOG);
         setB(sx, y, sz, B.LADDER);
+        // Wall-mounted torch attached to +X shaft timber wall (TORCH_E) — never floats!
         if ((y - baseY) % 5 === 2 && y < sy - 1) {
-          setB(sx + 1, y, sz, B.TORCH);
+          setB(sx + 1, y, sz, B.TORCH_E);
         }
       }
 
-      // 3. Underground Central Mining Hub (y = 17..22)
+      // 3. Underground Central Mining Hub
       for (let y = baseY - 1; y <= baseY + 4; y++) {
         for (let dx = -4; dx <= 4; dx++) {
           for (let dz = -4; dz <= 4; dz++) {
@@ -656,11 +1065,9 @@ export class StructureManager {
             if (y === baseY - 1) {
               setB(sx + dx, y, sz + dz, (Math.abs(dx) <= 2 && Math.abs(dz) <= 2) ? B.OAK_PLANKS : B.COBBLESTONE);
             } else if (y === baseY + 4) {
-              // Keep vertical shaft open at (0,0) & (1,0)
               if ((dx === 0 || dx === 1) && dz === 0) continue;
               setB(sx + dx, y, sz + dz, (dx === 0 || dz === 0) ? B.OAK_LOG : B.STONE);
             } else if (onWall) {
-              // Leave 3x3 doorways open into the 4 cardinal mineshaft tunnels
               const inDoor = (Math.abs(dx) <= 1 || Math.abs(dz) <= 1) && y >= baseY && y <= baseY + 2;
               if (inDoor) {
                 setB(sx + dx, y, sz + dz, B.AIR);
@@ -669,7 +1076,6 @@ export class StructureManager {
                 setB(sx + dx, y, sz + dz, corner ? B.OAK_LOG : B.STONE);
               }
             } else {
-              // Preserve ladder shaft column
               if (dx === 0 && dz === -1) setB(sx + dx, y, sz + dz, B.OAK_LOG);
               else if (dx === 0 && dz === 0) setB(sx + dx, y, sz + dz, B.LADDER);
               else setB(sx + dx, y, sz + dz, B.AIR);
@@ -677,7 +1083,6 @@ export class StructureManager {
           }
         }
       }
-      // Hub furniture & lighting
       setB(sx - 3, baseY, sz - 3, B.CRAFTING_TABLE);
       setB(sx - 2, baseY, sz - 3, B.FURNACE_LIT);
       placeChest(sx + 3, baseY, sz - 3, type);
@@ -687,16 +1092,16 @@ export class StructureManager {
       setB(sx + 3, baseY + 3, sz + 3, B.LANTERN);
       setB(sx + 3, baseY, sz + 3, B.REDSTONE_LAMP_LIT);
 
-      // 4. Four Branching Abandoned Mineshaft Tunnels with Oak Fence Arches, Iron Rails, Cobwebs & Exposed Ore Veins!
+      // 4. Four Branching Mineshaft Tunnels with Exposed Ore Veins, Arches & Wall-Mounted Torches!
       const orePalette = [
         B.COAL_ORE, B.IRON_ORE, B.IRON_ORE, B.LAPIS_ORE, B.REDSTONE_ORE,
         B.GOLD_ORE, B.EMERALD_ORE, B.DIAMOND_ORE, B.AMETHYST_ORE,
       ];
       const dirs = [
-        { dx: 1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault' },
-        { dx: -1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault' },
-        { dx: 0, dz: 1, px: 1, pz: 0, len: 18, endKind: 'quarry' },
-        { dx: 0, dz: -1, px: 1, pz: 0, len: 19, endKind: 'spawner' },
+        { dx: 1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault', sideWallTorch: B.TORCH_S },
+        { dx: -1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault', sideWallTorch: B.TORCH_S },
+        { dx: 0, dz: 1, px: 1, pz: 0, len: 18, endKind: 'quarry', sideWallTorch: B.TORCH_E },
+        { dx: 0, dz: -1, px: 1, pz: 0, len: 19, endKind: 'spawner', sideWallTorch: B.TORCH_E },
       ];
 
       for (let di = 0; di < dirs.length; di++) {
@@ -705,7 +1110,6 @@ export class StructureManager {
           const cx = sx + dir.dx * step;
           const cz = sz + dir.dz * step;
 
-          // Carve 3-wide x 3-tall tunnel + oak plank walkway + studded ore walls
           for (let side = -2; side <= 2; side++) {
             const tx = cx + dir.px * side;
             const tz = cz + dir.pz * side;
@@ -713,30 +1117,27 @@ export class StructureManager {
             if (isWall) {
               for (let y = baseY; y <= baseY + 2; y++) {
                 const h = hashCoords(this.seed, tx + y * 7, tz - y * 3, 911 + di);
-                if (h > 0.78) {
+                if (h > 0.76) {
                   const oreId = orePalette[((h * 97) | 0) % orePalette.length];
                   setB(tx, y, tz, oreId);
                 }
               }
             } else {
-              // Plank floor & stone ceiling
               setB(tx, baseY - 1, tz, Math.abs(side) === 0 || step % 2 === 0 ? B.OAK_PLANKS : B.COBBLESTONE);
               setB(tx, baseY, tz, B.AIR);
               setB(tx, baseY + 1, tz, B.AIR);
               setB(tx, baseY + 2, tz, B.AIR);
               const ceilH = hashCoords(this.seed, tx, tz, 937 + di);
-              if (ceilH > 0.86) {
+              if (ceilH > 0.85) {
                 setB(tx, baseY + 3, tz, orePalette[((ceilH * 83) | 0) % orePalette.length]);
               }
             }
           }
 
-          // Continuous steel railway down center of tunnel
           if (step <= dir.len - 2) {
             setB(cx, baseY, cz, B.RAIL);
           }
 
-          // Classic Mineshaft Wooden Support Arches every 4 blocks (Oak Fence posts + Oak Plank beam + hanging Lantern / floor Torch)
           if (step % 4 === 2 && step < dir.len - 1) {
             setB(cx - dir.px, baseY, cz - dir.pz, B.OAK_FENCE);
             setB(cx - dir.px, baseY + 1, cz - dir.pz, B.OAK_FENCE);
@@ -749,21 +1150,19 @@ export class StructureManager {
               setB(cx, baseY + 1, cz, B.LANTERN);
             }
           } else if (step % 8 === 6 && step < dir.len - 1) {
-            setB(cx + dir.px, baseY, cz + dir.pz, B.TORCH);
+            // Surface-mounted wall torch anchored directly into tunnel rock wall!
+            setB(cx + dir.px, baseY + 1, cz + dir.pz, dir.sideWallTorch);
           }
 
-          // Atmospheric Cobwebs in upper tunnel corners
           if (step % 4 === 0 && step >= 8 && step < dir.len - 1) {
             const sideSign = ((step >> 2) & 1) ? 1 : -1;
             setB(cx + dir.px * sideSign, baseY + 2, cz + dir.pz * sideSign, B.COBWEB);
           }
         }
 
-        // Specialized Chamber at the end of each Mineshaft branch!
         const ex = sx + dir.dx * dir.len;
         const ez = sz + dir.dz * dir.len;
         if (dir.endKind === 'spawner') {
-          // Monster Spawner & Moss Stone Treasure Dungeon Alcove
           for (let ox = -2; ox <= 2; ox++) {
             for (let oz = -2; oz <= 2; oz++) {
               const bx = ex + ox, bz = ez + oz;
@@ -787,7 +1186,6 @@ export class StructureManager {
           placeChest(ex, baseY, ez - 1, type);
           setB(ex, baseY + 3, ez, B.LANTERN);
         } else if (dir.endKind === 'oreVault') {
-          // Rich Exposed Multi-Ore Face + Miner's Supply Chest
           const bx = ex + dir.dx;
           const bz = ez + dir.dz;
           setB(bx, baseY, bz, B.DIAMOND_ORE);
@@ -799,7 +1197,6 @@ export class StructureManager {
           placeChest(ex - dir.dx, baseY, ez - dir.dz, type);
           setB(ex, baseY + 2, ez, B.LANTERN);
         } else if (dir.endKind === 'quarry') {
-          // Bouncy Slime Cushion + Illuminated Redstone Lamp Excavation Bay
           setB(ex, baseY - 1, ez, B.SLIME_BLOCK);
           setB(ex + dir.px, baseY - 1, ez + dir.pz, B.SLIME_BLOCK);
           setB(ex - dir.px, baseY - 1, ez - dir.pz, B.SLIME_BLOCK);

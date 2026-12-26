@@ -3,7 +3,9 @@
 // Shadow Maps, HDR Post-FX, Bloom, God Rays, Clouds, Viewmodel, Particles & Wildlife
 // ============================================================================
 
-import { B, BLOCKS, ITEMS, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL } from './constants.js';
+import { B, BLOCKS, ITEMS, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL, getDef } from './constants.js';
+import { BIOME } from './biomes.js';
+import { STRUCT_TYPE } from './structures.js';
 import {
   SHADOW_VERT, SHADOW_FRAG, WORLD_VERT, WORLD_FRAG,
   SKY_VERT, SKY_FRAG, CLOUD_VERT, CLOUD_FRAG,
@@ -736,21 +738,23 @@ export class Renderer {
 
   _makeMob(kind, x, y, z, extra = {}) {
     const specs = {
-      deer:     { name: 'Forest Deer',       hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
-      sheep:    { name: 'Highland Sheep',    hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
-      cow:      { name: 'Meadow Cow',        hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
-      pig:      { name: 'Wild Pig',          hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
-      bird:     { name: 'Sky Gull',          hp: 4,  hostile: false, radius: 0.52, height: 0.55, color: [0.92, 0.94, 0.98] },
-      fish:     { name: 'Tropical Reef Fish',hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
-      zombie:   { name: 'Cave Zombie',       hp: 18, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
-      spider:   { name: 'Cave Spider',       hp: 12, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
-      skeleton: { name: 'Mine Skeleton',     hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+      deer:     { name: 'Forest Deer',        hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
+      sheep:    { name: 'Highland Sheep',     hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
+      cow:      { name: 'Meadow Cow',         hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
+      pig:      { name: 'Wild Pig',           hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
+      bird:     { name: 'Sky Gull',           hp: 4,  hostile: false, radius: 0.52, height: 0.55, color: [0.92, 0.94, 0.98] },
+      fish:     { name: 'Tropical Reef Fish', hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
+      villager: { name: 'Village Farmer',     hp: 20, hostile: false, radius: 0.54, height: 1.92, color: [0.58, 0.40, 0.24] },
+      witch:    { name: 'Swamp Witch',        hp: 24, hostile: true,  radius: 0.56, height: 1.98, color: [0.34, 0.18, 0.48] },
+      zombie:   { name: 'Cave Zombie',        hp: 18, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
+      spider:   { name: 'Cave Spider',        hp: 12, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
+      skeleton: { name: 'Mine Skeleton',      hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
     return {
       kind,
-      name: sp.name,
+      name: extra.name || sp.name,
       hp: sp.hp,
       maxHp: sp.hp,
       hostile: sp.hostile,
@@ -758,6 +762,10 @@ export class Renderer {
       height: sp.height,
       x, y, z,
       visualY: y,
+      renderX: x,
+      renderY: y,
+      renderZ: z,
+      renderYaw: initYaw,
       vx: 0, vy: 0, vz: 0,
       moveVx: 0, moveVz: 0,
       speedSmooth: 0,
@@ -807,24 +815,39 @@ export class Renderer {
       }
     }
 
-    // Ambient atmospheric particles (Sakura petals, Alpine snow, Dusk Fireflies)
-    if (!isSubmerged && !isUnderground && this.particles.length < 140 && Math.random() < dt * 18) {
+    // Ambient atmospheric particles (Sakura petals, Alpine snow, Witchwood mystic spores, Desert sand motes, Fireflies)
+    if (!isSubmerged && !isUnderground && this.particles.length < 145 && Math.random() < dt * 20) {
       const px = playerPos[0] + (Math.random() - 0.5) * 28;
       const pz = playerPos[2] + (Math.random() - 0.5) * 28;
       const bio = world.getBiomeAt(Math.floor(px), Math.floor(pz));
-      if (bio.id === 3) { // Sakura drifting petals
+      if (bio.id === BIOME.SAKURA) {
         this.particles.push({
           x: px, y: playerPos[1] + 7 + Math.random() * 8, z: pz,
           vx: 0.7 + Math.random() * 0.6, vy: -0.65 - Math.random() * 0.4, vz: 0.3 + Math.random() * 0.5,
           size: 0.08, color: [1.0, 0.74, 0.86], emissive: 0.12, gravity: 0.0, life: 4.5, maxLife: 4.5,
         });
-      } else if (bio.id === 1) { // Alpine snowflakes
+      } else if (bio.id === BIOME.ALPINE) {
         this.particles.push({
           x: px, y: playerPos[1] + 9 + Math.random() * 8, z: pz,
           vx: (Math.random() - 0.5) * 0.8, vy: -1.4 - Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.8,
           size: 0.07, color: [0.95, 0.98, 1.0], emissive: 0.1, gravity: 0.0, life: 4.5, maxLife: 4.5,
         });
-      } else if (dayFactor < 0.42) { // Nocturnal glowing fireflies
+      } else if (bio.id === BIOME.SWAMP) {
+        // Otherworldly Witchwood Mire glowing emerald & violet arcane fireflies/spores!
+        const arcane = Math.random() < 0.45;
+        this.particles.push({
+          x: px, y: playerPos[1] + (Math.random() - 0.25) * 5.5, z: pz,
+          vx: (Math.random() - 0.5) * 0.7, vy: 0.12 + (Math.random() - 0.4) * 0.4, vz: (Math.random() - 0.5) * 0.7,
+          size: 0.085, color: arcane ? [0.76, 0.36, 1.0] : [0.46, 0.98, 0.52], emissive: 2.3, gravity: 0.0, life: 3.8, maxLife: 3.8,
+        });
+      } else if (bio.id === BIOME.DESERT) {
+        // Warm sunlit wind-swept Sahara dust motes skimming across sand dunes
+        this.particles.push({
+          x: px, y: playerPos[1] + (Math.random() - 0.35) * 4.5, z: pz,
+          vx: 1.8 + Math.random() * 1.1, vy: (Math.random() - 0.4) * 0.25, vz: 0.5 + Math.random() * 0.4,
+          size: 0.055, color: [0.96, 0.85, 0.60], emissive: 0.08, gravity: 0.0, life: 3.0, maxLife: 3.0,
+        });
+      } else if (dayFactor < 0.42) {
         this.particles.push({
           x: px, y: playerPos[1] + (Math.random() - 0.3) * 6, z: pz,
           vx: (Math.random() - 0.5) * 0.9, vy: (Math.random() - 0.5) * 0.5, vz: (Math.random() - 0.5) * 0.9,
@@ -852,15 +875,68 @@ export class Renderer {
       }
     }
 
-    // Maintain living voxel wildlife & hostile cave/mineshaft/night mobs!
-    if (this.entities.length < 26 && Math.random() < dt * 5.0) {
+    // Guaranteed Village NPC Population & Swamp Witch Hut Guardians!
+    if (!isSubmerged && !isUnderground && Math.random() < dt * 3.5) {
+      const nearbyStructs = world.structures.getNearbyStructures(playerPos[0], playerPos[2], 1);
+      for (const st of nearbyStructs) {
+        const dSt = Math.hypot(st.x - playerPos[0], st.z - playerPos[2]);
+        if (dSt > 58) continue;
+        if (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE) {
+          let vCount = 0;
+          for (const e of this.entities) {
+            if (e.kind === 'villager' && Math.hypot(e.x - st.x, e.z - st.z) < 34) vCount++;
+          }
+          if (vCount < 5) {
+            const roles = [
+              { role: 'Farmer', name: 'Village Farmer' },
+              { role: 'Blacksmith', name: 'Village Blacksmith' },
+              { role: 'Alchemist', name: 'Village Alchemist' },
+            ];
+            const pickRole = roles[vCount % roles.length];
+            const ang = (vCount * 1.35 + Math.random() * 0.7) % (Math.PI * 2);
+            const rad = 4.5 + Math.random() * 11.5;
+            const vx = Math.floor(st.x + Math.cos(ang) * rad) + 0.5;
+            const vz = Math.floor(st.z + Math.sin(ang) * rad) + 0.5;
+            // Find exact clear surface Y inside the village
+            let vy = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(vx), Math.floor(vz)).height + 1);
+            for (let ty = vy + 6; ty >= Math.max(SEA_LEVEL, vy - 5); ty--) {
+              if (BLOCKS[world.getBlock(Math.floor(vx), ty - 1, Math.floor(vz))]?.solid &&
+                  !BLOCKS[world.getBlock(Math.floor(vx), ty, Math.floor(vz))]?.solid &&
+                  !BLOCKS[world.getBlock(Math.floor(vx), ty + 1, Math.floor(vz))]?.solid) {
+                vy = ty;
+                break;
+              }
+            }
+            this.entities.push(this._makeMob('villager', vx, vy, vz, {
+              role: pickRole.role,
+              name: pickRole.name,
+              homeX: st.x,
+              homeZ: st.z,
+            }));
+          }
+        } else if (st.type === STRUCT_TYPE.WITCH_HUT) {
+          let wCount = 0;
+          for (const e of this.entities) {
+            if (e.kind === 'witch' && Math.hypot(e.x - st.x, e.z - st.z) < 26) wCount++;
+          }
+          if (wCount < 1) {
+            this.entities.push(this._makeMob('witch', st.x + 0.5, st.y + 3.1, st.z + 4.5, {
+              homeX: st.x,
+              homeZ: st.z,
+            }));
+          }
+        }
+      }
+    }
+
+    // Maintain living voxel wildlife, Swamp Witches & hostile cave/mineshaft/night mobs!
+    if (this.entities.length < 30 && Math.random() < dt * 5.0) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = isSubmerged ? (5 + Math.random() * 14) : isUnderground ? (7 + Math.random() * 14) : (8 + Math.random() * 24);
+      const dist = isSubmerged ? (5 + Math.random() * 14) : isUnderground ? (7 + Math.random() * 14) : (9 + Math.random() * 24);
       const ex = playerPos[0] + Math.cos(ang) * dist;
       const ez = playerPos[2] + Math.sin(ang) * dist;
 
       if (isUnderground) {
-        // Spawn hostile Cave Zombies, Cave Spiders & Mine Skeletons in open mineshaft/cave floors!
         const bx = Math.floor(ex), bz = Math.floor(ez);
         for (let dy = -3; dy <= 3; dy++) {
           const sy = Math.floor(playerPos[1] - 1.5) + dy;
@@ -876,7 +952,7 @@ export class Renderer {
         }
       } else {
         const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
-        if (col.height <= SEA_LEVEL - 2) {
+        if (col.height <= SEA_LEVEL - 2 && col.biomeId !== BIOME.SWAMP) {
           const fishPalettes = [
             [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]],
             [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]],
@@ -891,17 +967,19 @@ export class Renderer {
             color: pal[0],
             accent: pal[1],
           }));
+        } else if (!isSubmerged && col.biomeId === BIOME.SWAMP && col.height >= SEA_LEVEL && Math.random() < 0.38) {
+          // Swamp Witches roam Witchwood Mire day and night!
+          this.entities.push(this._makeMob('witch', ex, col.height + 1.0, ez));
         } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.52 && col.height > SEA_LEVEL + 1) {
-          // Hostile nocturnal mobs outdoors at night!
-          const hKind = Math.random() < 0.45 ? 'zombie' : (Math.random() < 0.55 ? 'skeleton' : 'spider');
+          const hKind = Math.random() < 0.42 ? 'zombie' : (Math.random() < 0.52 ? 'skeleton' : 'spider');
           this.entities.push(this._makeMob(hKind, ex, col.height + 1.0, ez));
-        } else if (!isSubmerged && Math.random() < 0.22) {
+        } else if (!isSubmerged && Math.random() < 0.20) {
           this.entities.push(this._makeMob('bird', ex, Math.max(SEA_LEVEL + 15, col.height + 13 + Math.random() * 10), ez, {
             speed: 4.5 + Math.random() * 2.0,
             turn: (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.25),
             color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
           }));
-        } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== 6) {
+        } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
           const r = Math.random();
           const kind = r < 0.28 ? 'deer' : r < 0.56 ? 'sheep' : r < 0.80 ? 'cow' : 'pig';
           this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
@@ -909,8 +987,11 @@ export class Renderer {
       }
     }
 
-    // Smooth physics-driven entity AI, steering, inertia, step-hopping & melee combat
-    const mdt = Math.min(dt, 0.05);
+    // Ultra-smooth sub-stepped mob AI, steering, inertia, crowd separation, step-hopping & combat!
+    const totalMdt = Math.min(dt, 0.05);
+    const subSteps = totalMdt > 0.022 ? 2 : 1;
+    const mdt = totalMdt / subSteps;
+
     const wrapAngle = (a) => {
       let d = (a + Math.PI) % (Math.PI * 2);
       if (d < 0) d += Math.PI * 2;
@@ -933,272 +1014,318 @@ export class Renderer {
       return false;
     };
 
-    for (let i = this.entities.length - 1; i >= 0; i--) {
-      const e = this.entities[i];
-      const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
-      if (distPlayer > 82 || e.hp <= 0) {
-        this.entities.splice(i, 1);
-        continue;
-      }
-      if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
-      if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
-      if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
-      if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - mdt);
-      if (e.jumpCooldown > 0) e.jumpCooldown = Math.max(0, e.jumpCooldown - mdt);
-      if (e.steerCooldown > 0) e.steerCooldown = Math.max(0, e.steerCooldown - mdt);
-      if (e.visualY === undefined) e.visualY = e.y;
-      if (e.targetYaw === undefined) e.targetYaw = e.yaw;
-      if (e.moveVx === undefined) { e.moveVx = 0; e.moveVz = 0; e.speedSmooth = 0; }
-
-      const knockDamp = Math.exp(-5.4 * mdt);
-
-      if (e.kind === 'fish') {
-        // Silky underwater steering with look-ahead avoidance and smooth glide inertia
-        if (Math.random() < mdt * 0.65) e.turn = (Math.random() - 0.5) * 1.15;
-        e.targetYaw += (e.turn || 0) * mdt;
-        const lookDist = 0.95;
-        const lx = e.x + Math.sin(e.yaw) * lookDist;
-        const lz = e.z + Math.cos(e.yaw) * lookDist;
-        if (world.getBlock(Math.floor(lx), Math.floor(e.y), Math.floor(lz)) !== B.WATER && e.steerCooldown <= 0) {
-          e.targetYaw = e.yaw + (e.turnDir || 1) * (1.4 + Math.random() * 0.9);
-          e.steerCooldown = 0.55;
+    for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+      for (let i = this.entities.length - 1; i >= 0; i--) {
+        const e = this.entities[i];
+        const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
+        if (distPlayer > 84 || e.hp <= 0) {
+          this.entities.splice(i, 1);
+          continue;
         }
-        e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-4.8 * mdt));
-        const sp = e.fleeTimer > 0 ? (e.speed || 2.0) * 2.1 : (e.speed || 2.0);
-        const alpha = 1 - Math.exp(-5.0 * mdt);
-        e.moveVx += (Math.sin(e.yaw) * sp - e.moveVx) * alpha;
-        e.moveVz += (Math.cos(e.yaw) * sp - e.moveVz) * alpha;
-        const nx = e.x + (e.moveVx + e.vx) * mdt;
-        const nz = e.z + (e.moveVz + e.vz) * mdt;
-        const ny = Math.min(SEA_LEVEL - 0.65, e.y + (Math.sin(e.phase * 0.42) * 0.24 + e.vy) * mdt);
-        if (world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)) === B.WATER) {
-          e.x = nx; e.y = ny; e.z = nz;
+        if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+        if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
+        if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
+        if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - mdt);
+        if (e.jumpCooldown > 0) e.jumpCooldown = Math.max(0, e.jumpCooldown - mdt);
+        if (e.steerCooldown > 0) e.steerCooldown = Math.max(0, e.steerCooldown - mdt);
+        if (e.visualY === undefined) e.visualY = e.y;
+        if (e.renderX === undefined) { e.renderX = e.x; e.renderY = e.y; e.renderZ = e.z; e.renderYaw = e.yaw; }
+        if (e.targetYaw === undefined) e.targetYaw = e.yaw;
+        if (e.moveVx === undefined) { e.moveVx = 0; e.moveVz = 0; e.speedSmooth = 0; }
+
+        const knockDamp = Math.exp(-5.4 * mdt);
+
+        if (e.kind === 'fish') {
+          if (Math.random() < mdt * 0.65) e.turn = (Math.random() - 0.5) * 1.15;
+          e.targetYaw += (e.turn || 0) * mdt;
+          const lookDist = 0.95;
+          const lx = e.x + Math.sin(e.yaw) * lookDist;
+          const lz = e.z + Math.cos(e.yaw) * lookDist;
+          if (world.getBlock(Math.floor(lx), Math.floor(e.y), Math.floor(lz)) !== B.WATER && e.steerCooldown <= 0) {
+            e.targetYaw = e.yaw + (e.turnDir || 1) * (1.4 + Math.random() * 0.9);
+            e.steerCooldown = 0.55;
+          }
+          e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-4.8 * mdt));
+          const sp = e.fleeTimer > 0 ? (e.speed || 2.0) * 2.1 : (e.speed || 2.0);
+          const alpha = 1 - Math.exp(-5.0 * mdt);
+          e.moveVx += (Math.sin(e.yaw) * sp - e.moveVx) * alpha;
+          e.moveVz += (Math.cos(e.yaw) * sp - e.moveVz) * alpha;
+          const nx = e.x + (e.moveVx + e.vx) * mdt;
+          const nz = e.z + (e.moveVz + e.vz) * mdt;
+          const ny = Math.min(SEA_LEVEL - 0.65, e.y + (Math.sin(e.phase * 0.42) * 0.24 + e.vy) * mdt);
+          if (world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)) === B.WATER) {
+            e.x = nx; e.y = ny; e.z = nz;
+          } else {
+            e.moveVx *= 0.35;
+            e.moveVz *= 0.35;
+            e.targetYaw += (e.turnDir || 1) * 1.8 * mdt * 4;
+          }
+          e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= Math.exp(-4.2 * mdt);
+          const actualSp = Math.hypot(e.moveVx, e.moveVz);
+          e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-8.0 * mdt));
+          e.phase += mdt * (2.6 + e.speedSmooth * 3.2);
+          e.visualY += (e.y - e.visualY) * (1 - Math.exp(-14.0 * mdt));
+        } else if (e.kind === 'bird') {
+          if (Math.random() < mdt * 0.35) e.turn = (Math.random() - 0.5) * 0.65;
+          e.targetYaw += (e.turn || 0.25) * mdt;
+          e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-3.2 * mdt));
+          const sp = e.fleeTimer > 0 ? (e.speed || 5.0) * 1.45 : (e.speed || 5.0);
+          const alpha = 1 - Math.exp(-4.0 * mdt);
+          e.moveVx += (Math.sin(e.yaw) * sp - e.moveVx) * alpha;
+          e.moveVz += (Math.cos(e.yaw) * sp - e.moveVz) * alpha;
+          e.x += (e.moveVx + e.vx) * mdt;
+          e.z += (e.moveVz + e.vz) * mdt;
+          e.y += (Math.sin(e.phase * 0.38) * 0.42 + e.vy) * mdt;
+          e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= Math.exp(-4.0 * mdt);
+          e.speedSmooth += (sp - e.speedSmooth) * alpha;
+          e.phase += mdt * 5.2;
+          e.visualY += (e.y - e.visualY) * (1 - Math.exp(-12.0 * mdt));
         } else {
-          e.moveVx *= 0.35;
-          e.moveVz *= 0.35;
-          e.targetYaw += (e.turnDir || 1) * 1.8 * mdt * 4;
-        }
-        e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= Math.exp(-4.2 * mdt);
-        const actualSp = Math.hypot(e.moveVx, e.moveVz);
-        e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-8.0 * mdt));
-        e.phase += mdt * (2.6 + e.speedSmooth * 3.2);
-        e.visualY += (e.y - e.visualY) * (1 - Math.exp(-14.0 * mdt));
-      } else if (e.kind === 'bird') {
-        // Smooth thermal soaring with gentle curving paths & altitude glide
-        if (Math.random() < mdt * 0.35) e.turn = (Math.random() - 0.5) * 0.65;
-        e.targetYaw += (e.turn || 0.25) * mdt;
-        e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-3.2 * mdt));
-        const sp = e.fleeTimer > 0 ? (e.speed || 5.0) * 1.45 : (e.speed || 5.0);
-        const alpha = 1 - Math.exp(-4.0 * mdt);
-        e.moveVx += (Math.sin(e.yaw) * sp - e.moveVx) * alpha;
-        e.moveVz += (Math.cos(e.yaw) * sp - e.moveVz) * alpha;
-        e.x += (e.moveVx + e.vx) * mdt;
-        e.z += (e.moveVz + e.vz) * mdt;
-        e.y += (Math.sin(e.phase * 0.38) * 0.42 + e.vy) * mdt;
-        e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= Math.exp(-4.0 * mdt);
-        e.speedSmooth += (sp - e.speedSmooth) * alpha;
-        e.phase += mdt * 5.2;
-        e.visualY += (e.y - e.visualY) * (1 - Math.exp(-12.0 * mdt));
-      } else {
-        // Ground wildlife & hostile mobs: smooth steering, inertia, wall sliding, step-hop & gravity
-        let desiredSpeed = 1.55;
-        const playerFeetY = player ? player.y : (playerPos[1] - 1.62);
-        const dyP = Math.abs(playerFeetY - e.y);
-        let turnSpeed = 4.6;
+          // Ground wildlife, Villagers, Witches & Hostiles
+          let desiredSpeed = e.kind === 'villager' ? 1.45 : 1.55;
+          const playerFeetY = player ? player.y : (playerPos[1] - 1.62);
+          const dyP = Math.abs(playerFeetY - e.y);
+          let turnSpeed = 4.8;
+          const playerHidden = Boolean(player?.isInvisible && distPlayer > 1.5);
 
-        if (e.hostile && distPlayer < 16 && dyP < 5) {
-          e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
-          const stopDist = e.kind === 'spider' ? 1.15 : 1.05;
-          const meleeReach = e.kind === 'spider' ? 1.42 : 1.32;
-          e.moving = distPlayer > stopDist;
-          desiredSpeed = e.kind === 'spider' ? 3.15 : 2.35;
-          turnSpeed = 9.5;
-          // Authentic Minecraft melee hit check: must be adjacent, same elevation band, AND clear solid line-of-sight!
-          if (player && !player.creative && distPlayer < meleeReach && dyP < 1.15 && e.attackCooldown <= 0) {
-            const mobChestY = e.y + Math.min(1.15, (e.height || 1.2) * 0.62);
-            const playerTorsoY = playerFeetY + 0.92;
-            const dx3 = playerPos[0] - e.x;
-            const dy3 = playerTorsoY - mobChestY;
-            const dz3 = playerPos[2] - e.z;
-            const dist3d = Math.hypot(dx3, dy3, dz3);
-            if (dist3d < 1.55) {
-              const invD = 1 / Math.max(0.001, dist3d);
-              const clearDist = player.raycastSolidDist(e.x, mobChestY, e.z, dx3 * invD, dy3 * invD, dz3 * invD, dist3d);
-              if (clearDist + 0.18 >= dist3d) {
-                e.attackCooldown = 1.25;
-                e.attackAnim = 0.28;
-                player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+          if (e.hostile && !playerHidden && distPlayer < 16 && dyP < 5) {
+            e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+            const isWitch = e.kind === 'witch';
+            const stopDist = isWitch ? 4.2 : (e.kind === 'spider' ? 1.15 : 1.05);
+            const attackRange = isWitch ? 5.8 : (e.kind === 'spider' ? 1.42 : 1.32);
+            e.moving = distPlayer > stopDist;
+            desiredSpeed = e.kind === 'spider' ? 3.15 : (isWitch ? 1.95 : 2.35);
+            turnSpeed = 9.0;
+
+            if (player && !player.creative && distPlayer < attackRange && dyP < (isWitch ? 2.6 : 1.15) && e.attackCooldown <= 0) {
+              const mobChestY = e.y + Math.min(1.25, (e.height || 1.2) * 0.65);
+              const playerTorsoY = playerFeetY + 0.92;
+              const dx3 = playerPos[0] - e.x;
+              const dy3 = playerTorsoY - mobChestY;
+              const dz3 = playerPos[2] - e.z;
+              const dist3d = Math.hypot(dx3, dy3, dz3);
+              if (dist3d < (isWitch ? 6.2 : 1.55)) {
+                const invD = 1 / Math.max(0.001, dist3d);
+                const clearDist = player.raycastSolidDist(e.x, mobChestY, e.z, dx3 * invD, dy3 * invD, dz3 * invD, dist3d);
+                if (clearDist + 0.18 >= dist3d) {
+                  e.attackCooldown = isWitch ? 2.1 : 1.25;
+                  e.attackAnim = 0.28;
+                  if (isWitch) {
+                    this.spawnHitParticles(playerPos[0], playerTorsoY, playerPos[2], [0.76, 0.26, 0.98], 14);
+                    player.takeDamage(3);
+                  } else {
+                    player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+                  }
+                }
+              }
+            }
+          } else if (e.fleeTimer > 0 && e.kind !== 'villager') {
+            e.targetYaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
+            e.moving = true;
+            desiredSpeed = 3.65;
+            turnSpeed = 8.5;
+          } else if (e.kind === 'villager') {
+            // Calm village stroll: pause and look politely at player when nearby, stay near home village!
+            if (distPlayer < 4.0 && !playerHidden) {
+              e.moving = false;
+              e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+              turnSpeed = 5.5;
+            } else {
+              e.walkTimer -= mdt;
+              if (e.homeX != null && Math.hypot(e.x - e.homeX, e.z - e.homeZ) > 22) {
+                e.targetYaw = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
+                e.moving = true;
+                e.walkTimer = 2.5;
+              } else if (e.walkTimer <= 0) {
+                e.moving = !e.moving;
+                e.walkTimer = e.moving ? (3.0 + Math.random() * 4.5) : (2.0 + Math.random() * 3.0);
+                if (e.moving) {
+                  e.targetYaw = e.yaw + (Math.random() - 0.5) * 2.1;
+                  e.turnDir = Math.random() < 0.5 ? 1 : -1;
+                }
+              }
+            }
+          } else {
+            e.walkTimer -= mdt;
+            if (e.walkTimer <= 0) {
+              e.moving = !e.moving;
+              e.walkTimer = e.moving ? (2.4 + Math.random() * 4.2) : (1.6 + Math.random() * 3.0);
+              if (e.moving) {
+                e.targetYaw = e.yaw + (Math.random() - 0.5) * 2.4;
+                e.turnDir = Math.random() < 0.5 ? 1 : -1;
+              }
+            } else if (e.moving) {
+              e.targetYaw += Math.sin(e.phase * 0.21 + (e.maxHp || 8)) * 0.25 * mdt;
+            }
+          }
+
+          e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-turnSpeed * mdt));
+
+          const physR = Math.min(0.30, (e.radius || 0.6) * 0.44);
+          const fwdX = Math.sin(e.yaw);
+          const fwdZ = Math.cos(e.yaw);
+          let speedScale = 1.0;
+
+          if (e.moving) {
+            const probeDist = 0.72 + physR;
+            const px = Math.floor(e.x + fwdX * probeDist);
+            const pz = Math.floor(e.z + fwdZ * probeDist);
+            const py = Math.floor(e.y + 0.05);
+            const bAhead = world.getBlock(px, py, pz);
+            const bAbove = world.getBlock(px, py + 1, pz);
+            const bHead = world.getBlock(px, py + 2, pz);
+            const bBelow = world.getBlock(px, py - 1, pz);
+            const bBelow2 = world.getBlock(px, py - 2, pz);
+
+            const tallWall = Boolean(BLOCKS[bAhead]?.solid && (BLOCKS[bAbove]?.solid || (e.height > 1.25 && BLOCKS[bHead]?.solid)));
+            const hazardAhead = isHazard(bAhead) || isHazard(bBelow);
+            const steepDrop = !e.hostile && e.fleeTimer <= 0 && !BLOCKS[bBelow]?.solid && !BLOCKS[bBelow2]?.solid;
+
+            if (hazardAhead || tallWall || steepDrop) {
+              if (e.steerCooldown <= 0) {
+                e.targetYaw = e.yaw + (e.turnDir || 1) * (1.35 + Math.random() * 0.85);
+                e.steerCooldown = 0.55;
+              }
+              speedScale = 0.22;
+            } else if (BLOCKS[bAhead]?.solid && !BLOCKS[bAbove]?.solid && e.onGround && e.jumpCooldown <= 0) {
+              e.vy = 6.95;
+              e.onGround = false;
+              e.jumpCooldown = 0.45;
+            }
+          }
+
+          // Gentle mob-to-mob crowd separation so entities glide past each other without jittering!
+          let sepX = 0, sepZ = 0;
+          for (let j = 0; j < this.entities.length; j++) {
+            if (j === i) continue;
+            const o = this.entities[j];
+            if (o.kind === 'bird' || o.kind === 'fish') continue;
+            const sdx = e.x - o.x;
+            const sdz = e.z - o.z;
+            const d2 = sdx * sdx + sdz * sdz;
+            const minSep = (e.radius || 0.55) + (o.radius || 0.55);
+            if (d2 > 0.001 && d2 < minSep * minSep) {
+              const d = Math.sqrt(d2);
+              const push = (minSep - d) * 1.6;
+              sepX += (sdx / d) * push;
+              sepZ += (sdz / d) * push;
+            }
+          }
+
+          const angleErr = Math.abs(wrapAngle(e.targetYaw - e.yaw));
+          const turnSlow = Math.max(0.22, Math.cos(Math.min(angleErr, Math.PI * 0.5)));
+          const targetVx = (e.moving ? fwdX * desiredSpeed * speedScale * turnSlow : 0) + sepX;
+          const targetVz = (e.moving ? fwdZ * desiredSpeed * speedScale * turnSlow : 0) + sepZ;
+          const accelAlpha = 1 - Math.exp(-(e.onGround ? 8.2 : 3.5) * mdt);
+          e.moveVx += (targetVx - e.moveVx) * accelAlpha;
+          e.moveVz += (targetVz - e.moveVz) * accelAlpha;
+
+          const totalVx = e.moveVx + e.vx;
+          const totalVz = e.moveVz + e.vz;
+
+          const nx = e.x + totalVx * mdt;
+          if (!isBodyBlocked(nx, e.y, e.z, physR, e.height)) {
+            e.x = nx;
+          } else {
+            if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(nx, e.y + 1.02, e.z, physR, e.height)) {
+              e.vy = 6.95;
+              e.onGround = false;
+              e.jumpCooldown = 0.45;
+            } else {
+              e.moveVx *= 0.25;
+              e.vx *= 0.25;
+              if (e.steerCooldown <= 0) {
+                e.targetYaw = e.yaw + (e.turnDir || 1) * 1.45;
+                e.steerCooldown = 0.45;
               }
             }
           }
-        } else if (e.fleeTimer > 0) {
-          e.targetYaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
-          e.moving = true;
-          desiredSpeed = 3.75;
-          turnSpeed = 9.0;
-        } else {
-          e.walkTimer -= mdt;
-          if (e.walkTimer <= 0) {
-            e.moving = !e.moving;
-            e.walkTimer = e.moving ? (2.4 + Math.random() * 4.2) : (1.6 + Math.random() * 3.0);
-            if (e.moving) {
-              e.targetYaw = e.yaw + (Math.random() - 0.5) * 2.4;
-              e.turnDir = Math.random() < 0.5 ? 1 : -1;
-            }
-          } else if (e.moving) {
-            // Subtle organic meandering drift while grazing/strolling
-            e.targetYaw += Math.sin(e.phase * 0.21 + (e.maxHp || 8)) * 0.28 * mdt;
-          }
-        }
 
-        // Smooth shortest-arc angular turn (zero abrupt yaw snapping!)
-        e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-turnSpeed * mdt));
-
-        // Gentle look-ahead hazard & obstacle steering before bumping into walls/water
-        const physR = Math.min(0.30, (e.radius || 0.6) * 0.44);
-        const fwdX = Math.sin(e.yaw);
-        const fwdZ = Math.cos(e.yaw);
-        let speedScale = 1.0;
-
-        if (e.moving) {
-          const probeDist = 0.72 + physR;
-          const px = Math.floor(e.x + fwdX * probeDist);
-          const pz = Math.floor(e.z + fwdZ * probeDist);
-          const py = Math.floor(e.y + 0.05);
-          const bAhead = world.getBlock(px, py, pz);
-          const bAbove = world.getBlock(px, py + 1, pz);
-          const bHead = world.getBlock(px, py + 2, pz);
-          const bBelow = world.getBlock(px, py - 1, pz);
-          const bBelow2 = world.getBlock(px, py - 2, pz);
-
-          const tallWall = Boolean(BLOCKS[bAhead]?.solid && (BLOCKS[bAbove]?.solid || (e.height > 1.25 && BLOCKS[bHead]?.solid)));
-          const hazardAhead = isHazard(bAhead) || isHazard(bBelow);
-          const steepDrop = !e.hostile && e.fleeTimer <= 0 && !BLOCKS[bBelow]?.solid && !BLOCKS[bBelow2]?.solid;
-
-          if (hazardAhead || tallWall || steepDrop) {
-            if (e.steerCooldown <= 0) {
-              e.targetYaw = e.yaw + (e.turnDir || 1) * (1.35 + Math.random() * 0.85);
-              e.steerCooldown = 0.55;
-            }
-            speedScale = 0.25;
-          } else if (BLOCKS[bAhead]?.solid && !BLOCKS[bAbove]?.solid && e.onGround && e.jumpCooldown <= 0) {
-            // Smooth parabolic hop up a 1-block ledge instead of instant teleport!
-            e.vy = 6.95;
-            e.onGround = false;
-            e.jumpCooldown = 0.42;
-          }
-        }
-
-        // Smooth horizontal acceleration & deceleration (slow gently during sharp turns)
-        const angleErr = Math.abs(wrapAngle(e.targetYaw - e.yaw));
-        const turnSlow = Math.max(0.22, Math.cos(Math.min(angleErr, Math.PI * 0.5)));
-        const targetVx = e.moving ? fwdX * desiredSpeed * speedScale * turnSlow : 0;
-        const targetVz = e.moving ? fwdZ * desiredSpeed * speedScale * turnSlow : 0;
-        const accelAlpha = 1 - Math.exp(-(e.onGround ? 8.5 : 3.5) * mdt);
-        e.moveVx += (targetVx - e.moveVx) * accelAlpha;
-        e.moveVz += (targetVz - e.moveVz) * accelAlpha;
-
-        // Per-axis solid collision with smooth wall-sliding & ledge step-hop assist
-        const totalVx = e.moveVx + e.vx;
-        const totalVz = e.moveVz + e.vz;
-
-        const nx = e.x + totalVx * mdt;
-        if (!isBodyBlocked(nx, e.y, e.z, physR, e.height)) {
-          e.x = nx;
-        } else {
-          if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(nx, e.y + 1.02, e.z, physR, e.height)) {
-            e.vy = 6.95;
-            e.onGround = false;
-            e.jumpCooldown = 0.42;
+          const nz = e.z + totalVz * mdt;
+          if (!isBodyBlocked(e.x, e.y, nz, physR, e.height)) {
+            e.z = nz;
           } else {
-            e.moveVx *= 0.25;
-            e.vx *= 0.25;
-            if (e.steerCooldown <= 0) {
-              e.targetYaw = e.yaw + (e.turnDir || 1) * 1.45;
-              e.steerCooldown = 0.45;
+            if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(e.x, e.y + 1.02, nz, physR, e.height)) {
+              e.vy = 6.95;
+              e.onGround = false;
+              e.jumpCooldown = 0.45;
+            } else {
+              e.moveVz *= 0.25;
+              e.vz *= 0.25;
+              if (e.steerCooldown <= 0) {
+                e.targetYaw = e.yaw + (e.turnDir || 1) * 1.45;
+                e.steerCooldown = 0.45;
+              }
             }
           }
-        }
 
-        const nz = e.z + totalVz * mdt;
-        if (!isBodyBlocked(e.x, e.y, nz, physR, e.height)) {
-          e.z = nz;
-        } else {
-          if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(e.x, e.y + 1.02, nz, physR, e.height)) {
-            e.vy = 6.95;
-            e.onGround = false;
-            e.jumpCooldown = 0.42;
+          e.vx *= knockDamp;
+          e.vz *= knockDamp;
+
+          const inWater = world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.35), Math.floor(e.z)) === B.WATER;
+          if (inWater) {
+            e.vy = Math.min(2.6, e.vy + 14.5 * mdt);
+            e.moveVx *= 0.92;
+            e.moveVz *= 0.92;
           } else {
-            e.moveVz *= 0.25;
-            e.vz *= 0.25;
-            if (e.steerCooldown <= 0) {
-              e.targetYaw = e.yaw + (e.turnDir || 1) * 1.45;
-              e.steerCooldown = 0.45;
-            }
+            e.vy = Math.max(-24.0, e.vy - 19.5 * mdt);
           }
-        }
 
-        // Smooth knockback exponential decay
-        e.vx *= knockDamp;
-        e.vz *= knockDamp;
-
-        // Buoyancy if knocked into water + continuous smooth gravity & solid ground landing
-        const inWater = world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.35), Math.floor(e.z)) === B.WATER;
-        if (inWater) {
-          e.vy = Math.min(2.6, e.vy + 14.5 * mdt);
-          e.moveVx *= 0.92;
-          e.moveVz *= 0.92;
-        } else {
-          e.vy = Math.max(-24.0, e.vy - 19.5 * mdt);
-        }
-
-        const ny = e.y + e.vy * mdt;
-        const xs = [Math.floor(e.x - physR), Math.floor(e.x + physR)];
-        const zs = [Math.floor(e.z - physR), Math.floor(e.z + physR)];
-        if (e.vy <= 0) {
-          const fy = Math.floor(ny);
-          let hitFloor = false;
-          for (let ix = 0; ix < 2 && !hitFloor; ix++) {
-            for (let iz = 0; iz < 2 && !hitFloor; iz++) {
-              if (isSolid(xs[ix], fy, zs[iz])) hitFloor = true;
+          const ny = e.y + e.vy * mdt;
+          const xs = [Math.floor(e.x - physR), Math.floor(e.x + physR)];
+          const zs = [Math.floor(e.z - physR), Math.floor(e.z + physR)];
+          if (e.vy <= 0) {
+            const fy = Math.floor(ny);
+            let hitFloor = false;
+            for (let ix = 0; ix < 2 && !hitFloor; ix++) {
+              for (let iz = 0; iz < 2 && !hitFloor; iz++) {
+                if (isSolid(xs[ix], fy, zs[iz])) hitFloor = true;
+              }
             }
-          }
-          if (hitFloor) {
-            e.y = fy + 1.0;
-            e.vy = 0;
-            e.onGround = true;
+            if (hitFloor) {
+              e.y = fy + 1.0;
+              e.vy = 0;
+              e.onGround = true;
+            } else {
+              e.y = Math.max(2, ny);
+              e.onGround = false;
+            }
           } else {
-            e.y = Math.max(2, ny);
+            const cy = Math.floor(ny + e.height);
+            let hitCeil = false;
+            for (let ix = 0; ix < 2 && !hitCeil; ix++) {
+              for (let iz = 0; iz < 2 && !hitCeil; iz++) {
+                if (isSolid(xs[ix], cy, zs[iz])) hitCeil = true;
+              }
+            }
+            if (hitCeil) e.vy = 0;
+            else e.y = Math.max(2, ny);
             e.onGround = false;
           }
+
+          if (isSolid(Math.floor(e.x), Math.floor(e.y + 0.05), Math.floor(e.z)) && !isSolid(Math.floor(e.x), Math.floor(e.y + 1.05), Math.floor(e.z))) {
+            e.y += mdt * 8.0;
+          }
+
+          if (Math.abs(e.y - e.visualY) > 2.5) e.visualY = e.y;
+          else e.visualY += (e.y - e.visualY) * (1 - Math.exp(-15.0 * mdt));
+
+          const actualSp = Math.hypot(e.moveVx, e.moveVz);
+          e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-9.0 * mdt));
+          e.phase += mdt * (0.85 + e.speedSmooth * 3.6);
+        }
+
+        // Critically-damped render interpolation eliminates ANY micro-stutter or snap!
+        const smoothXZ = 1 - Math.exp(-16.0 * mdt);
+        const smoothY = 1 - Math.exp(-14.0 * mdt);
+        if (Math.hypot(e.x - e.renderX, e.z - e.renderZ) > 3.5) {
+          e.renderX = e.x; e.renderY = e.visualY; e.renderZ = e.z; e.renderYaw = e.yaw;
         } else {
-          const cy = Math.floor(ny + e.height);
-          let hitCeil = false;
-          for (let ix = 0; ix < 2 && !hitCeil; ix++) {
-            for (let iz = 0; iz < 2 && !hitCeil; iz++) {
-              if (isSolid(xs[ix], cy, zs[iz])) hitCeil = true;
-            }
-          }
-          if (hitCeil) {
-            e.vy = 0;
-          } else {
-            e.y = Math.max(2, ny);
-          }
-          e.onGround = false;
+          e.renderX += (e.x - e.renderX) * smoothXZ;
+          e.renderZ += (e.z - e.renderZ) * smoothXZ;
+          e.renderY += (e.visualY - e.renderY) * smoothY;
+          e.renderYaw = lerpAngle(e.renderYaw, e.yaw, smoothXZ);
         }
-
-        // Gentle un-stick if spawned slightly intersecting a terrain block
-        if (isSolid(Math.floor(e.x), Math.floor(e.y + 0.05), Math.floor(e.z)) && !isSolid(Math.floor(e.x), Math.floor(e.y + 1.05), Math.floor(e.z))) {
-          e.y += mdt * 8.0;
-        }
-
-        // Ultra-fluid visual elevation interpolation & speed-proportional gait phase
-        if (Math.abs(e.y - e.visualY) > 2.5) e.visualY = e.y;
-        else e.visualY += (e.y - e.visualY) * (1 - Math.exp(-18.0 * mdt));
-
-        const actualSp = Math.hypot(e.moveVx, e.moveVz);
-        e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-10.0 * mdt));
-        e.phase += mdt * (0.9 + e.speedSmooth * 3.8);
       }
     }
   }
@@ -1276,12 +1403,15 @@ export class Renderer {
     const gl = this.gl;
     this.resize();
 
-    const { pos, yaw, pitch, fov, time, timeOfDay, underwater, heldItem, swingProg, walkBob, targetHit, breakProgress, thirdPerson, hideHand } = state;
+    const {
+      pos, yaw, pitch, fov, time, timeOfDay, underwater, heldItem,
+      swingProg, walkBob, targetHit, breakProgress, thirdPerson, hideHand,
+      armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
+    } = state;
     const biomeInfo = world.getBiomeAt(Math.floor(pos[0]), Math.floor(pos[2]));
     this.updateAtmosphere(timeOfDay, biomeInfo.fogTint);
     const sky = this.skyState;
 
-    // Camera matrices (reusing pre-allocated Float32Array(16) buffers for zero GC!)
     const forward = [
       Math.cos(pitch) * Math.sin(yaw),
       Math.sin(pitch),
@@ -1291,9 +1421,26 @@ export class Renderer {
     let lookTarget = [pos[0] + forward[0], pos[1] + forward[1], pos[2] + forward[2]];
 
     if (thirdPerson) {
-      const dist = 5.2;
-      camPos = [pos[0] - forward[0] * dist, pos[1] - forward[1] * dist + 1.1, pos[2] - forward[2] * dist];
-      lookTarget = [pos[0], pos[1] + 0.3, pos[2]];
+      // Authentic Minecraft over-the-shoulder / rear 3rd-person camera with smooth solid-wall collision pullback!
+      const anchor = [pos[0], pos[1] + 0.14, pos[2]];
+      const desiredDist = 4.35;
+      const bdx = -forward[0];
+      const bdy = -forward[1] * 0.85 + 0.18;
+      const bdz = -forward[2];
+      const blen = Math.hypot(bdx, bdy, bdz) || 1;
+      const ux = bdx / blen, uy = bdy / blen, uz = bdz / blen;
+      let safeDist = desiredDist;
+      for (let d = 0.45; d <= desiredDist; d += 0.22) {
+        const sx = Math.floor(anchor[0] + ux * d);
+        const sy = Math.floor(anchor[1] + uy * d);
+        const sz = Math.floor(anchor[2] + uz * d);
+        if (BLOCKS[world.getBlock(sx, sy, sz)]?.solid) {
+          safeDist = Math.max(1.1, d - 0.35);
+          break;
+        }
+      }
+      camPos = [anchor[0] + ux * safeDist, anchor[1] + uy * safeDist, anchor[2] + uz * safeDist];
+      lookTarget = [pos[0] + forward[0] * 14, pos[1] + forward[1] * 14, pos[2] + forward[2] * 14];
     }
 
     const aspect = this.width / this.height;
@@ -1305,7 +1452,6 @@ export class Renderer {
     this.lastCamPos = camPos;
     const frustum = extractFrustum(viewProj);
 
-    // Collect visible chunks & sort front-to-back for Early-Z fragment rejection!
     const visibleChunks = [];
     const shadowChunks = [];
     const maxDist = (this.settings.renderDistance + 1.2) * CHUNK_SIZE;
@@ -1326,7 +1472,6 @@ export class Renderer {
     }
     visibleChunks.sort((a, b) => a._sortDist - b._sortDist);
 
-    // Smart dirty-checked directional shadow map (redraws ONLY when chunks change, player moves >0.55m, or sun shifts!)
     this._frameCounter++;
     const shadowRange = this.isSoftwareGPU ? 40 : 54;
     const lightDir = sky.lightDir;
@@ -1351,7 +1496,6 @@ export class Renderer {
     }
     const lightVP = this._cachedLightVP;
 
-    // Bind PBR textures globally on units 0, 1, 2
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.albedoTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.normalTex);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pbrTex);
@@ -1409,7 +1553,6 @@ export class Renderer {
     const fogEnd = Math.max(52, (this.settings.renderDistance - 0.25) * CHUNK_SIZE);
     const fogStart = fogEnd * 0.62;
 
-    // Check if held item emits real-time dynamic hand light!
     const heldDef = heldItem ? BLOCKS[heldItem.id] : null;
     const handLightPower = (heldDef && heldDef.light >= 8) ? (heldDef.light / 15) * 1.15 : 0.0;
 
@@ -1440,6 +1583,7 @@ export class Renderer {
     gl.uniform1f(wu.uHandLightPower, handLightPower);
     gl.uniform1i(wu.uIsWaterPass, 0);
     gl.uniform1f(wu.uUnderwater, underwater ? 1.0 : 0.0);
+    if (wu.uNightVision) gl.uniform1f(wu.uNightVision, nightVision);
 
     for (const ch of visibleChunks) {
       if (ch.opaqueCount === 0) continue;
@@ -1447,8 +1591,11 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
     }
 
-    // 2C. Living Ambient Wildlife, Third-Person Avatar & 3D Particles
-    this._renderDynamicObjects(viewProj, sky, pos, yaw, thirdPerson, time, camPos, fogStart, fogEnd);
+    // 2C. Living Wildlife, Villagers, Witches, 3D Dropped Items, Authentic 3rd-Person Avatar & Particles
+    this._renderDynamicObjects(
+      viewProj, sky, pos, yaw, pitch, thirdPerson, time, camPos, fogStart, fogEnd,
+      world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible
+    );
 
     // 2D. 3D Volumetric-Look Drifting Clouds
     gl.enable(gl.BLEND);
@@ -1495,7 +1642,6 @@ export class Renderer {
     gl.disable(gl.BLEND);
 
     // ==================== PASS 3: BLOOM & VOLUMETRIC GOD RAYS ====================
-    // Project sun direction onto screen space for radial sun shafts
     const sunWorld = [camPos[0] + sky.sunDir[0] * 200, camPos[1] + sky.sunDir[1] * 200, camPos[2] + sky.sunDir[2] * 200];
     const sw = viewProj[3] * sunWorld[0] + viewProj[7] * sunWorld[1] + viewProj[11] * sunWorld[2] + viewProj[15];
     let sunScreenX = 0.5, sunScreenY = 0.5, sunOnScreen = 0.0;
@@ -1512,7 +1658,6 @@ export class Renderer {
       gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(this.quadVao);
 
-      // Extract bright emissives + radial sun shafts into bloomFboA
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
       gl.viewport(0, 0, this.bloomW, this.bloomH);
       gl.useProgram(this.progBright.program);
@@ -1524,7 +1669,6 @@ export class Renderer {
       gl.uniform1f(this.progBright.u.uGodRays, this.settings.godRays ? 1.0 : 0.0);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      // Horizontal + Vertical separable blur passes
       gl.useProgram(this.progBlur.program);
       const blurIters = this.isSoftwareGPU ? 1 : 2;
       for (let pass = 0; pass < blurIters; pass++) {
@@ -1557,19 +1701,21 @@ export class Renderer {
     gl.uniform1f(this.progComposite.u.uDamageFlash, this.damageFlash);
     gl.uniform1f(this.progComposite.u.uTime, time);
     gl.uniform2f(this.progComposite.u.uTexelSize, 1.0 / this.width, 1.0 / this.height);
-    gl.uniform1f(this.progComposite.u.uSharpness, this.settings.sharpness ?? 0.52);
+    gl.uniform1f(this.progComposite.u.uSharpness, this.settings.sharpness ?? 0.58);
 
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.bindVertexArray(null);
   }
 
-  _renderDynamicObjects(viewProj, sky, playerPos, playerYaw, thirdPerson, time, camPos, fogStart, fogEnd) {
+  _renderDynamicObjects(
+    viewProj, sky, playerPos, playerYaw, playerPitch, thirdPerson, time, camPos, fogStart, fogEnd,
+    world = null, heldItem = null, armor = null, walkBob = 0, swingProg = 0, moveSpeed = 0, nightVision = 0, isInvisible = false
+  ) {
     const gl = this.gl;
     const verts = { buf: this._dynBuf, len: 0 };
     const emVerts = { buf: this._emBuf, len: 0 };
 
-    // Static unit-cube face table (allocated once per class, zero per-frame GC!)
     if (!Renderer._CUBE_FACES) {
       Renderer._CUBE_FACES = [
         [0, 1, 0,  -0.5, 0.5, -0.5,  -0.5, 0.5, 0.5,   0.5, 0.5, 0.5,   0.5, 0.5, -0.5],
@@ -1585,7 +1731,7 @@ export class Renderer {
     const QIDX = Renderer._QUAD_IDX;
 
     const pushBox = (arr, cx, cy, cz, sx, sy, sz, yaw, col) => {
-      const need = arr.len + 324; // 6 faces * 6 verts * 9 floats
+      const need = arr.len + 324;
       if (need > arr.buf.length) {
         const next = new Float32Array(Math.max(arr.buf.length * 2, need));
         next.set(arr.buf.subarray(0, arr.len));
@@ -1619,6 +1765,11 @@ export class Renderer {
       arr.len = o;
     };
 
+    const hexToRgb = (hex) => {
+      const n = parseInt((hex || '#d8dee9').slice(1), 16);
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
+
     // Particles
     for (const p of this.particles) {
       const target = p.emissive > 0.4 ? emVerts : verts;
@@ -1626,39 +1777,144 @@ export class Renderer {
       pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
     }
 
-    // Living Wildlife & Hostile Mob Entities (detailed voxel anatomy, expressive eyes, smooth gait & hit-flash!)
+    // Physical 3D Collectable Dropped Items (Death Loot & Drops!) + Soft Death Beacon
+    if (world?.droppedItems?.length) {
+      for (let di = 0; di < world.droppedItems.length; di++) {
+        const d = world.droppedItems[di];
+        if (!d?.item) continue;
+        const def = getDef(d.item.id);
+        const col = def?.isBlock ? this._blockApproxColor(d.item.id) : hexToRgb(def?.color || '#ffd954');
+        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.085;
+        const spin = time * 1.9 + di * 0.7;
+        const isRare = Boolean(def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8));
+        pushBox(verts, d.x, d.y + 0.24 + bob, d.z, 0.26, 0.26, 0.26, spin, col);
+        pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, isRare ? 0.14 : 0.09, isRare ? 0.14 : 0.09, isRare ? 0.14 : 0.09, -spin, isRare ? [1.0, 0.88, 0.42] : [0.85, 0.92, 1.0]);
+      }
+      if (world.deathPoint) {
+        const dp = world.deathPoint;
+        const pulse = 0.07 + 0.03 * Math.sin(time * 4.0);
+        pushBox(emVerts, dp.x + 0.5, dp.y + 8.0, dp.z + 0.5, pulse, 16.0, pulse, time * 0.8, [1.0, 0.36, 0.28]);
+      }
+    }
+
+    // Living Wildlife, Villagers, Witches & Hostile Mob Entities (rendered with ultra-smooth renderX/Y/Z/Yaw!)
     for (const e of this.entities) {
       const hurt = e.hurtTimer > 0;
       const tint = (c) => hurt ? [1.0, 0.24, 0.20] : c;
-      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-      const rx = Math.cos(e.yaw), rz = -Math.sin(e.yaw);
-      const ey = e.visualY ?? e.y;
+      const ex = e.renderX ?? e.x;
+      const ey = e.renderY ?? e.visualY ?? e.y;
+      const ez = e.renderZ ?? e.z;
+      const eyaw = e.renderYaw ?? e.yaw;
+      const fx = Math.sin(eyaw), fz = Math.cos(eyaw);
+      const rx = Math.cos(eyaw), rz = -Math.sin(eyaw);
       const strideAmt = Math.min(1.0, (e.speedSmooth ?? 0) / 1.45);
-      const breath = Math.sin(time * 2.5 + e.x * 0.7 + e.z * 0.5) * 0.012;
+      const breath = Math.sin(time * 2.5 + ex * 0.7 + ez * 0.5) * 0.012;
       const walkBob = Math.abs(Math.sin(e.phase)) * 0.042 * strideAmt + breath;
       const lunge = (e.attackAnim || 0) > 0 ? Math.sin((e.attackAnim / 0.28) * Math.PI) * 0.22 : 0;
 
-      // Local-space helper: +right (X), +up (Y), +fwd (Z) aligned cleanly with mob yaw
       const part = (arr, right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
-        pushBox(arr, e.x + rx * right + fx * fwd, ey + up, e.z + rz * right + fz * fwd, sx, sy, sz, e.yaw + yawOff, col);
+        pushBox(arr, ex + rx * right + fx * fwd, ey + up, ez + rz * right + fz * fwd, sx, sy, sz, eyaw + yawOff, col);
       };
       const whiteEye = tint([0.97, 0.97, 0.98]);
       const darkPupil = tint([0.06, 0.06, 0.08]);
 
-      if (e.kind === 'fish') {
+      if (e.kind === 'villager') {
+        // Authentic Minecraft Villager NPC (Tall head, unibrow, emerald eyes, iconic long nose, crossed sleeves & profession robe!)
+        const swing = Math.sin(e.phase) * 0.16 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.04 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.04 * strideAmt;
+        const skin = tint([0.78, 0.56, 0.42]);
+        const skinShade = tint([0.66, 0.44, 0.31]);
+        const brow = tint([0.24, 0.16, 0.10]);
+        const eyeGreen = tint([0.16, 0.72, 0.34]);
+        const robeCol = e.role === 'Blacksmith' ? tint([0.24, 0.26, 0.30])
+          : e.role === 'Alchemist' ? tint([0.48, 0.22, 0.62])
+          : tint([0.56, 0.38, 0.22]);
+        const apronCol = e.role === 'Blacksmith' ? tint([0.15, 0.16, 0.19])
+          : e.role === 'Alchemist' ? tint([0.85, 0.72, 0.24])
+          : tint([0.74, 0.58, 0.34]);
+        const boot = tint([0.22, 0.17, 0.14]);
+        const hy = 1.62 + walkBob;
+
+        // Tall Villager Head + Unibrow + Emerald Eyes + Iconic Protruding Nose!
+        part(verts, 0, hy, 0, 0.44, 0.54, 0.44, skin);
+        part(verts, 0, hy + 0.06, 0.225, 0.36, 0.055, 0.025, brow); // Unibrow
+        part(verts, 0.105, hy - 0.005, 0.224, 0.10, 0.065, 0.024, whiteEye); // Eyes
+        part(verts, -0.105, hy - 0.005, 0.224, 0.10, 0.065, 0.024, whiteEye);
+        part(verts, 0.095, hy - 0.005, 0.236, 0.052, 0.052, 0.020, eyeGreen); // Emerald pupils
+        part(verts, -0.095, hy - 0.005, 0.236, 0.052, 0.052, 0.020, eyeGreen);
+        part(verts, 0, hy - 0.12, 0.27, 0.115, 0.22, 0.13, skinShade); // Classic Villager Nose!
+        // Profession Hat (Farmer wide golden straw hat / Alchemist hood rim)
+        if (e.role === 'Farmer') {
+          part(verts, 0, hy + 0.22, 0, 0.72, 0.06, 0.72, tint([0.88, 0.75, 0.38]));
+          part(verts, 0, hy + 0.31, 0, 0.48, 0.14, 0.48, tint([0.84, 0.70, 0.32]));
+          part(verts, 0, hy + 0.26, 0, 0.50, 0.05, 0.50, tint([0.72, 0.24, 0.18])); // Red hatband
+        } else if (e.role === 'Alchemist') {
+          part(verts, 0, hy + 0.24, 0, 0.50, 0.12, 0.50, robeCol);
+          part(verts, 0, hy + 0.20, 0, 0.52, 0.04, 0.52, apronCol);
+        }
+        // Long Villager Robe + Apron/Sash + Classic Crossed Arms in front of chest!
+        part(verts, 0, 0.94 + walkBob, 0, 0.50, 0.80, 0.30, robeCol);
+        part(verts, 0, 0.86 + walkBob, 0.155, 0.34, 0.62, 0.04, apronCol);
+        part(verts, 0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robeCol); // Upper arms
+        part(verts, -0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robeCol);
+        part(verts, 0, 0.96 + walkBob, 0.24, 0.62, 0.19, 0.19, robeCol); // Iconic crossed forearms!
+        // Legs + boots
+        part(verts, 0.13, 0.30 + liftA, swing, 0.19, 0.46, 0.20, tint([0.28, 0.22, 0.18]));
+        part(verts, -0.13, 0.30 + liftB, -swing, 0.19, 0.46, 0.20, tint([0.28, 0.22, 0.18]));
+        part(verts, 0.13, 0.06 + liftA, swing + 0.02, 0.20, 0.12, 0.23, boot);
+        part(verts, -0.13, 0.06 + liftB, -swing + 0.02, 0.20, 0.12, 0.23, boot);
+      } else if (e.kind === 'witch') {
+        // Authentic Minecraft Swamp Witch (Tall crooked pointed black hat, pale face, warty nose, glowing purple eyes & potion flask!)
+        const swing = Math.sin(e.phase) * 0.16 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.045 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.045 * strideAmt;
+        const skin = tint([0.74, 0.66, 0.58]);
+        const skinDark = tint([0.58, 0.50, 0.44]);
+        const hatBlk = tint([0.11, 0.10, 0.14]);
+        const cloak = tint([0.24, 0.14, 0.36]);
+        const cloakTrim = tint([0.14, 0.46, 0.28]);
+        const hy = 1.62 + walkBob;
+
+        // Head + Glowing Violet Eyes + Protruding Nose with Wart!
+        part(verts, 0, hy, 0, 0.44, 0.52, 0.44, skin);
+        part(verts, 0, hy + 0.06, 0.225, 0.36, 0.05, 0.024, hatBlk);
+        part(verts, 0.105, hy, 0.224, 0.10, 0.065, 0.024, whiteEye);
+        part(verts, -0.105, hy, 0.224, 0.10, 0.065, 0.024, whiteEye);
+        part(emVerts, 0.095, hy, 0.238, 0.05, 0.05, 0.02, hurt ? [1.0, 0.3, 0.2] : [0.76, 0.34, 1.0]);
+        part(emVerts, -0.095, hy, 0.238, 0.05, 0.05, 0.02, hurt ? [1.0, 0.3, 0.2] : [0.76, 0.34, 1.0]);
+        part(verts, 0, hy - 0.11, 0.27, 0.115, 0.22, 0.13, skinDark); // Nose
+        part(verts, 0.04, hy - 0.14, 0.335, 0.045, 0.045, 0.04, tint([0.36, 0.52, 0.26])); // Witch wart!
+
+        // Iconic 3-Tier Pointed Witch Hat with Emerald Band & Gold Buckle!
+        part(verts, 0, hy + 0.25, 0, 0.74, 0.06, 0.74, hatBlk); // Wide brim
+        part(verts, 0, hy + 0.34, -0.02, 0.46, 0.16, 0.46, hatBlk);
+        part(verts, 0, hy + 0.32, -0.01, 0.48, 0.06, 0.48, cloakTrim); // Emerald band
+        part(verts, 0, hy + 0.32, 0.235, 0.10, 0.08, 0.03, tint([0.96, 0.78, 0.22])); // Gold buckle
+        part(verts, 0, hy + 0.52, -0.06, 0.30, 0.22, 0.30, hatBlk); // Mid spire
+        part(verts, 0, hy + 0.70, -0.12, 0.14, 0.18, 0.14, hatBlk); // Crooked tip!
+
+        // Dark Arcane Cloak + Potion Belt + Casting Arm holding Glowing Purple Flask!
+        part(verts, 0, 0.94 + walkBob, 0, 0.50, 0.82, 0.30, cloak);
+        part(verts, 0, 0.74 + walkBob, 0, 0.53, 0.08, 0.33, cloakTrim);
+        part(verts, -0.32, 1.04 + walkBob, 0.06, 0.18, 0.52, 0.20, cloak);
+        part(verts, 0.32, 1.12 + walkBob, 0.22 + lunge, 0.18, 0.18, 0.44, cloak); // Casting arm
+        part(emVerts, 0.32, 1.14 + walkBob, 0.48 + lunge, 0.14, 0.18, 0.14, [0.82, 0.30, 1.0]); // Glowing Potion Flask!
+        // Legs + boots
+        part(verts, 0.13, 0.28 + liftA, swing, 0.19, 0.48, 0.20, tint([0.16, 0.12, 0.22]));
+        part(verts, -0.13, 0.28 + liftB, -swing, 0.19, 0.48, 0.20, tint([0.16, 0.12, 0.22]));
+      } else if (e.kind === 'fish') {
         const wag = Math.sin(e.phase * 2.4) * (0.16 + 0.20 * strideAmt);
         const body = tint(e.color);
         const acc = tint(e.accent || [0.98, 0.96, 0.94]);
-        // Tapered tropical body + vertical stripe + dorsal/pectoral/forked tail fins + side eyes!
         part(verts, 0, 0, 0.02, 0.14, 0.22, 0.38, body);
-        part(verts, 0, 0, 0.22, 0.11, 0.16, 0.10, body); // Snout
-        part(verts, 0, 0, 0.02, 0.152, 0.225, 0.10, acc); // Tropical stripe
-        part(verts, 0, 0.13, -0.02, 0.035, 0.10, 0.24, acc); // Dorsal fin
-        part(verts, 0, -0.12, -0.02, 0.035, 0.07, 0.16, acc); // Ventral fin
-        part(verts, 0.09, -0.03, 0.06, 0.07, 0.08, 0.10, acc, 0.25); // Right pectoral
-        part(verts, -0.09, -0.03, 0.06, 0.07, 0.08, 0.10, acc, -0.25); // Left pectoral
-        part(verts, 0, 0, -0.26, 0.045, 0.22, 0.18, acc, wag); // Wagging tail fin
-        // Crisp eyes on both sides of head
+        part(verts, 0, 0, 0.22, 0.11, 0.16, 0.10, body);
+        part(verts, 0, 0, 0.02, 0.152, 0.225, 0.10, acc);
+        part(verts, 0, 0.13, -0.02, 0.035, 0.10, 0.24, acc);
+        part(verts, 0, -0.12, -0.02, 0.035, 0.07, 0.16, acc);
+        part(verts, 0.09, -0.03, 0.06, 0.07, 0.08, 0.10, acc, 0.25);
+        part(verts, -0.09, -0.03, 0.06, 0.07, 0.08, 0.10, acc, -0.25);
+        part(verts, 0, 0, -0.26, 0.045, 0.22, 0.18, acc, wag);
         part(verts, 0.068, 0.035, 0.16, 0.025, 0.062, 0.062, whiteEye);
         part(verts, -0.068, 0.035, 0.16, 0.025, 0.062, 0.062, whiteEye);
         part(verts, 0.078, 0.035, 0.168, 0.018, 0.036, 0.036, darkPupil);
@@ -1670,17 +1926,16 @@ export class Renderer {
         const slate = tint([0.42, 0.48, 0.56]);
         const tip = tint([0.16, 0.18, 0.22]);
         const beak = tint([0.96, 0.72, 0.18]);
-        // Body, head, golden beak, eyes, fanned tail & 2-segment wings with dark wingtips
         part(verts, 0, lift, 0, 0.28, 0.20, 0.52, white);
-        part(verts, 0, lift + 0.06, -0.02, 0.26, 0.10, 0.36, slate); // Mantle back
-        part(verts, 0, lift + 0.07, 0.30, 0.20, 0.18, 0.22, white); // Head
-        part(verts, 0, lift + 0.04, 0.47, 0.08, 0.06, 0.16, beak); // Beak
-        part(verts, 0.102, lift + 0.10, 0.34, 0.02, 0.045, 0.045, darkPupil); // Right eye
-        part(verts, -0.102, lift + 0.10, 0.34, 0.02, 0.045, 0.045, darkPupil); // Left eye
-        part(verts, 0, lift + 0.02, -0.34, 0.26, 0.05, 0.20, white); // Tail fan
-        part(verts, 0.34, lift + flap * 0.65, 0.02, 0.42, 0.068, 0.26, white); // Inner wings
+        part(verts, 0, lift + 0.06, -0.02, 0.26, 0.10, 0.36, slate);
+        part(verts, 0, lift + 0.07, 0.30, 0.20, 0.18, 0.22, white);
+        part(verts, 0, lift + 0.04, 0.47, 0.08, 0.06, 0.16, beak);
+        part(verts, 0.102, lift + 0.10, 0.34, 0.02, 0.045, 0.045, darkPupil);
+        part(verts, -0.102, lift + 0.10, 0.34, 0.02, 0.045, 0.045, darkPupil);
+        part(verts, 0, lift + 0.02, -0.34, 0.26, 0.05, 0.20, white);
+        part(verts, 0.34, lift + flap * 0.65, 0.02, 0.42, 0.068, 0.26, white);
         part(verts, -0.34, lift + flap * 0.65, 0.02, 0.42, 0.068, 0.26, white);
-        part(verts, 0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip); // Connected wingtips
+        part(verts, 0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip);
         part(verts, -0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip);
       } else if (e.kind === 'zombie') {
         const swing = Math.sin(e.phase) * 0.19 * strideAmt;
@@ -1695,26 +1950,23 @@ export class Renderer {
         const pants = tint([0.22, 0.23, 0.44]);
         const boot = tint([0.16, 0.15, 0.18]);
         const hy = 1.57 + walkBob;
-        // Head + hair cap + furrowed brow + deep-set glowing eyes + nose + snarling mouth
         part(verts, 0, hy, lunge * 0.3, 0.46, 0.46, 0.46, skin);
         part(verts, 0, hy + 0.20, lunge * 0.3 - 0.02, 0.48, 0.10, 0.48, hair);
-        part(verts, 0, hy + 0.09, lunge * 0.3 + 0.235, 0.38, 0.05, 0.03, skinDark); // Brow ridge
-        part(verts, 0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil); // Eye sockets
+        part(verts, 0, hy + 0.09, lunge * 0.3 + 0.235, 0.38, 0.05, 0.03, skinDark);
+        part(verts, 0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil);
         part(verts, -0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil);
-        part(emVerts, 0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]); // Glowing pupils
+        part(emVerts, 0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]);
         part(emVerts, -0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]);
-        part(verts, 0, hy - 0.035, lunge * 0.3 + 0.236, 0.075, 0.055, 0.025, skinDark); // Nose
-        part(verts, 0, hy - 0.11, lunge * 0.3 + 0.236, 0.19, 0.055, 0.025, tint([0.14, 0.22, 0.13])); // Mouth
-        // Tunic torso + dark belt + sleeves + outstretched lunge arms + hands
+        part(verts, 0, hy - 0.035, lunge * 0.3 + 0.236, 0.075, 0.055, 0.025, skinDark);
+        part(verts, 0, hy - 0.11, lunge * 0.3 + 0.236, 0.19, 0.055, 0.025, tint([0.14, 0.22, 0.13]));
         part(verts, 0, 1.00 + walkBob, 0, 0.50, 0.66, 0.28, shirt);
         part(verts, 0, 0.72 + walkBob, 0, 0.52, 0.09, 0.30, belt);
-        part(verts, 0.34, 1.22 + walkBob + armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt); // Sleeves
+        part(verts, 0.34, 1.22 + walkBob + armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt);
         part(verts, -0.34, 1.22 + walkBob - armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt);
-        part(verts, 0.34, 1.20 + walkBob + armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin); // Forearms
+        part(verts, 0.34, 1.20 + walkBob + armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin);
         part(verts, -0.34, 1.20 + walkBob - armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin);
-        part(verts, 0.34, 1.20 + walkBob + armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark); // Hands
+        part(verts, 0.34, 1.20 + walkBob + armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark);
         part(verts, -0.34, 1.20 + walkBob - armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark);
-        // Legs + boots
         part(verts, 0.13, 0.38 + liftA, swing, 0.20, 0.56, 0.22, pants);
         part(verts, -0.13, 0.38 + liftB, -swing, 0.20, 0.56, 0.22, pants);
         part(verts, 0.13, 0.08 + liftA, swing + 0.02, 0.21, 0.16, 0.25, boot);
@@ -1728,28 +1980,24 @@ export class Renderer {
         const boneShade = tint([0.74, 0.73, 0.68]);
         const bowWood = tint([0.52, 0.34, 0.16]);
         const hy = 1.57 + walkBob;
-        // Sculpted skull + deep black eye sockets + faint soul glint + nasal cavity + teeth jaw
         part(verts, 0, hy, lunge * 0.25, 0.44, 0.44, 0.44, bone);
         part(verts, 0.105, hy + 0.025, lunge * 0.25 + 0.224, 0.11, 0.09, 0.03, darkPupil);
         part(verts, -0.105, hy + 0.025, lunge * 0.25 + 0.224, 0.11, 0.09, 0.03, darkPupil);
         part(emVerts, 0.105, hy + 0.025, lunge * 0.25 + 0.234, 0.032, 0.032, 0.016, hurt ? [1.0, 0.3, 0.2] : [0.70, 0.88, 1.0]);
         part(emVerts, -0.105, hy + 0.025, lunge * 0.25 + 0.234, 0.032, 0.032, 0.016, hurt ? [1.0, 0.3, 0.2] : [0.70, 0.88, 1.0]);
-        part(verts, 0, hy - 0.045, lunge * 0.25 + 0.224, 0.065, 0.055, 0.03, tint([0.16, 0.16, 0.18])); // Nasal cavity
-        part(verts, 0, hy - 0.13, lunge * 0.25 + 0.224, 0.24, 0.048, 0.03, tint([0.14, 0.14, 0.15])); // Grinning jaw
-        // Anatomical spine, 3 distinct rib bars, shoulder collar & pelvis
-        part(verts, 0, 1.02 + walkBob, -0.02, 0.11, 0.66, 0.11, boneShade); // Spine
-        part(verts, 0, 1.24 + walkBob, 0.01, 0.44, 0.075, 0.20, bone); // Rib 1 / Collar
-        part(verts, 0, 1.10 + walkBob, 0.02, 0.40, 0.065, 0.21, bone); // Rib 2
-        part(verts, 0, 0.96 + walkBob, 0.02, 0.36, 0.065, 0.19, bone); // Rib 3
-        part(verts, 0, 0.72 + walkBob, 0, 0.38, 0.10, 0.20, boneShade); // Pelvis
-        // Bony arms + sculpted wooden bow held forward
+        part(verts, 0, hy - 0.045, lunge * 0.25 + 0.224, 0.065, 0.055, 0.03, tint([0.16, 0.16, 0.18]));
+        part(verts, 0, hy - 0.13, lunge * 0.25 + 0.224, 0.24, 0.048, 0.03, tint([0.14, 0.14, 0.15]));
+        part(verts, 0, 1.02 + walkBob, -0.02, 0.11, 0.66, 0.11, boneShade);
+        part(verts, 0, 1.24 + walkBob, 0.01, 0.44, 0.075, 0.20, bone);
+        part(verts, 0, 1.10 + walkBob, 0.02, 0.40, 0.065, 0.21, bone);
+        part(verts, 0, 0.96 + walkBob, 0.02, 0.36, 0.065, 0.19, bone);
+        part(verts, 0, 0.72 + walkBob, 0, 0.38, 0.10, 0.20, boneShade);
         part(verts, 0.29, 1.18 + walkBob + armSway, 0.28 + lunge, 0.105, 0.105, 0.56, bone);
         part(verts, -0.29, 1.18 + walkBob - armSway, 0.26 + lunge, 0.105, 0.105, 0.54, bone);
-        part(verts, 0.30, 1.20 + walkBob + armSway, 0.62 + lunge, 0.045, 0.42, 0.05, bowWood); // Bow grip
-        part(verts, 0.30, 1.44 + walkBob + armSway, 0.55 + lunge, 0.04, 0.16, 0.05, bowWood); // Upper bow limb
-        part(verts, 0.30, 0.96 + walkBob + armSway, 0.55 + lunge, 0.04, 0.16, 0.05, bowWood); // Lower bow limb
-        part(verts, 0.30, 1.20 + walkBob + armSway, 0.50 + lunge, 0.016, 0.58, 0.016, whiteEye); // Bowstring
-        // Femur legs + feet
+        part(verts, 0.30, 1.20 + walkBob + armSway, 0.62 + lunge, 0.045, 0.42, 0.05, bowWood);
+        part(verts, 0.30, 1.44 + walkBob + armSway, 0.55 + lunge, 0.04, 0.16, 0.05, bowWood);
+        part(verts, 0.30, 0.96 + walkBob + armSway, 0.55 + lunge, 0.04, 0.16, 0.05, bowWood);
+        part(verts, 0.30, 1.20 + walkBob + armSway, 0.50 + lunge, 0.016, 0.58, 0.016, whiteEye);
         part(verts, 0.12, 0.35 + liftA, swing, 0.11, 0.66, 0.11, bone);
         part(verts, -0.12, 0.35 + liftB, -swing, 0.11, 0.66, 0.11, bone);
         part(verts, 0.12, 0.04 + liftA, swing + 0.04, 0.12, 0.07, 0.18, boneShade);
@@ -1759,14 +2007,12 @@ export class Renderer {
         const bandCol = tint([0.11, 0.10, 0.14]);
         const legCol = tint([0.14, 0.13, 0.17]);
         const by = walkBob * 0.6;
-        // 3-part arachnid anatomy: head, narrow waist, banded abdomen + dark mandibles + 8 glowing crimson eyes!
-        part(verts, 0, 0.44 + by, 0.36 + lunge, 0.42, 0.36, 0.38, bodyCol); // Head
-        part(verts, 0, 0.42 + by, 0.04 + lunge * 0.5, 0.32, 0.28, 0.28, bandCol); // Thorax waist
-        part(verts, 0, 0.50 + by, -0.44, 0.64, 0.48, 0.68, bodyCol); // Abdomen
-        part(verts, 0, 0.52 + by, -0.44, 0.66, 0.14, 0.20, bandCol); // Abdomen stripe
-        part(verts, 0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol); // Fangs
+        part(verts, 0, 0.44 + by, 0.36 + lunge, 0.42, 0.36, 0.38, bodyCol);
+        part(verts, 0, 0.42 + by, 0.04 + lunge * 0.5, 0.32, 0.28, 0.28, bandCol);
+        part(verts, 0, 0.50 + by, -0.44, 0.64, 0.48, 0.68, bodyCol);
+        part(verts, 0, 0.52 + by, -0.44, 0.66, 0.14, 0.20, bandCol);
+        part(verts, 0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol);
         part(verts, -0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol);
-        // 8 Glowing deep-crimson eyes (2 large main + 2 outer + 4 lower micro-eyes)
         const eyeRed = [0.88, 0.015, 0.015];
         part(emVerts, 0.075, 0.49 + by, 0.56 + lunge, 0.075, 0.075, 0.04, eyeRed);
         part(emVerts, -0.075, 0.49 + by, 0.56 + lunge, 0.075, 0.075, 0.04, eyeRed);
@@ -1776,7 +2022,6 @@ export class Renderer {
         part(emVerts, -0.052, 0.40 + by, 0.56 + lunge, 0.042, 0.042, 0.035, eyeRed);
         part(emVerts, 0.132, 0.40 + by, 0.555 + lunge, 0.042, 0.042, 0.035, eyeRed);
         part(emVerts, -0.132, 0.40 + by, 0.555 + lunge, 0.042, 0.042, 0.035, eyeRed);
-        // 8 Two-segment articulated arched legs (4 per side)
         const legZ = [0.24, 0.06, -0.14, -0.34];
         for (let li = 0; li < 4; li++) {
           const ph = e.phase * 1.6 + li * 1.45;
@@ -1784,10 +2029,8 @@ export class Renderer {
           const skL = -skR;
           const sfR = Math.cos(ph) * 0.06 * strideAmt;
           const z0 = legZ[li];
-          // Right femur + tibia
           part(verts, 0.40, 0.46 + skR * 0.5, z0 + sfR, 0.38, 0.09, 0.09, legCol);
           part(verts, 0.64, 0.24 + skR, z0 + sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
-          // Left femur + tibia
           part(verts, -0.40, 0.46 + skL * 0.5, z0 - sfR, 0.38, 0.09, 0.09, legCol);
           part(verts, -0.64, 0.24 + skL, z0 - sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
         }
@@ -1802,24 +2045,21 @@ export class Renderer {
         const hoof = tint([0.16, 0.14, 0.14]);
         const by = 0.72 + walkBob;
         const hy = 0.92 + walkBob * 1.15;
-        // Fluffy thick wool body + crest + neck ruff + wool tail
         part(verts, 0, by, 0, 0.68, 0.56, 1.02, wool);
         part(verts, 0, by + 0.28, 0.02, 0.54, 0.11, 0.82, woolAlt);
         part(verts, 0, by + 0.12, 0.44, 0.46, 0.40, 0.22, wool);
         part(verts, 0, by + 0.10, -0.54, 0.18, 0.18, 0.16, woolAlt);
-        // Face + woolly forehead crown + ears + pink nose/muzzle + crisp white-and-black eyes!
         part(verts, 0, hy, 0.64, 0.34, 0.34, 0.40, face);
-        part(verts, 0, hy + 0.16, 0.58, 0.36, 0.10, 0.32, wool); // Forehead tuft
-        part(verts, 0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face); // Ears
+        part(verts, 0, hy + 0.16, 0.58, 0.36, 0.10, 0.32, wool);
+        part(verts, 0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face);
         part(verts, -0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face);
-        part(verts, 0, hy - 0.08, 0.84, 0.22, 0.14, 0.07, muzzle); // Muzzle
-        part(verts, 0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil); // Nostrils
+        part(verts, 0, hy - 0.08, 0.84, 0.22, 0.14, 0.07, muzzle);
+        part(verts, 0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil);
         part(verts, -0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil);
-        part(verts, 0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye); // Eyes
+        part(verts, 0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye);
         part(verts, -0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye);
-        part(verts, 0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil); // Pupils
+        part(verts, 0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil);
         part(verts, -0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil);
-        // 4 Legs: woolly thighs + dark shins + hooves
         const legs = [[0.19, 0.28 + legSwing, liftA], [-0.19, 0.28 - legSwing, liftB], [0.19, -0.28 - legSwing, liftB], [-0.19, -0.28 + legSwing, liftA]];
         for (const [lx, lz, lf] of legs) {
           part(verts, lx, 0.42 + lf, lz, 0.17, 0.16, 0.17, woolAlt);
@@ -1838,31 +2078,28 @@ export class Renderer {
         const hoof = tint([0.15, 0.13, 0.12]);
         const by = 0.76 + walkBob;
         const hy = 0.98 + walkBob * 1.15;
-        // Muscular body + spotted patches + udder + swishing tail
         part(verts, 0, by, 0, 0.68, 0.56, 1.10, hide);
         part(verts, 0.06, by + 0.06, 0.10, 0.70, 0.28, 0.40, patch);
         part(verts, -0.08, by + 0.02, -0.28, 0.70, 0.24, 0.30, patch);
         part(verts, 0, by - 0.30, -0.22, 0.26, 0.10, 0.26, udder);
-        part(verts, 0, by - 0.06, -0.60, 0.07, 0.36, 0.07, hide, Math.sin(time * 3.0 + e.x) * 0.22);
+        part(verts, 0, by - 0.06, -0.60, 0.07, 0.36, 0.07, hide, Math.sin(time * 3.0 + ex) * 0.22);
         part(verts, 0, by - 0.24, -0.61, 0.10, 0.12, 0.10, hoof);
-        // Sculpted cow head + cream forehead blaze + curved ivory horns + ears + pale muzzle + nostrils + eyes!
         part(verts, 0, hy, 0.68, 0.40, 0.38, 0.38, hide);
-        part(verts, 0, hy + 0.08, 0.874, 0.11, 0.14, 0.025, patch); // Forehead blaze
-        part(verts, 0, hy - 0.09, 0.91, 0.32, 0.18, 0.13, muzzle); // Broad muzzle
-        part(verts, 0.085, hy - 0.06, 0.98, 0.048, 0.045, 0.025, darkPupil); // Nostrils
+        part(verts, 0, hy + 0.08, 0.874, 0.11, 0.14, 0.025, patch);
+        part(verts, 0, hy - 0.09, 0.91, 0.32, 0.18, 0.13, muzzle);
+        part(verts, 0.085, hy - 0.06, 0.98, 0.048, 0.045, 0.025, darkPupil);
         part(verts, -0.085, hy - 0.06, 0.98, 0.048, 0.045, 0.025, darkPupil);
-        part(verts, 0, hy - 0.145, 0.975, 0.17, 0.026, 0.02, tint([0.32, 0.22, 0.22])); // Mouth line
-        part(verts, 0.14, hy + 0.035, 0.875, 0.095, 0.072, 0.03, whiteEye); // Eyes
+        part(verts, 0, hy - 0.145, 0.975, 0.17, 0.026, 0.02, tint([0.32, 0.22, 0.22]));
+        part(verts, 0.14, hy + 0.035, 0.875, 0.095, 0.072, 0.03, whiteEye);
         part(verts, -0.14, hy + 0.035, 0.875, 0.095, 0.072, 0.03, whiteEye);
-        part(verts, 0.155, hy + 0.032, 0.888, 0.052, 0.054, 0.025, darkPupil); // Pupils
+        part(verts, 0.155, hy + 0.032, 0.888, 0.052, 0.054, 0.025, darkPupil);
         part(verts, -0.155, hy + 0.032, 0.888, 0.052, 0.054, 0.025, darkPupil);
-        part(verts, 0.22, hy + 0.18, 0.68, 0.065, 0.11, 0.065, horn); // Horns
+        part(verts, 0.22, hy + 0.18, 0.68, 0.065, 0.11, 0.065, horn);
         part(verts, -0.22, hy + 0.18, 0.68, 0.065, 0.11, 0.065, horn);
         part(verts, 0.24, hy + 0.26, 0.71, 0.05, 0.09, 0.05, horn);
         part(verts, -0.24, hy + 0.26, 0.71, 0.05, 0.09, 0.05, horn);
-        part(verts, 0.25, hy + 0.06, 0.62, 0.12, 0.07, 0.10, hide); // Ears
+        part(verts, 0.25, hy + 0.06, 0.62, 0.12, 0.07, 0.10, hide);
         part(verts, -0.25, hy + 0.06, 0.62, 0.12, 0.07, 0.10, hide);
-        // 4 Legs + dark hooves
         const legs = [[0.20, 0.34 + legSwing, liftA], [-0.20, 0.34 - legSwing, liftB], [0.20, -0.34 - legSwing, liftB], [-0.20, -0.34 + legSwing, liftA]];
         for (const [lx, lz, lf] of legs) {
           part(verts, lx, 0.28 + lf, lz, 0.15, 0.42, 0.15, hide);
@@ -1878,28 +2115,24 @@ export class Renderer {
         const hoof = tint([0.52, 0.30, 0.32]);
         const by = 0.56 + walkBob;
         const hy = 0.70 + walkBob * 1.15;
-        // Body + curly tail
         part(verts, 0, by, 0, 0.58, 0.46, 0.90, pink);
         part(verts, 0, by + 0.06, -0.49, 0.10, 0.10, 0.10, pinkDeep);
-        // Head + protruding snout + 2 nostrils + floppy ears + classic wide-set pig eyes!
         part(verts, 0, hy, 0.54, 0.40, 0.38, 0.38, pink);
-        part(verts, 0, hy - 0.07, 0.78, 0.22, 0.15, 0.12, pinkDeep); // Snout
-        part(verts, 0.056, hy - 0.065, 0.845, 0.042, 0.052, 0.025, nostrilCol); // Nostrils
+        part(verts, 0, hy - 0.07, 0.78, 0.22, 0.15, 0.12, pinkDeep);
+        part(verts, 0.056, hy - 0.065, 0.845, 0.042, 0.052, 0.025, nostrilCol);
         part(verts, -0.056, hy - 0.065, 0.845, 0.042, 0.052, 0.025, nostrilCol);
-        part(verts, 0.135, hy + 0.045, 0.735, 0.095, 0.07, 0.03, whiteEye); // Eyes
+        part(verts, 0.135, hy + 0.045, 0.735, 0.095, 0.07, 0.03, whiteEye);
         part(verts, -0.135, hy + 0.045, 0.735, 0.095, 0.07, 0.03, whiteEye);
-        part(verts, 0.158, hy + 0.045, 0.748, 0.048, 0.054, 0.025, darkPupil); // Pupils
+        part(verts, 0.158, hy + 0.045, 0.748, 0.048, 0.054, 0.025, darkPupil);
         part(verts, -0.158, hy + 0.045, 0.748, 0.048, 0.054, 0.025, darkPupil);
-        part(verts, 0.22, hy + 0.13, 0.54, 0.10, 0.10, 0.12, pinkDeep); // Ears
+        part(verts, 0.22, hy + 0.13, 0.54, 0.10, 0.10, 0.12, pinkDeep);
         part(verts, -0.22, hy + 0.13, 0.54, 0.10, 0.10, 0.12, pinkDeep);
-        // 4 Short sturdy legs + hooves
         const legs = [[0.17, 0.28 + legSwing, liftA], [-0.17, 0.28 - legSwing, liftB], [0.17, -0.28 - legSwing, liftB], [-0.17, -0.28 + legSwing, liftA]];
         for (const [lx, lz, lf] of legs) {
           part(verts, lx, 0.20 + lf, lz, 0.15, 0.28, 0.15, pink);
           part(verts, lx, 0.04 + lf, lz, 0.155, 0.08, 0.155, hoof);
         }
       } else {
-        // Forest Deer (slender chestnut body, cream belly & spots, upright neck, muzzle, expressive eyes, ears & branching antlers!)
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -1910,32 +2143,26 @@ export class Renderer {
         const hoof = tint([0.16, 0.14, 0.13]);
         const by = 0.80 + walkBob;
         const hy = 1.26 + walkBob * 1.15;
-        // Graceful body + cream belly + subtle fawn spots + white tail
         part(verts, 0, by, 0, 0.46, 0.44, 0.98, coat);
         part(verts, 0, by - 0.19, 0, 0.38, 0.12, 0.82, cream);
-        part(verts, 0.235, by + 0.08, -0.10, 0.025, 0.08, 0.10, cream); // Fawn spots
+        part(verts, 0.235, by + 0.08, -0.10, 0.025, 0.08, 0.10, cream);
         part(verts, -0.235, by + 0.08, -0.10, 0.025, 0.08, 0.10, cream);
         part(verts, 0.235, by + 0.04, -0.28, 0.025, 0.07, 0.08, cream);
         part(verts, -0.235, by + 0.04, -0.28, 0.025, 0.07, 0.08, cream);
-        part(verts, 0, by + 0.08, -0.53, 0.13, 0.18, 0.12, cream); // White tail
-        // Upright slender neck + cream throat
+        part(verts, 0, by + 0.08, -0.53, 0.13, 0.18, 0.12, cream);
         part(verts, 0, by + 0.26, 0.40, 0.22, 0.38, 0.24, coat);
         part(verts, 0, by + 0.24, 0.51, 0.14, 0.28, 0.05, cream);
-        // Sculpted deer head + tapered snout + black nose + expressive eyes (visible front & side!) + ears + branching antlers
         part(verts, 0, hy, 0.52, 0.28, 0.26, 0.34, coat);
-        part(verts, 0, hy - 0.05, 0.74, 0.18, 0.15, 0.18, coatDark); // Snout
-        part(verts, 0, hy - 0.03, 0.835, 0.10, 0.07, 0.045, darkPupil); // Black nose
-        // Expressive eyes on front-corners of head with white sparkle highlight
+        part(verts, 0, hy - 0.05, 0.74, 0.18, 0.15, 0.18, coatDark);
+        part(verts, 0, hy - 0.03, 0.835, 0.10, 0.07, 0.045, darkPupil);
         part(verts, 0.12, hy + 0.035, 0.675, 0.072, 0.068, 0.068, darkPupil);
         part(verts, -0.12, hy + 0.035, 0.675, 0.072, 0.068, 0.068, darkPupil);
-        part(verts, 0.142, hy + 0.05, 0.692, 0.035, 0.032, 0.035, whiteEye); // Eye sparkle
+        part(verts, 0.142, hy + 0.05, 0.692, 0.035, 0.032, 0.035, whiteEye);
         part(verts, -0.142, hy + 0.05, 0.692, 0.035, 0.032, 0.035, whiteEye);
-        // Alert ears with cream inner ear
         part(verts, 0.18, hy + 0.14, 0.44, 0.10, 0.14, 0.07, coatDark);
         part(verts, -0.18, hy + 0.14, 0.44, 0.10, 0.14, 0.07, coatDark);
         part(verts, 0.18, hy + 0.13, 0.47, 0.06, 0.09, 0.03, cream);
         part(verts, -0.18, hy + 0.13, 0.47, 0.06, 0.09, 0.03, cream);
-        // Branching 2-tier antlers
         part(verts, 0.10, hy + 0.20, 0.50, 0.045, 0.16, 0.045, antler);
         part(verts, -0.10, hy + 0.20, 0.50, 0.045, 0.16, 0.045, antler);
         part(verts, 0.19, hy + 0.30, 0.51, 0.18, 0.045, 0.045, antler);
@@ -1944,7 +2171,6 @@ export class Renderer {
         part(verts, -0.27, hy + 0.39, 0.52, 0.04, 0.16, 0.04, antler);
         part(verts, 0.16, hy + 0.38, 0.56, 0.038, 0.13, 0.038, antler);
         part(verts, -0.16, hy + 0.38, 0.56, 0.038, 0.13, 0.038, antler);
-        // 4 Slender legs + hooves
         const legs = [[0.15, 0.32 + legSwing, liftA], [-0.15, 0.32 - legSwing, liftB], [0.15, -0.32 - legSwing, liftB], [-0.15, -0.32 + legSwing, liftA]];
         for (const [lx, lz, lf] of legs) {
           part(verts, lx, 0.32 + lf, lz, 0.11, 0.50, 0.11, coatDark);
@@ -1953,26 +2179,138 @@ export class Renderer {
       }
     }
 
-    // Detailed third-person explorer avatar (with hair, eyes, sleeves, belt & legs!)
+    // Authentic Minecraft Third-Person Character Model (viewed from behind!)
+    // Articulated walking limbs, punch/mine swing, layered hair, 3D Equipped Armor & 3D Held Tool/Block!
     if (thirdPerson) {
       const fy = playerPos[1] - 1.62;
       const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
       const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
-      const pPart = (right, up, fwd, sx, sy, sz, col) => {
-        pushBox(verts, playerPos[0] + prx * right + pfx * fwd, fy + up, playerPos[2] + prz * right + pfz * fwd, sx, sy, sz, playerYaw, col);
+      const stride = Math.min(1.0, moveSpeed / 4.2);
+      const limbSwing = Math.sin(walkBob) * 0.22 * stride;
+      const legLiftL = Math.max(0, Math.sin(walkBob)) * 0.055 * stride;
+      const legLiftR = Math.max(0, -Math.sin(walkBob)) * 0.055 * stride;
+      const bodyBob = Math.abs(Math.sin(walkBob)) * 0.038 * stride;
+      const punch = Math.sin(swingProg * Math.PI);
+
+      const pPart = (arr, right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
+        pushBox(arr, playerPos[0] + prx * right + pfx * fwd, fy + up, playerPos[2] + prz * right + pfz * fwd, sx, sy, sz, playerYaw + yawOff, col);
       };
-      pPart(0, 1.56, 0, 0.46, 0.46, 0.46, [0.88, 0.72, 0.58]); // Head
-      pPart(0, 1.76, -0.02, 0.48, 0.11, 0.48, [0.24, 0.16, 0.10]); // Hair
-      pPart(0.105, 1.58, 0.234, 0.095, 0.065, 0.025, [0.97, 0.97, 0.98]); // Eyes
-      pPart(-0.105, 1.58, 0.234, 0.095, 0.065, 0.025, [0.97, 0.97, 0.98]);
-      pPart(0.095, 1.58, 0.244, 0.048, 0.052, 0.02, [0.16, 0.36, 0.62]); // Blue pupils
-      pPart(-0.095, 1.58, 0.244, 0.048, 0.052, 0.02, [0.16, 0.36, 0.62]);
-      pPart(0, 1.02, 0, 0.50, 0.66, 0.28, [0.16, 0.48, 0.60]); // Tunic
-      pPart(0, 0.72, 0, 0.52, 0.08, 0.30, [0.26, 0.18, 0.12]); // Belt
-      pPart(0.34, 1.04, 0, 0.18, 0.60, 0.20, [0.16, 0.48, 0.60]); // Arms
-      pPart(-0.34, 1.04, 0, 0.18, 0.60, 0.20, [0.16, 0.48, 0.60]);
-      pPart(0.13, 0.36, 0, 0.20, 0.66, 0.22, [0.24, 0.26, 0.36]); // Legs
-      pPart(-0.13, 0.36, 0, 0.20, 0.66, 0.22, [0.24, 0.26, 0.36]);
+
+      const armorTierColor = (piece) => {
+        if (!piece) return null;
+        const def = ITEMS[piece.id];
+        if (!def) return null;
+        return { main: hexToRgb(def.color), trim: hexToRgb(def.accent) };
+      };
+      const helmCol = armorTierColor(armor?.helmet);
+      const chestCol = armorTierColor(armor?.chestplate);
+      const legsCol = armorTierColor(armor?.leggings);
+      const bootsCol = armorTierColor(armor?.boots);
+
+      if (!isInvisible) {
+        const skin = [0.87, 0.70, 0.56];
+        const hair = [0.24, 0.16, 0.10];
+        const hairHi = [0.32, 0.22, 0.14];
+        const shirt = [0.12, 0.54, 0.62];
+        const shirtShade = [0.09, 0.44, 0.52];
+        const pants = [0.22, 0.24, 0.48];
+        const boots = [0.26, 0.24, 0.25];
+        const hy = 1.56 + bodyBob;
+
+        // Head + Full Wrapped Back/Side Minecraft Hair + Expressive Face
+        pPart(verts, 0, hy, 0, 0.46, 0.46, 0.46, skin);
+        pPart(verts, 0, hy + 0.185, -0.01, 0.48, 0.12, 0.48, hair);       // Hair crown
+        pPart(verts, 0, hy + 0.02, -0.22, 0.475, 0.34, 0.06, hair);        // Full back hair (seen from behind!)
+        pPart(verts, 0, hy - 0.10, -0.222, 0.36, 0.11, 0.055, hairHi);     // Hair nape layer
+        pPart(verts, 0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);    // Sideburns
+        pPart(verts, -0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
+        // Eyes + mouth (visible when looking from front/side)
+        pPart(verts, 0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
+        pPart(verts, -0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
+        pPart(verts, 0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
+        pPart(verts, -0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
+        pPart(verts, 0, hy - 0.11, 0.234, 0.14, 0.042, 0.02, [0.58, 0.36, 0.28]);
+
+        // Classic Minecraft Steve Torso + Collar + Belt + Brass Buckle
+        pPart(verts, 0, 1.01 + bodyBob, 0, 0.48, 0.64, 0.26, shirt);
+        pPart(verts, 0, 1.31 + bodyBob, -0.01, 0.32, 0.06, 0.27, shirtShade);
+        pPart(verts, 0, 0.72 + bodyBob, 0, 0.50, 0.08, 0.28, [0.24, 0.17, 0.12]);
+        pPart(verts, 0, 0.72 + bodyBob, 0.145, 0.12, 0.075, 0.02, [0.92, 0.76, 0.26]);
+
+        // Left Arm (short teal sleeve + skin forearm swinging smoothly opposite right leg!)
+        pPart(verts, -0.34, 1.18 + bodyBob, -limbSwing * 0.7, 0.20, 0.26, 0.21, shirt);
+        pPart(verts, -0.34, 0.88 + bodyBob, -limbSwing * 1.15, 0.185, 0.36, 0.19, skin);
+
+        // Right Arm (swings forward cleanly when walking OR punching/mining!)
+        const rArmFwd = limbSwing * 1.05 + punch * 0.38;
+        const rArmUp = punch * 0.18;
+        pPart(verts, 0.34, 1.18 + bodyBob + rArmUp * 0.3, rArmFwd * 0.6, 0.20, 0.26, 0.21, shirt);
+        pPart(verts, 0.34, 0.88 + bodyBob + rArmUp, rArmFwd, 0.185, 0.36, 0.19, skin);
+
+        // Articulated Legs + Sturdy Boots!
+        pPart(verts, -0.125, 0.42 + legLiftL, limbSwing, 0.21, 0.50, 0.22, pants);
+        pPart(verts, 0.125, 0.42 + legLiftR, -limbSwing, 0.21, 0.50, 0.22, pants);
+        pPart(verts, -0.125, 0.10 + legLiftL, limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
+        pPart(verts, 0.125, 0.10 + legLiftR, -limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
+      } else {
+        // Subtle floating ghostly shimmer motes while Invisible!
+        pPart(emVerts, Math.sin(time * 3) * 0.28, 1.2 + Math.cos(time * 2.5) * 0.2, Math.cos(time * 3) * 0.28, 0.07, 0.07, 0.07, [0.78, 0.88, 1.0]);
+      }
+
+      // 3D Equipped Armor Plates rendered cleanly on the character (visible even when checking gear from behind!)
+      const hy = 1.56 + bodyBob;
+      if (helmCol) {
+        pPart(verts, 0, hy + 0.21, 0, 0.53, 0.13, 0.53, helmCol.main);
+        pPart(verts, 0, hy + 0.04, -0.255, 0.53, 0.38, 0.06, helmCol.main);
+        pPart(verts, 0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
+        pPart(verts, -0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
+        pPart(verts, 0, hy + 0.12, 0.255, 0.53, 0.14, 0.06, helmCol.trim);
+      }
+      if (chestCol) {
+        const rArmFwd = limbSwing * 1.05 + punch * 0.38;
+        pPart(verts, 0, 1.03 + bodyBob, 0, 0.55, 0.64, 0.33, chestCol.main);
+        pPart(verts, 0, 1.03 + bodyBob, -0.165, 0.44, 0.48, 0.03, chestCol.trim);
+        pPart(verts, -0.35, 1.21 + bodyBob, -limbSwing * 0.65, 0.25, 0.26, 0.26, chestCol.trim);
+        pPart(verts, 0.35, 1.21 + bodyBob + punch * 0.08, rArmFwd * 0.6, 0.25, 0.26, 0.26, chestCol.trim);
+      }
+      if (legsCol) {
+        pPart(verts, 0, 0.70 + bodyBob, 0, 0.53, 0.14, 0.31, legsCol.trim);
+        pPart(verts, -0.125, 0.45 + legLiftL, limbSwing, 0.25, 0.44, 0.26, legsCol.main);
+        pPart(verts, 0.125, 0.45 + legLiftR, -limbSwing, 0.25, 0.44, 0.26, legsCol.main);
+      }
+      if (bootsCol) {
+        pPart(verts, -0.125, 0.11 + legLiftL, limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
+        pPart(verts, 0.125, 0.11 + legLiftR, -limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
+      }
+
+      // 3D Held Tool / Block / Potion visible in the character's right hand!
+      if (heldItem) {
+        const hDef = getDef(heldItem.id);
+        const hx = 0.37;
+        const hyH = 0.78 + bodyBob + punch * 0.22;
+        const hzH = 0.22 + limbSwing * 1.1 + punch * 0.46;
+        if (hDef?.isBlock) {
+          const bc = this._blockApproxColor(heldItem.id);
+          if (hDef.id === B.TORCH) {
+            pPart(verts, hx, hyH + 0.12, hzH + 0.06, 0.07, 0.36, 0.07, [0.55, 0.36, 0.18]);
+            pPart(emVerts, hx, hyH + 0.32, hzH + 0.06, 0.11, 0.11, 0.11, [1.0, 0.78, 0.24]);
+          } else {
+            pPart(verts, hx, hyH + 0.05, hzH + 0.08, 0.22, 0.22, 0.22, bc, 0.4);
+          }
+        } else if (hDef?.toolType) {
+          const tc = hexToRgb(hDef.color);
+          pPart(verts, hx, hyH + 0.12, hzH + 0.12, 0.055, 0.42, 0.055, [0.48, 0.30, 0.14]);
+          if (hDef.toolType === 'pickaxe') {
+            pPart(verts, hx, hyH + 0.32, hzH + 0.12, 0.07, 0.08, 0.34, tc);
+          } else if (hDef.toolType === 'sword') {
+            pPart(verts, hx, hyH + 0.38, hzH + 0.16, 0.045, 0.50, 0.09, tc);
+          } else {
+            pPart(verts, hx, hyH + 0.30, hzH + 0.15, 0.065, 0.18, 0.18, tc);
+          }
+        } else if (hDef?.potionEffect) {
+          pPart(emVerts, hx, hyH + 0.06, hzH + 0.08, 0.14, 0.18, 0.14, hexToRgb(hDef.color));
+        }
+      }
     }
 
     this._dynBuf = verts.buf;
@@ -1992,6 +2330,7 @@ export class Renderer {
     gl.uniform1f(su.uFogStart, fogStart ?? 40.0);
     gl.uniform1f(su.uFogEnd, fogEnd ?? 110.0);
     gl.uniform1f(su.uAlpha, 1.0);
+    if (su.uNightVision) gl.uniform1f(su.uNightVision, nightVision);
     gl.bindVertexArray(this.dynVao);
 
     if (verts.len > 0) {

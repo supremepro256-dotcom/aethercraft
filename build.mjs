@@ -58,7 +58,7 @@ const html = `<!DOCTYPE html>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,9 16,16 2,9' fill='%2378c850'/%3E%3Cpolygon points='2,9 16,16 16,30 2,23' fill='%238c6239'/%3E%3Cpolygon points='30,9 16,16 16,30 30,23' fill='%23634427'/%3E%3C/svg%3E" />
-  <meta name="description" content="Open-world 3D voxel building, crafting, combat, and mining adventure with PBR textures, real-time shadows, reflective water, 7 biomes, and Abandoned Mineshafts." />
+  <meta name="description" content="Open-world 3D voxel sandbox with 9 biomes, living Villages & crops, Witchwood Mire potion alchemy, realistic Desert Oases, authentic 3rd-person avatar, armor & durability bar, deep ore mines, and 100% offline play." />
   <style>
 ${css}
   </style>

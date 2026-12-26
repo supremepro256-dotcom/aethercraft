@@ -1,8 +1,10 @@
 // ============================================================================
-// AETHERCRAFT — Crafting System (2x2 & 3x3 Shaped/Shapeless), Smelting & Inventory
+// AETHERCRAFT — Crafting, Smelting, Armor Equipment, Potion Brewing & Trading
 // ============================================================================
 
 import { B, ITEM, BLOCKS, ITEMS, getDef, isFuel } from './constants.js';
+
+export const ARMOR_SLOT_NAMES = ['helmet', 'chestplate', 'leggings', 'boots'];
 
 // Smelting Recipes for the Furnace: inputId -> { id, count }
 export const SMELTING_RECIPES = {
@@ -15,6 +17,7 @@ export const SMELTING_RECIPES = {
   [B.EMERALD_ORE]: { id: ITEM.EMERALD, count: 1 },
   [ITEM.RAW_MEAT]: { id: ITEM.STEAK, count: 1 },
   [ITEM.RAW_FISH]: { id: ITEM.STEAK, count: 1 },
+  [ITEM.POTATO]: { id: ITEM.BAKED_POTATO, count: 1 },
   [B.SAND]: { id: B.GLASS, count: 1 },
   [B.RED_SAND]: { id: B.GLASS, count: 1 },
   [B.COBBLESTONE]: { id: B.STONE, count: 1 },
@@ -25,10 +28,168 @@ export const SMELTING_RECIPES = {
   [B.BIRCH_LOG]: { id: ITEM.COAL, count: 1 },
   [B.SAKURA_LOG]: { id: ITEM.COAL, count: 1 },
   [B.JUNGLE_LOG]: { id: ITEM.COAL, count: 1 },
+  [B.SWAMP_LOG]: { id: ITEM.COAL, count: 1 },
+  [B.ACACIA_LOG]: { id: ITEM.COAL, count: 1 },
 };
 
+// Complete Witchwood Alchemy & Potion Recipe Book (Requires gathered ingredients + Brewing Stand / Cauldron!)
+export const POTION_RECIPES = [
+  {
+    id: ITEM.POTION_HASTE,
+    name: 'Potion of Haste',
+    effect: 'haste',
+    duration: '3:00',
+    color: '#ffd84a',
+    desc: '+65% mining & tool swing speed for effortless tunneling and quarrying.',
+    gatherHint: 'Gather Witch Wart in Witchwood Mire, Amethyst underground, and Glowstone Dust.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.AMETHYST_SHARD, count: 1 },
+      { id: ITEM.GLOW_DUST, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_SPEED,
+    name: 'Potion of Swiftness',
+    effect: 'speed',
+    duration: '3:00',
+    color: '#5ce1ff',
+    desc: '+42% sprint & travel speed across vast biomes and desert dunes.',
+    gatherHint: 'Harvest Sugarcane along rivers or oases to craft Cane Sugar + Swamp Witch Wart.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.SUGAR, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_NIGHT_VISION,
+    name: 'Potion of Night Vision',
+    effect: 'night_vision',
+    duration: '4:00',
+    color: '#6b7aff',
+    desc: 'Illuminates pitch-black caves, mineshafts, and midnight forests in crystal clarity.',
+    gatherHint: 'Harvest Carrots from Villages and gild them with Gold Ingots to craft a Golden Carrot.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.GOLDEN_CARROT, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_INVIS,
+    name: 'Potion of Invisibility',
+    effect: 'invisibility',
+    duration: '3:00',
+    color: '#cbd5e1',
+    desc: 'Turns you ghostly translucent — Zombies, Skeletons, Spiders & Witches lose sight of you!',
+    gatherHint: 'Combine a Spider Eye, Cane Sugar & Red Mushroom into a Fermented Spider Eye.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.GOLDEN_CARROT, count: 1 },
+      { id: ITEM.FERMENTED_EYE, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_HEAL,
+    name: 'Potion of Healing',
+    effect: 'healing',
+    duration: 'Instant',
+    color: '#ff4757',
+    desc: 'Instantly restores +10 HP during tough mob battles or cave rescues.',
+    gatherHint: 'Craft a Glistening Melon from Melon Slices and Gold Ingots.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.GLISTERING_MELON, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_REGEN,
+    name: 'Potion of Regeneration',
+    effect: 'regeneration',
+    duration: '1:00',
+    color: '#f472b6',
+    desc: 'Steadily regenerates health every 1.5 seconds even while fighting.',
+    gatherHint: 'Craft Blazing Ember from Magma or Coal + Redstone, plus Glowstone Dust.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.MAGMA_EMBER, count: 1 },
+      { id: ITEM.GLOW_DUST, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_JUMP,
+    name: 'Potion of Leaping',
+    effect: 'jump',
+    duration: '3:00',
+    color: '#4ade80',
+    desc: 'Boosts jump height by +32% and cushions hard landings.',
+    gatherHint: 'Gather Slime Blocks from mineshafts (or craft from Grass + Emerald) and Cane Sugar.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: B.SLIME_BLOCK, count: 1 },
+      { id: ITEM.SUGAR, count: 1 },
+    ],
+  },
+  {
+    id: ITEM.POTION_WATER_BREATH,
+    name: 'Potion of Water Breathing',
+    effect: 'water_breathing',
+    duration: '4:00',
+    color: '#38bdf8',
+    desc: 'Breathe effortlessly underwater to explore Coral Reefs & Sunken Sanctums.',
+    gatherHint: 'Catch a Fresh Reef Fish in rivers or lagoons + Witch Wart.',
+    ingredients: [
+      { id: ITEM.GLASS_BOTTLE, count: 1 },
+      { id: ITEM.SWAMP_WART_ITEM, count: 1 },
+      { id: ITEM.RAW_FISH, count: 1 },
+    ],
+  },
+];
+
+export function canBrewPotion(inv, recipe) {
+  if (!inv || !recipe) return false;
+  for (const ing of recipe.ingredients) {
+    if (inv.countOf(ing.id) < ing.count) return false;
+  }
+  return true;
+}
+
+export function brewPotion(inv, recipe) {
+  if (!canBrewPotion(inv, recipe)) return false;
+  for (const ing of recipe.ingredients) inv.remove(ing.id, ing.count);
+  inv.add(recipe.id, 1);
+  return true;
+}
+
+// Villager NPC Trades (Right-click any Village Farmer, Blacksmith, or Alchemist!)
+export const VILLAGER_TRADES = [
+  { role: 'Farmer', cost: { id: ITEM.RICE, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
+  { role: 'Farmer', cost: { id: ITEM.CARROT, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
+  { role: 'Farmer', cost: { id: ITEM.BEETROOT, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
+  { role: 'Farmer', cost: { id: ITEM.POTATO, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
+  { role: 'Farmer', cost: { id: ITEM.WHEAT, count: 8 }, out: { id: ITEM.EMERALD, count: 2 } },
+  { role: 'Farmer', cost: { id: ITEM.EMERALD, count: 1 }, out: { id: ITEM.RICE_BOWL, count: 3 } },
+  { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 3 }, out: { id: ITEM.IRON_HELMET, count: 1 } },
+  { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 5 }, out: { id: ITEM.IRON_CHESTPLATE, count: 1 } },
+  { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 4 }, out: { id: ITEM.IRON_LEGGINGS, count: 1 } },
+  { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 3 }, out: { id: ITEM.IRON_BOOTS, count: 1 } },
+  { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 10 }, out: { id: ITEM.DIAMOND_CHESTPLATE, count: 1 } },
+  { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 2 }, out: { id: ITEM.LEATHER, count: 6 } },
+  { role: 'Alchemist', cost: { id: ITEM.EMERALD, count: 2 }, out: { id: ITEM.SWAMP_WART_ITEM, count: 4 } },
+  { role: 'Alchemist', cost: { id: ITEM.EMERALD, count: 2 }, out: { id: ITEM.GLASS_BOTTLE, count: 6 } },
+  { role: 'Alchemist', cost: { id: ITEM.EMERALD, count: 3 }, out: { id: ITEM.GLOW_DUST, count: 4 } },
+  { role: 'Alchemist', cost: { id: ITEM.EMERALD, count: 4 }, out: { id: ITEM.POTION_NIGHT_VISION, count: 1 } },
+  { role: 'Alchemist', cost: { id: ITEM.EMERALD, count: 5 }, out: { id: ITEM.POTION_HASTE, count: 1 } },
+  { role: 'Alchemist', cost: { id: ITEM.EMERALD, count: 5 }, out: { id: ITEM.POTION_INVIS, count: 1 } },
+];
+
 // Complete Crafting Recipes
-// pattern: array of rows of item IDs (or null), OR shapeless: array of { id, count }
 export const RECIPES = [
   // ---- ESSENTIALS & WOOD ----
   { name: 'Oak Planks (Oak)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.OAK_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
@@ -36,16 +197,45 @@ export const RECIPES = [
   { name: 'Oak Planks (Birch)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.BIRCH_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Sakura)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SAKURA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Jungle)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.JUNGLE_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
+  { name: 'Oak Planks (Witchwood)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SWAMP_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
+  { name: 'Oak Planks (Acacia)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.ACACIA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Wooden Sticks', category: 'essentials', gridSize: 2, pattern: [[B.OAK_PLANKS], [B.OAK_PLANKS]], out: { id: ITEM.STICK, count: 4 } },
   { name: 'Workbench', category: 'essentials', gridSize: 2, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CRAFTING_TABLE, count: 1 } },
   { name: 'Torch', category: 'lighting', gridSize: 2, pattern: [[ITEM.COAL], [ITEM.STICK]], out: { id: B.TORCH, count: 4 } },
   { name: 'Smelting Furnace', category: 'essentials', gridSize: 3, pattern: [[B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE], [B.COBBLESTONE, null, B.COBBLESTONE], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.FURNACE, count: 1 } },
   { name: 'Storage Chest', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, null, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CHEST, count: 1 } },
-  { name: 'Timber Door', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
+  { name: 'Timber Door (2-Block)', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
   { name: 'Oak Ladder', category: 'essentials', gridSize: 3, pattern: [[ITEM.STICK, null, ITEM.STICK], [ITEM.STICK, ITEM.STICK, ITEM.STICK], [ITEM.STICK, null, ITEM.STICK]], out: { id: B.LADDER, count: 4 } },
   { name: 'Oak Fence', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS]], out: { id: B.OAK_FENCE, count: 4 } },
   { name: 'Mineshaft Rail', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.STICK, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT]], out: { id: B.RAIL, count: 16 } },
   { name: 'Iron Bars', category: 'building', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BARS, count: 16 } },
+  { name: 'Cured Leather (Woven)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.STRING, count: 2 }], out: { id: ITEM.LEATHER, count: 2 } },
+
+  // ---- ALCHEMY & POTION INGREDIENTS ----
+  { name: 'Brewing Stand', category: 'alchemy', gridSize: 3, pattern: [[null, ITEM.MAGMA_EMBER, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.BREWING_STAND, count: 1 } },
+  { name: 'Brewing Stand (Gold)', category: 'alchemy', gridSize: 3, pattern: [[null, ITEM.GOLD_INGOT, null], [B.COBBLESTONE, ITEM.AMETHYST_SHARD, B.COBBLESTONE]], out: { id: B.BREWING_STAND, count: 1 } },
+  { name: "Witch's Cauldron", category: 'alchemy', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.CAULDRON, count: 1 } },
+  { name: 'Water Vial', category: 'alchemy', gridSize: 3, pattern: [[B.GLASS, null, B.GLASS], [null, B.GLASS, null]], out: { id: ITEM.GLASS_BOTTLE, count: 3 } },
+  { name: 'Cane Sugar', category: 'alchemy', gridSize: 2, shapeless: [{ id: B.SUGARCANE, count: 1 }], out: { id: ITEM.SUGAR, count: 2 } },
+  { name: 'Golden Carrot', category: 'alchemy', gridSize: 2, shapeless: [{ id: ITEM.CARROT, count: 1 }, { id: ITEM.GOLD_INGOT, count: 2 }], out: { id: ITEM.GOLDEN_CARROT, count: 1 } },
+  { name: 'Fermented Spider Eye', category: 'alchemy', gridSize: 2, shapeless: [{ id: ITEM.SPIDER_EYE, count: 1 }, { id: ITEM.SUGAR, count: 1 }, { id: B.RED_MUSHROOM, count: 1 }], out: { id: ITEM.FERMENTED_EYE, count: 1 } },
+  { name: 'Glistening Melon', category: 'alchemy', gridSize: 2, shapeless: [{ id: ITEM.MELON_SLICE, count: 1 }, { id: ITEM.GOLD_INGOT, count: 2 }], out: { id: ITEM.GLISTERING_MELON, count: 1 } },
+  { name: 'Glowstone Dust', category: 'alchemy', gridSize: 2, shapeless: [{ id: B.GLOWSTONE, count: 1 }], out: { id: ITEM.GLOW_DUST, count: 4 } },
+  { name: 'Glowstone Dust (Alchemic)', category: 'alchemy', gridSize: 2, shapeless: [{ id: ITEM.REDSTONE, count: 1 }, { id: ITEM.GOLD_INGOT, count: 1 }], out: { id: ITEM.GLOW_DUST, count: 3 } },
+  { name: 'Blazing Ember (Magma)', category: 'alchemy', gridSize: 2, shapeless: [{ id: B.MAGMA, count: 1 }], out: { id: ITEM.MAGMA_EMBER, count: 2 } },
+  { name: 'Blazing Ember (Coal)', category: 'alchemy', gridSize: 2, shapeless: [{ id: ITEM.COAL, count: 2 }, { id: ITEM.REDSTONE, count: 1 }], out: { id: ITEM.MAGMA_EMBER, count: 2 } },
+
+  // ---- VILLAGE FARMING & CULINARY ----
+  { name: 'Artisan Bread (Wheat)', category: 'food', gridSize: 3, pattern: [[ITEM.WHEAT, ITEM.WHEAT, ITEM.WHEAT]], out: { id: ITEM.BREAD, count: 2 } },
+  { name: 'Steamed Rice Bowl', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.RICE, count: 3 }, { id: B.OAK_PLANKS, count: 1 }], out: { id: ITEM.RICE_BOWL, count: 1 } },
+  { name: 'Beetroot Stew', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.BEETROOT, count: 3 }, { id: B.OAK_PLANKS, count: 1 }], out: { id: ITEM.BEETROOT_SOUP, count: 1 } },
+  { name: 'Hay Bale (Wheat)', category: 'building', gridSize: 2, pattern: [[ITEM.WHEAT, ITEM.WHEAT], [ITEM.WHEAT, ITEM.WHEAT]], out: { id: B.HAY_BALE, count: 1 } },
+
+  // ---- ARMOR SETS (All 4 Authentic Minecraft Tiers!) ----
+  ...buildArmorRecipes('Leather', ITEM.LEATHER, [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]),
+  ...buildArmorRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS]),
+  ...buildArmorRecipes('Gold', ITEM.GOLD_INGOT, [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS]),
+  ...buildArmorRecipes('Diamond', ITEM.DIAMOND, [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS]),
 
   // ---- ORE-FINDING & EXCAVATION TOOLS ----
   { name: 'Ore Sonar Detector', category: 'tools', gridSize: 3, pattern: [[null, ITEM.IRON_INGOT, null], [ITEM.IRON_INGOT, ITEM.REDSTONE, ITEM.IRON_INGOT], [null, ITEM.COAL, null]], out: { id: ITEM.ORE_SCANNER, count: 1 } },
@@ -109,7 +299,7 @@ export const RECIPES = [
   { name: 'Gilded Gold Block', category: 'building', gridSize: 2, pattern: [[ITEM.GOLD_INGOT, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, ITEM.GOLD_INGOT]], out: { id: B.GOLD_BLOCK, count: 1 } },
   { name: 'Diamond Block', category: 'building', gridSize: 2, pattern: [[ITEM.DIAMOND, ITEM.DIAMOND], [ITEM.DIAMOND, ITEM.DIAMOND]], out: { id: B.DIAMOND_BLOCK, count: 1 } },
   { name: 'Explosive TNT', category: 'essentials', gridSize: 3, pattern: [[ITEM.COAL, B.SAND, ITEM.COAL], [B.SAND, ITEM.COAL, B.SAND], [ITEM.COAL, B.SAND, ITEM.COAL]], out: { id: B.TNT, count: 2 } },
-  { name: 'Artisan Bread', category: 'essentials', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 3 }], out: { id: ITEM.BREAD, count: 2 } },
+  { name: 'Artisan Bread (Foraged)', category: 'food', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 3 }], out: { id: ITEM.BREAD, count: 1 } },
 ];
 
 function buildToolRecipes(tierName, matId, [pick, axe, shovel, sword]) {
@@ -137,7 +327,31 @@ function buildToolRecipes(tierName, matId, [pick, axe, shovel, sword]) {
   ];
 }
 
-// Normalize a crafting grid (2x2 or 3x3 array) to its tightest bounding box of item IDs
+function buildArmorRecipes(tierName, matId, [helm, chest, legs, boots]) {
+  return [
+    {
+      name: `${tierName} Helmet`, category: 'armor', gridSize: 3,
+      pattern: [[matId, matId, matId], [matId, null, matId]],
+      out: { id: helm, count: 1 },
+    },
+    {
+      name: `${tierName} Chestplate`, category: 'armor', gridSize: 3,
+      pattern: [[matId, null, matId], [matId, matId, matId], [matId, matId, matId]],
+      out: { id: chest, count: 1 },
+    },
+    {
+      name: `${tierName} Leggings`, category: 'armor', gridSize: 3,
+      pattern: [[matId, matId, matId], [matId, null, matId], [matId, null, matId]],
+      out: { id: legs, count: 1 },
+    },
+    {
+      name: `${tierName} Boots`, category: 'armor', gridSize: 3,
+      pattern: [[matId, null, matId], [matId, null, matId]],
+      out: { id: boots, count: 1 },
+    },
+  ];
+}
+
 function trimGrid(grid, size) {
   let minR = size, maxR = -1, minC = size, maxC = -1;
   for (let r = 0; r < size; r++) {
@@ -218,10 +432,11 @@ export function getRecipeIngredients(rec) {
   return Array.from(map.entries()).map(([id, count]) => ({ id, count }));
 }
 
-// ---- Player Inventory (9 Hotbar + 27 Backpack = 36 slots) ----
+// ---- Player Inventory (9 Hotbar + 27 Backpack = 36 slots + 4 Armor Slots) ----
 export class Inventory {
   constructor(creative = false) {
     this.slots = new Array(36).fill(null); // 0..8 = hotbar, 9..35 = backpack
+    this.armor = { helmet: null, chestplate: null, leggings: null, boots: null };
     this.selected = 0;
     if (creative) this._seedCreativeKit();
   }
@@ -230,12 +445,17 @@ export class Inventory {
     this.slots[0] = this._makeItem(ITEM.DIAMOND_PICKAXE, 1);
     this.slots[1] = this._makeItem(ITEM.DIAMOND_SWORD, 1);
     this.slots[2] = this._makeItem(ITEM.ORE_SCANNER, 1);
-    this.slots[3] = this._makeItem(ITEM.EXCAVATOR_CHARGE, 16);
-    this.slots[4] = this._makeItem(B.OAK_PLANKS, 64);
-    this.slots[5] = this._makeItem(B.RAIL, 64);
-    this.slots[6] = this._makeItem(B.SLIME_BLOCK, 64);
-    this.slots[7] = this._makeItem(B.REDSTONE_LAMP, 64);
-    this.slots[8] = this._makeItem(B.JACK_O_LANTERN, 64);
+    this.slots[3] = this._makeItem(B.DOOR_CLOSED, 16);
+    this.slots[4] = this._makeItem(B.TORCH, 64);
+    this.slots[5] = this._makeItem(B.OAK_PLANKS, 64);
+    this.slots[6] = this._makeItem(B.BREWING_STAND, 8);
+    this.slots[7] = this._makeItem(ITEM.POTION_NIGHT_VISION, 1);
+    this.slots[8] = this._makeItem(ITEM.POTION_HASTE, 1);
+    // Creative mode starts with unequipped armor in backpack so HUD armor bar hides cleanly until worn!
+    this.slots[9] = this._makeItem(ITEM.DIAMOND_HELMET, 1);
+    this.slots[10] = this._makeItem(ITEM.DIAMOND_CHESTPLATE, 1);
+    this.slots[11] = this._makeItem(ITEM.DIAMOND_LEGGINGS, 1);
+    this.slots[12] = this._makeItem(ITEM.DIAMOND_BOOTS, 1);
   }
 
   _makeItem(id, count = 1) {
@@ -258,13 +478,109 @@ export class Inventory {
     return total;
   }
 
+  // Authentic Minecraft Armor Defense Points (0..20) — returns 0 when no armor is worn!
+  getArmorPoints() {
+    let pts = 0;
+    for (const key of ARMOR_SLOT_NAMES) {
+      const piece = this.armor[key];
+      if (piece) pts += ITEMS[piece.id]?.armor || 0;
+    }
+    return Math.min(20, pts);
+  }
+
+  getArmorDurabilityRatio() {
+    let sumCur = 0, sumMax = 0;
+    for (const key of ARMOR_SLOT_NAMES) {
+      const piece = this.armor[key];
+      if (!piece) continue;
+      const def = ITEMS[piece.id];
+      const maxD = def?.maxDurability || 1;
+      sumCur += Math.max(0, piece.durability ?? maxD);
+      sumMax += maxD;
+    }
+    return sumMax > 0 ? sumCur / sumMax : 0;
+  }
+
+  equipArmorFromSlot(slotIdx) {
+    const item = this.slots[slotIdx];
+    if (!item) return false;
+    const def = ITEMS[item.id];
+    if (!def || !def.armorSlot) return false;
+    const prev = this.armor[def.armorSlot];
+    this.armor[def.armorSlot] = item;
+    this.slots[slotIdx] = prev || null;
+    return true;
+  }
+
+  unequipArmor(slotName) {
+    const piece = this.armor[slotName];
+    if (!piece) return false;
+    for (let i = 0; i < 36; i++) {
+      if (!this.slots[i]) {
+        this.slots[i] = piece;
+        this.armor[slotName] = null;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  damageArmor(amount = 1) {
+    const broken = [];
+    for (const key of ARMOR_SLOT_NAMES) {
+      const piece = this.armor[key];
+      if (!piece || piece.durability == null) continue;
+      piece.durability -= amount;
+      if (piece.durability <= 0) {
+        broken.push(ITEMS[piece.id]?.name || key);
+        this.armor[key] = null;
+      }
+    }
+    return broken;
+  }
+
+  // Extract every item from backpack, hotbar & worn armor (used on Survival death!)
+  extractAllItems() {
+    const dropped = [];
+    for (let i = 0; i < 36; i++) {
+      if (this.slots[i]) {
+        dropped.push(this.slots[i]);
+        this.slots[i] = null;
+      }
+    }
+    for (const key of ARMOR_SLOT_NAMES) {
+      if (this.armor[key]) {
+        dropped.push(this.armor[key]);
+        this.armor[key] = null;
+      }
+    }
+    return dropped;
+  }
+
+  // Add an existing item stack (preserving exact durability when collecting dropped gear!)
+  addStack(stack) {
+    if (!stack || !stack.id || stack.count <= 0) return false;
+    const def = getDef(stack.id);
+    if (!def) return false;
+    const maxS = def.stackSize || 64;
+    if (maxS > 1 && stack.durability == null) {
+      return this.add(stack.id, stack.count);
+    }
+    for (let i = 0; i < 36; i++) {
+      if (!this.slots[i]) {
+        this.slots[i] = { ...stack };
+        return true;
+      }
+    }
+    return false;
+  }
+
   add(id, count = 1) {
     const def = getDef(id);
     if (!def || count <= 0) return false;
     const maxS = def.stackSize || 64;
     let rem = count;
 
-    // 1. Stack onto existing slots
     if (maxS > 1) {
       for (let i = 0; i < 36 && rem > 0; i++) {
         const s = this.slots[i];
@@ -275,7 +591,6 @@ export class Inventory {
         }
       }
     }
-    // 2. Fill empty slots
     for (let i = 0; i < 36 && rem > 0; i++) {
       if (!this.slots[i]) {
         const take = Math.min(rem, maxS);
@@ -314,7 +629,7 @@ export class Inventory {
     s.durability -= amount;
     if (s.durability <= 0) {
       this.slots[this.selected] = null;
-      return true; // broke
+      return true;
     }
     return false;
   }
@@ -337,7 +652,11 @@ export class Inventory {
   }
 
   serialize() {
-    return { selected: this.selected, slots: this.slots };
+    return {
+      selected: this.selected,
+      slots: this.slots,
+      armor: { ...this.armor },
+    };
   }
 
   deserialize(data) {
@@ -345,10 +664,16 @@ export class Inventory {
     this.selected = data.selected | 0;
     this.slots = data.slots.slice(0, 36);
     while (this.slots.length < 36) this.slots.push(null);
+    this.armor = {
+      helmet: data.armor?.helmet || null,
+      chestplate: data.armor?.chestplate || null,
+      leggings: data.armor?.leggings || null,
+      boots: data.armor?.boots || null,
+    };
   }
 }
 
-// Tick all active furnaces in the world (smelts ore -> ingots, sand -> glass, etc.)
+// Tick all active furnaces in the world (smelts ore -> ingots, potatoes -> baked potatoes, sand -> glass, etc.)
 export function tickFurnaces(world, dt) {
   for (const [posKey, f] of world.furnaces) {
     const smeltOut = f.input ? SMELTING_RECIPES[f.input.id] : null;
@@ -361,7 +686,7 @@ export function tickFurnaces(world, dt) {
     if (f.burnTime <= 0 && canOutput && f.fuel && f.fuel.count > 0) {
       const fuelVal = isFuel(f.fuel.id);
       if (fuelVal > 0) {
-        f.burnTime = fuelVal * 5.0; // seconds per fuel unit
+        f.burnTime = fuelVal * 5.0;
         f.burnMax = f.burnTime;
         f.fuel.count--;
         if (f.fuel.count <= 0) f.fuel = null;
@@ -370,7 +695,7 @@ export function tickFurnaces(world, dt) {
 
     const active = f.burnTime > 0 && canOutput;
     if (active) {
-      f.progress += dt / 3.5; // 3.5 seconds per smelt
+      f.progress += dt / 3.5;
       if (f.progress >= 1.0) {
         f.progress = 0;
         f.input.count--;
@@ -382,7 +707,6 @@ export function tickFurnaces(world, dt) {
       f.progress = Math.max(0, f.progress - dt * 0.5);
     }
 
-    // Update block visual lit state in world!
     const [wx, wy, wz] = posKey.split(',').map(Number);
     const curB = world.getBlock(wx, wy, wz);
     if (f.burnTime > 0 && curB === B.FURNACE) {

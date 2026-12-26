@@ -53,6 +53,8 @@ export class World {
     this.furnaces = new Map();      // "wx,wy,wz" -> { input, fuel, output, burnTime, burnMax, progress }
     this.saplings = new Map();      // "wx,wy,wz" -> growTimer
     this.discoveredStructures = new Set();
+    this.droppedItems = [];         // physical 3D collectable item drops (death drops & loot)
+    this.deathPoint = null;         // last player death coordinates { x, y, z }
     this.onChunkModified = null;
   }
 
@@ -172,9 +174,19 @@ export class World {
         for (let y = 1; y <= surfY; y++) {
           let blk = B.STONE;
 
-          // Surface strata by biome & elevation
+          // Surface strata by biome, desert oases, swamp bogs & elevation
           if (y === surfY) {
-            if (surfY < SEA_LEVEL - 1) {
+            if (col.biomeId === BIOME.SWAMP) {
+              if (surfY < SEA_LEVEL) {
+                blk = hashCoords(this.seed, wx, wz, 73) > 0.55 ? B.CLAY : B.MUD;
+              } else if (surfY <= SEA_LEVEL + 1 && hashCoords(this.seed, wx, wz, 79) > 0.52) {
+                blk = B.MUD;
+              } else {
+                blk = B.GRASS;
+              }
+            } else if (col.biomeId === BIOME.DESERT && col.isOasisRim) {
+              blk = B.GRASS;
+            } else if (surfY < SEA_LEVEL - 1) {
               blk = col.biomeId === BIOME.LAGOON && hashCoords(this.seed, wx, wz, 55) > 0.88 ? B.CORAL_BLOCK : B.SAND;
             } else if (surfY <= SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.ALPINE) {
               blk = B.SAND;
@@ -183,17 +195,22 @@ export class World {
             } else if (col.biomeId === BIOME.ALPINE && surfY > 44) {
               blk = B.SNOW_GRASS;
             } else if (col.isMesa) {
-              blk = B.TERRACOTTA;
+              blk = (y % 4 === 0) ? B.RED_SAND : (y % 4 === 2 ? B.SANDSTONE : B.TERRACOTTA);
             } else if (col.biomeId === BIOME.VOLCANIC) {
               blk = hashCoords(this.seed, wx, wz, 91) > 0.86 ? B.MAGMA : B.BASALT;
             } else {
               blk = col.info.topBlock;
             }
-          } else if (y >= surfY - 3) {
+          } else if (y >= surfY - 4) {
             if (col.isMesa) {
-              blk = (y % 3 === 0) ? B.RED_SAND : B.TERRACOTTA;
+              blk = (y % 4 === 0) ? B.RED_SAND : (y % 4 === 2 ? B.SANDSTONE : B.TERRACOTTA);
+            } else if (col.biomeId === BIOME.DESERT && col.isOasisRim) {
+              blk = y >= surfY - 1 ? B.DIRT : B.SANDSTONE;
             } else if (col.biomeId === BIOME.DESERT) {
+              // Authentic layered desert dunes: deep golden sand atop stratified sandstone bedrock
               blk = y >= surfY - 2 ? B.SAND : B.SANDSTONE;
+            } else if (col.biomeId === BIOME.SWAMP) {
+              blk = y >= surfY - 2 ? B.MUD : B.CLAY;
             } else if (col.biomeId === BIOME.VOLCANIC) {
               blk = B.BASALT;
             } else if (surfY <= SEA_LEVEL + 1) {
@@ -202,7 +219,7 @@ export class World {
               blk = col.info.subBlock;
             }
           } else {
-            // Deep stone strata + rich multi-tier classic ore veins + rock pockets (lazy 3D noise for 2x faster chunk gen!)
+            // Deep stone strata + rich multi-tier classic ore veins + rock pockets
             if (y <= 5 && hashCoords(this.seed, wx + y * 3, wz, 19) > 0.88) {
               blk = B.OBSIDIAN;
             } else {
@@ -241,24 +258,28 @@ export class World {
           blocks[bIdx(lx, y, lz)] = blk;
         }
 
-        // Fill ocean / rivers with water up to SEA_LEVEL + rich underwater seabed ecosystem!
+        // Fill ocean / rivers / swamp bogs / desert oases with water up to SEA_LEVEL
         for (let y = surfY + 1; y <= SEA_LEVEL; y++) {
           blocks[bIdx(lx, y, lz)] = (col.biomeId === BIOME.ALPINE && y === SEA_LEVEL) ? B.ICE : B.WATER;
         }
-        if (surfY <= SEA_LEVEL - 2 && col.biomeId !== BIOME.ALPINE) {
+        // Floating Lily Pads on Witchwood Mire bog water!
+        if (col.biomeId === BIOME.SWAMP && surfY < SEA_LEVEL && SEA_LEVEL + 1 < CHUNK_HEIGHT - 1) {
+          const padHash = hashCoords(this.seed, wx, wz, 587);
+          if (padHash > 0.87) {
+            blocks[bIdx(lx, SEA_LEVEL + 1, lz)] = B.LILY_PAD;
+          }
+        }
+        if (surfY <= SEA_LEVEL - 2 && col.biomeId !== BIOME.ALPINE && col.biomeId !== BIOME.SWAMP) {
           const seaHash = hashCoords(this.seed, wx, wz, 519);
           const waterDepth = SEA_LEVEL - surfY;
           if (col.biomeId === BIOME.LAGOON && seaHash > 0.93 && waterDepth >= 3) {
-            // Sculpted colorful coral reef mound + occasional glowing pearl
-            const ch = Math.min(waterDepth - 1, 1 + ((seaHash * 100) | 0) % 3);
-            for (let k = 1; k <= ch; k++) {
-              blocks[bIdx(lx, surfY + k, lz)] = (k === ch && seaHash > 0.985) ? B.SEA_LANTERN : B.CORAL_BLOCK;
+            const chH = Math.min(waterDepth - 1, 1 + ((seaHash * 100) | 0) % 3);
+            for (let k = 1; k <= chH; k++) {
+              blocks[bIdx(lx, surfY + k, lz)] = (k === chH && seaHash > 0.985) ? B.SEA_LANTERN : B.CORAL_BLOCK;
             }
           } else if (seaHash > 0.74 && seaHash <= 0.86) {
-            // Waterlogged swaying seagrass
             blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
           } else if (seaHash > 0.86 && seaHash <= 0.92 && waterDepth >= 3) {
-            // Waterlogged swaying underwater kelp stalks
             const kh = Math.min(waterDepth - 1, 2 + ((seaHash * 100) | 0) % 4);
             for (let k = 1; k <= kh; k++) {
               blocks[bIdx(lx, surfY + k, lz)] = B.BAMBOO;
@@ -266,18 +287,40 @@ export class World {
           }
         }
 
-        // Surface flora (tall grass, flowers, glowing mushrooms, bamboo, pumpkins & melons)
-        if (surfY > SEA_LEVEL + 1 && surfY < CHUNK_HEIGHT - 3) {
+        // Surface flora (biome-authentic crops, reeds, desert bushes, witch wart, mushrooms, flowers)
+        if (surfY >= SEA_LEVEL && surfY < CHUNK_HEIGHT - 4) {
           const top = blocks[bIdx(lx, surfY, lz)];
           const fHash = hashCoords(this.seed, wx, wz, 411);
-          if (top === B.GRASS) {
+          if (col.biomeId === BIOME.SWAMP && (top === B.GRASS || top === B.MUD)) {
+            if (surfY <= SEA_LEVEL + 1 && fHash > 0.89 && fHash <= 0.94) {
+              const sh = 2 + ((fHash * 100) | 0) % 2;
+              for (let k = 1; k <= sh; k++) blocks[bIdx(lx, surfY + k, lz)] = B.SUGARCANE;
+            } else if (fHash > 0.968) {
+              blocks[bIdx(lx, surfY + 1, lz)] = B.SWAMP_WART;
+            } else if (fHash > 0.942) {
+              blocks[bIdx(lx, surfY + 1, lz)] = fHash > 0.956 ? B.RED_MUSHROOM : B.MUSHROOM_GLOW;
+            } else if (fHash > 0.78 && fHash <= 0.88) {
+              blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
+            }
+          } else if (col.biomeId === BIOME.DESERT && col.isOasisRim && top === B.GRASS) {
+            if (surfY <= SEA_LEVEL + 2 && fHash > 0.74) {
+              const sh = 2 + ((fHash * 100) | 0) % 2;
+              for (let k = 1; k <= sh; k++) blocks[bIdx(lx, surfY + k, lz)] = B.SUGARCANE;
+            } else if (fHash > 0.45) {
+              blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
+            }
+          } else if (col.biomeId === BIOME.DESERT && top === B.SAND && surfY > SEA_LEVEL + 1) {
+            if (fHash > 0.966) {
+              blocks[bIdx(lx, surfY + 1, lz)] = B.DEAD_BUSH;
+            }
+          } else if (top === B.GRASS && surfY > SEA_LEVEL + 1) {
             if (col.biomeId === BIOME.SAKURA && fHash > 0.93) {
               const bh = 3 + ((fHash * 100) | 0) % 4;
               for (let k = 1; k <= bh && surfY + k < CHUNK_HEIGHT - 2; k++) {
                 blocks[bIdx(lx, surfY + k, lz)] = B.BAMBOO;
               }
-            } else if (fHash > 0.997) {
-              blocks[bIdx(lx, surfY + 1, lz)] = col.biomeId === BIOME.JUNGLE ? B.MELON : B.PUMPKIN;
+            } else if (fHash > 0.996) {
+              blocks[bIdx(lx, surfY + 1, lz)] = col.biomeId === BIOME.LAGOON ? B.MELON : B.PUMPKIN;
             } else if (fHash > 0.80 && fHash <= 0.92) {
               blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
             } else if (fHash > 0.955) {
@@ -286,6 +329,10 @@ export class World {
                 : fHash > 0.97 ? B.FLOWER_RED : B.FLOWER_YELLOW;
               blocks[bIdx(lx, surfY + 1, lz)] = fl;
             }
+          } else if (top === B.SAND && surfY === SEA_LEVEL + 1 && fHash > 0.955 && col.biomeId !== BIOME.DESERT) {
+            // Wild coastal sugarcane along rivers & beaches
+            const sh = 2 + ((fHash * 100) | 0) % 2;
+            for (let k = 1; k <= sh; k++) blocks[bIdx(lx, surfY + k, lz)] = B.SUGARCANE;
           } else if (top === B.BASALT && fHash > 0.985) {
             blocks[bIdx(lx, surfY + 1, lz)] = B.MUSHROOM_GLOW;
           }
@@ -296,7 +343,7 @@ export class World {
     // 2. Cross-chunk Trees (sample tree anchors in a 1-chunk margin around this chunk so canopies never get sliced!)
     this._stampTrees(cx, cz, blocks);
 
-    // 3. Cross-chunk Handcrafted Structures
+    // 3. Cross-chunk Handcrafted Structures (Villages, Witch Huts, Mineshafts, Pyramids, etc.)
     this.structures.stampChunk(cx, cz, blocks, (wx, wy, wz, stType) => {
       const k = `${wx},${wy},${wz}`;
       if (!this.chests.has(k)) {
@@ -320,7 +367,6 @@ export class World {
     ch.dirtyMesh = true;
     this.chunks.set(ch.key, ch);
 
-    // Mark immediate neighbors dirtyMesh so cross-chunk faces & AO stitch seamlessly without relighting storms
     for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       const nb = this.chunks.get(chunkKey(cx + dx, cz + dz));
       if (nb) nb.dirtyMesh = true;
@@ -338,17 +384,18 @@ export class World {
       if (wx < minX || wx > maxX || wz < minZ || wz > maxZ || wy < 1 || wy >= CHUNK_HEIGHT - 1) return;
       const idx = bIdx(wx - minX, wy, wz - minZ);
       const cur = blocks[idx];
-      if (overwrite || cur === B.AIR || cur === B.TALL_GRASS || cur === B.FLOWER_RED || cur === B.FLOWER_YELLOW || cur === B.FLOWER_BLUE) {
+      if (overwrite || cur === B.AIR || cur === B.TALL_GRASS || cur === B.FLOWER_RED || cur === B.FLOWER_YELLOW || cur === B.FLOWER_BLUE || cur === B.DEAD_BUSH) {
         blocks[idx] = id;
       }
     };
 
-    // Grid spacing 5x5 cells with jitter prevents overlapping trunks and is blazingly fast
+    const nearbyStructs = this.structures.getNearbyStructures(minX + 8, minZ + 8, 1);
+
     const cell = 5;
-    const cMinX = Math.floor((minX - 5) / cell);
-    const cMaxX = Math.floor((maxX + 5) / cell);
-    const cMinZ = Math.floor((minZ - 5) / cell);
-    const cMaxZ = Math.floor((maxZ + 5) / cell);
+    const cMinX = Math.floor((minX - 6) / cell);
+    const cMaxX = Math.floor((maxX + 6) / cell);
+    const cMinZ = Math.floor((minZ - 6) / cell);
+    const cMaxZ = Math.floor((maxZ + 6) / cell);
 
     for (let gz = cMinZ; gz <= cMaxZ; gz++) {
       for (let gx = cMinX; gx <= cMaxX; gx++) {
@@ -360,19 +407,106 @@ export class World {
         // Keep spawn clearing open for unobstructed first view
         if (tx * tx + tz * tz < 90) continue;
 
+        // Keep Villages, Witch Huts & surface landmarks cleanly cleared of intersecting wild trees
+        let blockedByStruct = false;
+        for (let si = 0; si < nearbyStructs.length; si++) {
+          const st = nearbyStructs[si];
+          const clearR = (st.type === 'Frontier Village' || st.type === 'Oasis Sandstone Village') ? 25 : 9;
+          const sdx = tx - st.x, sdz = tz - st.z;
+          if (sdx * sdx + sdz * sdz < clearR * clearR) {
+            blockedByStruct = true;
+            break;
+          }
+        }
+        if (blockedByStruct) continue;
+
         const col = this.sampler.sampleColumn(tx, tz);
-        if (col.height <= SEA_LEVEL + 1 || col.height > 76) continue;
+        if (col.height > 76) continue;
+        // Allow swamp cypresses to root right at bog waterline; other trees above sea level
+        const minH = col.biomeId === BIOME.SWAMP ? SEA_LEVEL - 1 : SEA_LEVEL + 1;
+        if (col.height < minH) continue;
+
         const prob = hashCoords(this.seed, gx, gz, 613);
-        const density = col.info.treeDensity * (cell * cell);
+        const isOasisPalm = col.biomeId === BIOME.DESERT && col.isOasisRim;
+        const density = isOasisPalm ? 0.42 : col.info.treeDensity * (cell * cell);
         if (prob > density) continue;
 
         const baseY = col.height + 1;
         const varH = Math.floor(hashCoords(this.seed, gx, gz, 619) * 3);
-        const kind = col.info.treeKind;
+        const kind = isOasisPalm ? 'palm' : col.info.treeKind;
 
-        if (kind === 'cactus') {
-          const ch = 2 + varH;
+        if (kind === 'palm') {
+          // Graceful curving Desert Oasis Date Palm!
+          const h = 5 + varH;
+          const leanX = hashCoords(this.seed, gx, gz, 623) > 0.5 ? 1 : -1;
+          for (let y = 0; y < h; y++) {
+            const ox = y >= 2 ? leanX * (y >= h - 1 ? 2 : 1) : 0;
+            setT(tx + ox, baseY + y, tz, B.JUNGLE_LOG, true);
+          }
+          const topX = tx + leanX * 2;
+          const topY = baseY + h;
+          setT(topX, topY, tz, B.JUNGLE_LEAVES);
+          for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+            setT(topX + fx, topY, tz + fz, B.JUNGLE_LEAVES);
+            setT(topX + fx * 2, topY, tz + fz * 2, B.JUNGLE_LEAVES);
+            setT(topX + fx * 2, topY - 1, tz + fz * 2, B.JUNGLE_LEAVES);
+            if (Math.abs(fx) + Math.abs(fz) === 1) {
+              setT(topX + fx * 3, topY - 1, tz + fz * 3, B.JUNGLE_LEAVES);
+            }
+          }
+        } else if (kind === 'cactus') {
+          if (col.isMesa) continue;
+          // Realistic Saguaro Desert Cactus with occasional classic side arm!
+          const ch = 3 + varH;
           for (let y = 0; y < ch; y++) setT(tx, baseY + y, tz, B.CACTUS, true);
+          if (ch >= 4 && hashCoords(this.seed, gx, gz, 629) > 0.48) {
+            const armDir = hashCoords(this.seed, gx, gz, 633) > 0.5 ? 1 : -1;
+            setT(tx + armDir, baseY + 2, tz, B.CACTUS, true);
+            setT(tx + armDir, baseY + 3, tz, B.CACTUS, true);
+          }
+        } else if (kind === 'swamp') {
+          // Wide-canopied Witchwood Swamp Cypress draped in hanging mossy Vines!
+          const h = 4 + varH;
+          for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.SWAMP_LOG, true);
+          for (let dy = -1; dy <= 1; dy++) {
+            const rad = dy === 1 ? 2 : 3;
+            for (let dx = -rad; dx <= rad; dx++) {
+              for (let dz = -rad; dz <= rad; dz++) {
+                if (Math.abs(dx) === rad && Math.abs(dz) === rad) continue;
+                setT(tx + dx, baseY + h + dy - 1, tz + dz, B.SWAMP_LEAVES);
+                // Drape hanging swamp vines down from canopy outer perimeter!
+                if (dy === -1 && (Math.abs(dx) === rad || Math.abs(dz) === rad)) {
+                  const vh = hashCoords(this.seed, tx + dx, tz + dz, 677);
+                  if (vh > 0.58) {
+                    const vLen = 1 + ((vh * 10) | 0) % 3;
+                    for (let vy = 1; vy <= vLen; vy++) {
+                      setT(tx + dx, baseY + h + dy - 1 - vy, tz + dz, B.VINE);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } else if (kind === 'acacia') {
+          if (col.isMesa) continue;
+          // Authentic diagonal-trunk flat-topped Savanna Acacia Tree!
+          const h = 5 + varH;
+          const leanX = hashCoords(this.seed, gx, gz, 651) > 0.5 ? 1 : -1;
+          for (let y = 0; y < h; y++) {
+            const ox = y >= 2 ? leanX * Math.min(2, y - 1) : 0;
+            setT(tx + ox, baseY + y, tz, B.ACACIA_LOG, true);
+          }
+          const cxT = tx + leanX * 2;
+          for (let dy = 0; dy <= 1; dy++) {
+            const rad = dy === 0 ? 3 : 2;
+            for (let dx = -rad; dx <= rad; dx++) {
+              for (let dz = -rad; dz <= rad; dz++) {
+                if (dx * dx + dz * dz <= rad * rad + 1) {
+                  setT(cxT + dx, baseY + h + dy - 1, tz + dz, B.ACACIA_LEAVES);
+                }
+              }
+            }
+          }
         } else if (kind === 'spruce') {
           const h = 6 + varH * 2;
           for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.SPRUCE_LOG, true);
@@ -435,12 +569,13 @@ export class World {
     }
   }
 
-  // Grow a planted sapling into a full oak/sakura tree
+  // Grow a planted sapling into a full oak/sakura/swamp tree
   growSapling(wx, wy, wz) {
     const bio = this.getBiomeAt(wx, wz);
     const isSakura = bio.id === BIOME.SAKURA;
-    const logB = isSakura ? B.SAKURA_LOG : B.OAK_LOG;
-    const leafB = isSakura ? B.SAKURA_LEAVES : B.OAK_LEAVES;
+    const isSwamp = bio.id === BIOME.SWAMP;
+    const logB = isSakura ? B.SAKURA_LOG : (isSwamp ? B.SWAMP_LOG : B.OAK_LOG);
+    const leafB = isSakura ? B.SAKURA_LEAVES : (isSwamp ? B.SWAMP_LEAVES : B.OAK_LEAVES);
     const h = 5;
     for (let y = 0; y < h; y++) this.setBlock(wx, wy + y, wz, logB);
     for (let dy = -1; dy <= 2; dy++) {
@@ -465,7 +600,6 @@ export class World {
     const skyQueue = [];
     const blkQueue = [];
 
-    // 1. Seed direct vertical skylight from top down + seed all emissive block lights
     let maxSolidY = 1;
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
       for (let lx = 0; lx < CHUNK_SIZE; lx++) {
@@ -500,7 +634,6 @@ export class World {
           const idx = bIdx(lx, y, lz);
           const s = light[idx] >> 4;
           if (s <= 1) continue;
-          // Only enqueue cells adjacent to darker non-opaque cells
           if (
             (lx > 0 && (light[idx - 1] >> 4) < s - 1) ||
             (lx < 15 && (light[idx + 1] >> 4) < s - 1) ||
@@ -514,7 +647,6 @@ export class World {
       }
     }
 
-    // Also pull boundary block-lights from immediate neighboring chunks so torches glow across chunk seams!
     const baseX = ch.cx * CHUNK_SIZE;
     const baseZ = ch.cz * CHUNK_SIZE;
     const pullNeighborEdge = (lx, lz, nwx, nwz) => {
@@ -544,7 +676,6 @@ export class World {
       pullNeighborEdge(i, CHUNK_SIZE - 1, baseX + i, baseZ + CHUNK_SIZE);
     }
 
-    // 2. Flood-fill Sky Light horizontally & into caves
     let head = 0;
     const dirs = [
       [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
@@ -573,7 +704,6 @@ export class World {
       }
     }
 
-    // 3. Flood-fill Warm Emissive Block Light (torches, lanterns, lava, crystals, lit furnaces)
     head = 0;
     while (head < blkQueue.length) {
       const idx = blkQueue[head++];
@@ -661,7 +791,6 @@ export class World {
       return d ? d.opaque : false;
     };
 
-    // Push a quad directly into reusable Float32Array (zero temporary array allocations!)
     const pushQuad = (arr, p0, p1, p2, p3, n, uvs, layer, aos, skies, blks, flags, tint) => {
       ensureBuf(arr, 96);
       const b = arr.buf;
@@ -693,7 +822,6 @@ export class World {
       arr.len = o;
     };
 
-    // Helper for small custom boxes (torches, lanterns, doors, campfires)
     const pushBox = (arr, x0, y0, z0, x1, y1, z1, layer, sky, blk, flags, tint) => {
       const faces = [
         { n: [0, 1, 0], pts: [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]] },
@@ -712,8 +840,30 @@ export class World {
       }
     };
 
-    // Standard 6 cube face definitions with tangent axes for AO neighbor checks
-    // Winding is Counter-Clockwise when looking at the front of the face
+    // Tilted prism helper for authentic surface-mounted Wall Torches (anchored firmly into wall face!)
+    const pushTiltedTorch = (arr, bx, by, bz, tiltX, tiltZ, layer, sky, blk, flags, tint) => {
+      const r = 0.085;
+      const h = 0.62;
+      const b0 = [bx - r, by, bz - r];
+      const b1 = [bx - r, by, bz + r];
+      const b2 = [bx + r, by, bz + r];
+      const b3 = [bx + r, by, bz - r];
+      const t0 = [bx + tiltX - r, by + h, bz + tiltZ - r];
+      const t1 = [bx + tiltX - r, by + h, bz + tiltZ + r];
+      const t2 = [bx + tiltX + r, by + h, bz + tiltZ + r];
+      const t3 = [bx + tiltX + r, by + h, bz + tiltZ - r];
+      const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+      const ones = [1, 1, 1, 1];
+      const sk = [sky, sky, sky, sky];
+      const bl = [blk, blk, blk, blk];
+      pushQuad(arr, t0, t1, t2, t3, [0, 1, 0], uvs, layer, ones, sk, bl, flags, tint);
+      pushQuad(arr, b1, b0, b3, b2, [0, -1, 0], uvs, layer, ones, sk, bl, flags, tint);
+      pushQuad(arr, t2, b2, b3, t3, [1, 0, 0], uvs, layer, ones, sk, bl, flags, tint);
+      pushQuad(arr, t0, b0, b1, t1, [-1, 0, 0], uvs, layer, ones, sk, bl, flags, tint);
+      pushQuad(arr, t1, b1, b2, t2, [0, 0, 1], uvs, layer, ones, sk, bl, flags, tint);
+      pushQuad(arr, t3, b3, b0, t0, [0, 0, -1], uvs, layer, ones, sk, bl, flags, tint);
+    };
+
     const FACES = [
       { // +Y Top
         dir: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1],
@@ -789,7 +939,6 @@ export class World {
             const ones = [0.92, 0.78, 0.78, 0.92];
             const sk = [sky, sky, sky, sky];
             const bl = [blk, blk, blk, blk];
-            // Two intersecting X planes (both sides)
             const a = [wx + 0.12, y + 1.0, wz + 0.12], b = [wx + 0.12, y, wz + 0.12];
             const c = [wx + 0.88, y, wz + 0.88], d = [wx + 0.88, y + 1.0, wz + 0.88];
             const e = [wx + 0.88, y + 1.0, wz + 0.12], f = [wx + 0.88, y, wz + 0.12];
@@ -801,9 +950,40 @@ export class World {
             continue;
           }
 
+          if (def.render === RENDER.PAD) {
+            // Flat floating Swamp Lily Pad right atop water surface
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+            const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
+            const py = y - 0.08;
+            const p0 = [wx + 0.06, py, wz + 0.06], p1 = [wx + 0.06, py, wz + 0.94];
+            const p2 = [wx + 0.94, py, wz + 0.94], p3 = [wx + 0.94, py, wz + 0.06];
+            pushQuad(opaque, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
+            pushQuad(opaque, p3, p2, p1, p0, [0, -1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
+            continue;
+          }
+
           if (def.render === RENDER.TORCH) {
             const lp = getL(wx, y, wz);
-            pushBox(opaque, wx + 0.41, y, wz + 0.41, wx + 0.59, y + 0.68, wz + 0.59, def.texSide, (lp >> 4) / 15, 1.0, 2.0, white);
+            const sky = (lp >> 4) / 15;
+            if (def.wallSide === 'n') {
+              // Mounted on -Z wall, tilting outward toward +Z
+              pushTiltedTorch(opaque, wx + 0.5, y + 0.20, wz + 0.08, 0, 0.28, def.texSide, sky, 1.0, 2.0, white);
+            } else if (def.wallSide === 's') {
+              // Mounted on +Z wall, tilting outward toward -Z
+              pushTiltedTorch(opaque, wx + 0.5, y + 0.20, wz + 0.92, 0, -0.28, def.texSide, sky, 1.0, 2.0, white);
+            } else if (def.wallSide === 'w') {
+              // Mounted on -X wall, tilting outward toward +X
+              pushTiltedTorch(opaque, wx + 0.08, y + 0.20, wz + 0.5, 0.28, 0, def.texSide, sky, 1.0, 2.0, white);
+            } else if (def.wallSide === 'e') {
+              // Mounted on +X wall, tilting outward toward -X
+              pushTiltedTorch(opaque, wx + 0.92, y + 0.20, wz + 0.5, -0.28, 0, def.texSide, sky, 1.0, 2.0, white);
+            } else {
+              // Upright floor torch centered cleanly on ground
+              pushBox(opaque, wx + 0.41, y, wz + 0.41, wx + 0.59, y + 0.68, wz + 0.59, def.texSide, sky, 1.0, 2.0, white);
+            }
             continue;
           }
 
@@ -814,14 +994,46 @@ export class World {
             continue;
           }
 
+          if (def.render === RENDER.BREWING) {
+            // 3D Alchemy Brewing Stand: stone base + glowing golden blaze rod + 3 potion phials
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = Math.max(0.75, (lp & 15) / 15);
+            pushBox(opaque, wx + 0.10, y, wz + 0.10, wx + 0.90, y + 0.14, wz + 0.90, BLOCKS[B.COBBLESTONE].texSide, sky, blk, 0.0, white);
+            pushBox(opaque, wx + 0.44, y + 0.14, wz + 0.44, wx + 0.56, y + 0.94, wz + 0.56, BLOCKS[B.GOLD_BLOCK].texSide, sky, 1.0, 2.0, white);
+            pushBox(opaque, wx + 0.18, y + 0.62, wz + 0.46, wx + 0.82, y + 0.70, wz + 0.54, BLOCKS[B.GOLD_BLOCK].texSide, sky, 1.0, 0.0, white);
+            pushBox(opaque, wx + 0.46, y + 0.62, wz + 0.18, wx + 0.54, y + 0.70, wz + 0.82, BLOCKS[B.GOLD_BLOCK].texSide, sky, 1.0, 0.0, white);
+            // 3 glowing brewed potion flasks
+            pushBox(opaque, wx + 0.14, y + 0.14, wz + 0.40, wx + 0.34, y + 0.46, wz + 0.60, BLOCKS[B.AMETHYST_BLOCK].texSide, sky, 1.0, 2.0, [0.85, 0.45, 1.0]);
+            pushBox(opaque, wx + 0.66, y + 0.14, wz + 0.40, wx + 0.86, y + 0.46, wz + 0.60, BLOCKS[B.DIAMOND_BLOCK].texSide, sky, 1.0, 2.0, [0.40, 0.95, 1.0]);
+            pushBox(opaque, wx + 0.40, y + 0.14, wz + 0.68, wx + 0.60, y + 0.46, wz + 0.88, BLOCKS[B.EMERALD_BLOCK].texSide, sky, 1.0, 2.0, [0.45, 1.0, 0.55]);
+            continue;
+          }
+
+          if (def.render === RENDER.CAULDRON) {
+            // 3D Witch's Cast-Iron Cauldron filled with bubbling mystic emerald potion!
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = Math.max(0.65, (lp & 15) / 15);
+            const wallTex = def.texSide;
+            // Base & 4 iron walls
+            pushBox(opaque, wx + 0.08, y, wz + 0.08, wx + 0.92, y + 0.22, wz + 0.92, wallTex, sky, blk, 0.0, white);
+            pushBox(opaque, wx + 0.06, y + 0.20, wz + 0.06, wx + 0.94, y + 0.96, wz + 0.20, wallTex, sky, blk, 0.0, white);
+            pushBox(opaque, wx + 0.06, y + 0.20, wz + 0.80, wx + 0.94, y + 0.96, wz + 0.94, wallTex, sky, blk, 0.0, white);
+            pushBox(opaque, wx + 0.06, y + 0.20, wz + 0.20, wx + 0.20, y + 0.96, wz + 0.80, wallTex, sky, blk, 0.0, white);
+            pushBox(opaque, wx + 0.80, y + 0.20, wz + 0.20, wx + 0.94, y + 0.96, wz + 0.80, wallTex, sky, blk, 0.0, white);
+            // Glowing emerald alchemy brew inside cauldron!
+            pushBox(opaque, wx + 0.20, y + 0.24, wz + 0.20, wx + 0.80, y + 0.82, wz + 0.80, def.texTop, sky, 1.0, 2.0, [0.55, 1.0, 0.72]);
+            continue;
+          }
+
           if (def.render === RENDER.CAMPFIRE) {
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
-            pushBox(opaque, wx + 0.08, y, wz + 0.14, wx + 0.92, y + 0.26, wz + 0.36, B.OAK_LOG ? BLOCKS[B.OAK_LOG].texSide : def.texSide, sky, 1.0, 0.0, white);
+            pushBox(opaque, wx + 0.08, y, wz + 0.14, wx + 0.92, y + 0.26, wz + 0.36, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
             pushBox(opaque, wx + 0.08, y, wz + 0.64, wx + 0.92, y + 0.26, wz + 0.86, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
             pushBox(opaque, wx + 0.16, y + 0.16, wz + 0.10, wx + 0.38, y + 0.38, wz + 0.90, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
             pushBox(opaque, wx + 0.62, y + 0.16, wz + 0.10, wx + 0.84, y + 0.38, wz + 0.90, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
-            // Crossed glowing fire
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [1, 1, 1, 1], sk = [sky, sky, sky, sky], bl = [1, 1, 1, 1];
             const a = [wx + 0.2, y + 1.0, wz + 0.2], b = [wx + 0.2, y + 0.15, wz + 0.2];
@@ -836,10 +1048,12 @@ export class World {
           }
 
           if (def.render === RENDER.DOOR) {
+            // 2-Block-Tall Synchronized Oak Door (Bottom + Windowed Top panels!)
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
-            if (id === B.DOOR_OPEN) {
+            const isOpen = id === B.DOOR_OPEN || id === B.DOOR_TOP_OPEN;
+            if (isOpen) {
               pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.18, y + 1.0, wz + 0.98, def.texSide, sky, blk, 0, white);
             } else {
               pushBox(opaque, wx + 0.02, y, wz + 0.42, wx + 0.98, y + 1.0, wz + 0.58, def.texSide, sky, blk, 0, white);
@@ -853,7 +1067,6 @@ export class World {
             const blk = (lp & 15) / 15;
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.95, 0.95, 0.95, 0.95], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
-            // Attach neatly to whichever adjacent side is solid (default -Z)
             let p0, p1, p2, p3, n;
             if (isOccluding(wx, y, wz - 1)) {
               p0 = [wx, y + 1, wz + 0.08]; p1 = [wx, y, wz + 0.08]; p2 = [wx + 1, y, wz + 0.08]; p3 = [wx + 1, y + 1, wz + 0.08]; n = [0, 0, 1];
@@ -874,7 +1087,6 @@ export class World {
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
-            // Orient rails along X if neighboring rails lie East/West (and not North/South)
             const hasX = getB(wx - 1, y, wz) === B.RAIL || getB(wx + 1, y, wz) === B.RAIL;
             const hasZ = getB(wx, y, wz - 1) === B.RAIL || getB(wx, y, wz + 1) === B.RAIL;
             const rotX = hasX && !hasZ;
@@ -893,7 +1105,6 @@ export class World {
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const tex = def.texSide;
-            // Central wooden fence post
             pushBox(opaque, wx + 0.37, y, wz + 0.37, wx + 0.63, y + 1.0, wz + 0.63, tex, sky, blk, 0, white);
             const connects = (nx, nz) => {
               const nid = getB(nx, y, nz);
@@ -919,11 +1130,13 @@ export class World {
             continue;
           }
 
-          // Standard Full-Cube Block (Solid, Cutout Leaves, Water, Glass)
+          // Standard Full-Cube Block (Solid, Cutout Leaves, Water, Glass, slightly recessed Farmland & Dirt Path)
           const isWater = def.render === RENDER.WATER;
           const isGlass = def.render === RENDER.GLASS;
           const targetArr = (isWater || isGlass) ? water : opaque;
-          const yTopOffset = (isWater && getB(wx, y + 1, wz) !== B.WATER) ? -0.12 : 0.0;
+          let yTopOffset = 0.0;
+          if (isWater && getB(wx, y + 1, wz) !== B.WATER) yTopOffset = -0.12;
+          else if (id === B.FARMLAND || id === B.PATH_BLOCK) yTopOffset = -0.06;
 
           for (let fi = 0; fi < 6; fi++) {
             const F = FACES[fi];
@@ -933,7 +1146,6 @@ export class World {
             const nbId = getB(nx, ny, nz);
             const nbDef = BLOCKS[nbId];
 
-            // Face visibility culling (smart leaf, waterlogged kelp & water culling)
             if (isWater) {
               const nbWaterlogged = nbId === B.WATER || (ny <= SEA_LEVEL && nbDef && nbDef.render === RENDER.CROSS);
               if (nbWaterlogged || fi === 1) continue;
@@ -946,7 +1158,6 @@ export class World {
               if (nbDef && nbDef.opaque) continue;
             }
 
-            // Pick face texture layer & tint
             let layer = def.texSide;
             let faceTint = tint;
             if (F.faceKey === 'top') {
@@ -962,7 +1173,6 @@ export class World {
             }
             if (isWater) faceTint = bInfo.waterColor;
 
-            // Compute 4-corner smooth AO + interpolated sky/block lighting (reusing hoisted scratch arrays!)
             const centerL = getL(nx, ny, nz);
             const cSky = centerL >> 4;
             const cBlk = centerL & 15;
@@ -991,7 +1201,6 @@ export class World {
                 const occ = (o1 && o2) ? 0 : (3 - (o1 + o2 + oc));
                 aos[ci] = aoLevels[occ];
 
-                // Average sky & block light across non-occluding neighbors for silky smooth voxel GI
                 let skySum = cSky, blkSum = cBlk, count = 1;
                 if (!o1) { const l1 = getL(s1x, s1y, s1z); skySum += (l1 >> 4); blkSum += (l1 & 15); count++; }
                 if (!o2) { const l2 = getL(s2x, s2y, s2z); skySum += (l2 >> 4); blkSum += (l2 & 15); count++; }
@@ -1001,7 +1210,6 @@ export class World {
               }
             }
 
-            // Flags: bit0=wind(1), bit1=emissive/water(2), water=3, glass=4
             let flags = 0;
             if (isWater) flags = 3.0;
             else if (isGlass) flags = 4.0;
@@ -1023,7 +1231,7 @@ export class World {
     };
   }
 
-  // Serialize world deltas & containers for saving
+  // Serialize world deltas, containers, dropped items & death waypoint for saving
   serialize() {
     const mods = [];
     for (const [k, v] of this.modifications) mods.push([k, v]);
@@ -1031,11 +1239,20 @@ export class World {
     for (const [k, v] of this.chests) chests.push([k, v]);
     const furnaces = [];
     for (const [k, v] of this.furnaces) furnaces.push([k, v]);
+    const droppedItems = this.droppedItems.slice(0, 128).map((d) => ({
+      x: Math.round(d.x * 100) / 100,
+      y: Math.round(d.y * 100) / 100,
+      z: Math.round(d.z * 100) / 100,
+      item: d.item,
+      age: Math.round((d.age || 0) * 10) / 10,
+    }));
     return {
       seed: this.seed,
       mods,
       chests,
       furnaces,
+      droppedItems,
+      deathPoint: this.deathPoint,
       discovered: Array.from(this.discoveredStructures),
     };
   }
@@ -1054,6 +1271,13 @@ export class World {
     if (Array.isArray(data.furnaces)) {
       for (const [k, v] of data.furnaces) this.furnaces.set(k, v);
     }
+    this.droppedItems = Array.isArray(data.droppedItems)
+      ? data.droppedItems.map((d) => ({
+          x: d.x, y: d.y, z: d.z, vx: 0, vy: 0, vz: 0,
+          item: d.item, age: d.age || 0, pickupDelay: 0.2,
+        }))
+      : [];
+    this.deathPoint = data.deathPoint || null;
     this.discoveredStructures = new Set(data.discovered || []);
   }
 }

@@ -2,15 +2,22 @@
 // AETHERCRAFT — Console HUD, Crafting Workbench, Furnace, Chest, Map & Settings UI
 // ============================================================================
 
-import { B, ITEM, BLOCKS, ITEMS, getDef, SEA_LEVEL } from './constants.js';
+import { B, ITEM, BLOCKS, ITEMS, getDef, SEA_LEVEL, isDoorBlock, isTorchBlock } from './constants.js';
 import { BIOME_INFO } from './biomes.js';
-import { RECIPES, matchCraftingGrid, getRecipeIngredients } from './crafting.js';
+import { STRUCT_TYPE } from './structures.js';
+import {
+  RECIPES, POTION_RECIPES, VILLAGER_TRADES, ARMOR_SLOT_NAMES,
+  canBrewPotion, brewPotion, matchCraftingGrid, getRecipeIngredients,
+} from './crafting.js';
 
 export class UIManager {
   constructor(game) {
     this.game = game;
-    this.activeModal = null; // null | 'craft' | 'workbench' | 'furnace' | 'chest' | 'map' | 'pause'
+    this.activeModal = null; // null | 'craft' | 'workbench' | 'furnace' | 'chest' | 'brewing' | 'trade' | 'map' | 'share' | 'pause'
     this.openContainerKey = null;
+    this.brewingAtStation = false;
+    this.tradeVillager = null;
+    this.tradeShowAll = false;
     this.cursorItem = null;
     this.craftGrid = new Array(9).fill(null);
     this.recipeCategory = 'all';
@@ -29,7 +36,7 @@ export class UIManager {
       <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
       <div id="title-screen">
         <div class="title-header">
-          <div class="console-badge">PBR Voxel Engine · Dynamic Shadows · ACES HDR</div>
+          <div class="console-badge">PBR Voxel Engine · 9 Biomes · Villages & Alchemy</div>
           <div class="console-badge" id="title-gpu-badge">60 FPS Ready</div>
         </div>
 
@@ -38,12 +45,17 @@ export class UIManager {
             <div class="title-eyebrow">Open-World Voxel Sandbox</div>
             <h1>AETHERCRAFT</h1>
             <p class="title-desc">
-              Explore seven sculpted biomes, raid Abandoned Mineshafts, battle cave mobs,
-              scan for diamond & emerald veins, and build anything under real-time lighting.
+              Explore 9 sculpted biomes from living Villages and Sunbaked Desert Oases to the mystic Witchwood Mire.
+              Brew potent elixirs, forge armor, delve deep ore mines, and download the complete app to play offline anytime.
             </p>
           </div>
 
           <div class="title-card glass">
+            <div id="save-meta-badge" class="save-meta-badge hidden">
+              <span id="save-meta-text">Saved world ready</span>
+              <code id="save-meta-seed">AETHER-2026</code>
+            </div>
+
             <div>
               <span class="field-label">World Seed</span>
               <div class="title-row">
@@ -71,17 +83,21 @@ export class UIManager {
 
             <div class="title-row">
               <button id="btn-play" class="btn-primary">Enter World</button>
-              <button id="btn-continue" class="btn-secondary hidden" style="white-space:nowrap;padding:14px 14px;">Load Save</button>
-              <button id="btn-import-title" class="btn-secondary" style="white-space:nowrap;padding:14px 14px;" title="Import a shared .json world file">Import</button>
-              <button id="btn-install-title" class="btn-secondary hidden" style="white-space:nowrap;padding:14px 14px;" title="Play Fullscreen without tabs">Fullscreen</button>
+              <button id="btn-continue" class="btn-secondary hidden" style="white-space:nowrap;padding:14px 14px;border-color:rgba(98,214,138,0.55);color:#9bf2bc;">Load Save</button>
+            </div>
+
+            <div class="title-row" style="flex-wrap:wrap;">
+              <button id="btn-offline-title" class="btn-secondary" style="flex:1;white-space:nowrap;border-color:rgba(132,198,255,0.45);color:#bfe6ff;" title="Download a complete standalone HTML file to play 100% offline">Download Offline App</button>
+              <button id="btn-import-title" class="btn-secondary" style="white-space:nowrap;" title="Import a shared .json world file">Import Save</button>
+              <button id="btn-install-title" class="btn-secondary hidden" style="white-space:nowrap;" title="Play Fullscreen without tabs">Fullscreen</button>
               <input id="file-import-world" type="file" accept=".json,application/json" class="hidden" />
             </div>
           </div>
         </div>
 
         <div class="title-footer">
-          <span id="title-ctrl-hint">WASD Move · Mouse / Touch Look · Left-Click / Tap Hit & Break · Right-Click Place · E Craft · M Map</span>
-          <span>Procedural PBR Materials · Spatial 3D Audio</span>
+          <span id="title-ctrl-hint">WASD Move · LMB Break / Attack · RMB Place / Trade / Brew · E Craft · B Potions · V / F5 3rd-Person · M Atlas</span>
+          <span>Stable Auto-Save · 100% Offline Ready</span>
         </div>
       </div>
 
@@ -95,6 +111,8 @@ export class UIManager {
             </div>
             <div id="quick-actions">
               <button class="qa-btn" id="qa-craft">Craft</button>
+              <button class="qa-btn" id="qa-potions" title="Witchwood Potion Recipe Book (B)">Potions</button>
+              <button class="qa-btn" id="qa-cam" title="Toggle 1st / 3rd Person Camera (V / F5)">Cam</button>
               <button class="qa-btn" id="qa-map">Atlas</button>
               <button class="qa-btn" id="qa-share">Share</button>
               <button class="qa-btn" id="qa-menu">Menu</button>
@@ -105,10 +123,11 @@ export class UIManager {
             <span><b>WASD</b> Move</span>
             <span><b>Space</b> Jump / Fly</span>
             <span><b>LMB / F</b> Break / Hit Mob</span>
-            <span><b>RMB / R</b> Place / Use / Scan</span>
-            <span><b>E</b> Craft</span>
+            <span><b>RMB / R</b> Place / Trade / Brew / Door</span>
+            <span><b>E</b> Inventory & Armor</span>
+            <span><b>B</b> Potion Book</span>
             <span><b>M</b> Atlas</span>
-            <span><b>V</b> Camera</span>
+            <span><b>V / F5</b> 3rd-Person</span>
             <span><b>H</b> Photo</span>
             <span><b>Esc</b> Menu</span>
           </div>
@@ -133,6 +152,8 @@ export class UIManager {
           <div class="tele-biome" id="tele-biome">Emerald Highlands</div>
           <div class="tele-sub" id="tele-coords">0, 42, 0 · Noon · 60 FPS</div>
         </div>
+
+        <div id="potion-effects-bar" class="hidden"></div>
 
         <div id="discovery-banner">
           <div class="disc-label" id="disc-label">Region Discovered</div>
@@ -169,9 +190,22 @@ export class UIManager {
         <div id="hud-bottom">
           <div id="held-label"></div>
           <div id="vitals-bar">
-            <div class="vital-track">
-              <span style="color:#f26457">HP</span>
-              <div class="bar-outer"><div class="bar-fill hp" id="hp-fill" style="width:100%"></div></div>
+            <div class="vital-left-col">
+              <!-- Strictly hidden whenever no armor is equipped (armorPoints === 0)! -->
+              <div id="armor-track" class="hidden">
+                <span>ARMOR</span>
+                <div class="armor-stack">
+                  <div class="armor-pips" id="armor-pips">
+                    ${'<span class="armor-pip"></span>'.repeat(10)}
+                  </div>
+                  <div class="armor-dur-outer"><div class="armor-dur-fill" id="armor-dur-fill" style="width:100%"></div></div>
+                </div>
+                <span class="armor-val-label" id="armor-val-label">0/20</span>
+              </div>
+              <div class="vital-track" id="hp-track">
+                <span style="color:#f26457">HP</span>
+                <div class="bar-outer"><div class="bar-fill hp" id="hp-fill" style="width:100%"></div></div>
+              </div>
             </div>
             <div class="vital-track hidden" id="oxy-track">
               <span style="color:#6de2f5">O2</span>
@@ -246,10 +280,17 @@ export class UIManager {
     });
 
     const btnCont = document.getElementById('btn-continue');
-    if (this.game.hasSavedWorld()) btnCont.classList.remove('hidden');
     btnCont.addEventListener('click', () => {
       this.game.loadSavedWorld(chosenQual);
     });
+    this.updateSaveStatus();
+
+    const btnOffline = document.getElementById('btn-offline-title');
+    if (btnOffline) {
+      btnOffline.addEventListener('click', () => {
+        this.game.downloadOfflineApp();
+      });
+    }
 
     const btnInstall = document.getElementById('btn-install-title');
     btnInstall.addEventListener('click', () => {
@@ -258,7 +299,7 @@ export class UIManager {
     this.updateInstallButtons();
     if (this.game.isMobile) {
       const hint = document.getElementById('title-ctrl-hint');
-      if (hint) hint.textContent = 'Left Stick Move · Drag Look · Tap Mob / HIT to Attack · USE Place / Scan';
+      if (hint) hint.textContent = 'Left Stick Move · Drag Look · Tap Mob / HIT Attack · USE Place / Trade / Brew';
     }
 
     const fileInput = document.getElementById('file-import-world');
@@ -285,6 +326,8 @@ export class UIManager {
     this.elHotbar.addEventListener('mousedown', (e) => e.stopPropagation());
     this.elHotbar.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     document.getElementById('qa-craft').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('craft'); });
+    document.getElementById('qa-potions').addEventListener('click', (e) => { e.stopPropagation(); this.openBrewingModal(false); });
+    document.getElementById('qa-cam').addEventListener('click', (e) => { e.stopPropagation(); this.game.toggleThirdPerson(); });
     document.getElementById('qa-map').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('map'); });
     document.getElementById('qa-share').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('share'); });
     document.getElementById('qa-menu').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('pause'); });
@@ -308,6 +351,27 @@ export class UIManager {
         this.elCursor.style.top = `${e.clientY}px`;
       }
     });
+  }
+
+  updateSaveStatus() {
+    const btnCont = document.getElementById('btn-continue');
+    const badge = document.getElementById('save-meta-badge');
+    const txt = document.getElementById('save-meta-text');
+    const seed = document.getElementById('save-meta-seed');
+    const meta = this.game.savedMeta;
+    const has = Boolean(meta?.hasSave || this.game.hasSavedWorld());
+    if (btnCont) btnCont.classList.toggle('hidden', !has);
+    if (badge) {
+      if (has && meta) {
+        badge.classList.remove('hidden');
+        const when = meta.savedAt ? new Date(meta.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ready';
+        const edits = meta.modCount != null ? ` · ${meta.modCount} edits` : '';
+        if (txt) txt.textContent = `Saved World (${when}${edits})`;
+        if (seed) seed.textContent = meta.seedStr || 'AETHER-2026';
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
   }
 
   updateInstallButtons() {
@@ -501,9 +565,7 @@ export class UIManager {
     this.elTitle.style.opacity = '1';
     this.syncTouchControlsVisibility();
     this.updateInstallButtons();
-    if (this.game.hasSavedWorld()) {
-      document.getElementById('btn-continue').classList.remove('hidden');
-    }
+    this.updateSaveStatus();
   }
 
   toggleHudHidden() {
@@ -518,7 +580,7 @@ export class UIManager {
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    this._toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
   }
 
   showDiscovery(label, title, subtitle) {
@@ -584,6 +646,7 @@ export class UIManager {
   // ---- Per-Frame HUD Update (Zero-Thrash Cached DOM, Dirty Checks & Smart Compass Redraw!) ----
   updateHUD(fps, timeOfDay) {
     const p = this.game.player;
+    const inv = this.game.inventory;
     const world = this.game.world;
     const now = performance.now();
 
@@ -591,10 +654,16 @@ export class UIManager {
       this._hudEls = {
         modeDot: document.getElementById('mode-dot'),
         modeText: document.getElementById('mode-text'),
+        qaCam: document.getElementById('qa-cam'),
         pointerHint: document.getElementById('pointer-hint'),
         teleBiome: document.getElementById('tele-biome'),
         teleCoords: document.getElementById('tele-coords'),
+        potionBar: document.getElementById('potion-effects-bar'),
         vitals: document.getElementById('vitals-bar'),
+        armorTrack: document.getElementById('armor-track'),
+        armorPips: Array.from(document.querySelectorAll('#armor-pips .armor-pip')),
+        armorDurFill: document.getElementById('armor-dur-fill'),
+        armorValLabel: document.getElementById('armor-val-label'),
         hpFill: document.getElementById('hp-fill'),
         foodFill: document.getElementById('food-fill'),
         oxyTrack: document.getElementById('oxy-track'),
@@ -611,9 +680,9 @@ export class UIManager {
         ctxPrompt: document.getElementById('context-prompt'),
       };
       this._hudCache = {
-        modeStr: '', teleStr: '', biomeStr: '', ctxHtml: '',
-        hpW: '', foodW: '', oxyW: '', mobKey: '',
-        lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9,
+        modeStr: '', camMode: null, teleStr: '', biomeStr: '', ctxHtml: '',
+        hpW: '', foodW: '', oxyW: '', armorKey: '', effKey: '', mobKey: '',
+        lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9, lastDeathKey: '',
       };
     }
     const el = this._hudEls;
@@ -626,6 +695,13 @@ export class UIManager {
       el.modeDot.className = p.creative ? 'dot creative' : 'dot';
       el.modeText.textContent = modeStr;
       el.vitals.style.visibility = p.creative ? 'hidden' : 'visible';
+    }
+
+    // Camera quick-toggle button state
+    if (el.qaCam && c.camMode !== this.game.thirdPerson) {
+      c.camMode = this.game.thirdPerson;
+      el.qaCam.classList.toggle('active', this.game.thirdPerson);
+      el.qaCam.textContent = this.game.thirdPerson ? '3rd' : 'Cam';
     }
 
     // Pointer lock fallback hint
@@ -654,7 +730,12 @@ export class UIManager {
         if (dist < 18 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
           world.discoveredStructures.add(skey);
           this.game.audio.playDiscovery();
-          this.showDiscovery('Landmark Discovered', st.type, 'Explore & Search for Treasure Chests');
+          const sub = (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE)
+            ? 'Trade with Villagers & Harvest Irrigated Crops'
+            : st.type === STRUCT_TYPE.WITCH_HUT
+              ? 'Use the Brewing Stand & Cauldron to Craft Potions'
+              : 'Explore & Search for Treasure Chests';
+          this.showDiscovery('Landmark Discovered', st.type, sub);
         }
       }
 
@@ -666,10 +747,57 @@ export class UIManager {
         c.teleStr = teleStr;
         el.teleCoords.textContent = teleStr;
       }
+
+      // Active Potion Effects Strip (top-right under telemetry)
+      const activeEffects = p.getActiveEffects();
+      if (activeEffects.length === 0) {
+        if (c.effKey !== '') {
+          c.effKey = '';
+          el.potionBar.classList.add('hidden');
+          el.potionBar.innerHTML = '';
+        }
+      } else {
+        const effKey = activeEffects.map((e) => `${e.key}:${Math.ceil(e.remaining)}`).join('|');
+        if (c.effKey !== effKey) {
+          c.effKey = effKey;
+          el.potionBar.classList.remove('hidden');
+          el.potionBar.innerHTML = activeEffects.map((ef) => {
+            const s = Math.max(0, Math.ceil(ef.remaining));
+            const mm = Math.floor(s / 60);
+            const ss = String(s % 60).padStart(2, '0');
+            return `<div class="potion-pill"><span class="potion-pill-dot" style="background:${ef.color};box-shadow:0 0 8px ${ef.color}"></span><span>${ef.name}</span><span class="potion-pill-time">${mm}:${ss}</span></div>`;
+          }).join('');
+        }
+      }
     }
 
-    // Vitals bars (only mutate styles when values actually change)
+    // Vitals & Conditional Armor Status Bar (strictly hidden whenever no armor is worn!)
     if (!p.creative) {
+      const armorPts = inv.getArmorPoints();
+      const durPct = Math.round(inv.getArmorDurabilityRatio() * 100);
+      const armorKey = `${armorPts}|${durPct}`;
+      if (c.armorKey !== armorKey) {
+        c.armorKey = armorKey;
+        if (armorPts <= 0) {
+          el.armorTrack.classList.add('hidden');
+        } else {
+          el.armorTrack.classList.remove('hidden');
+          for (let i = 0; i < el.armorPips.length; i++) {
+            const pip = el.armorPips[i];
+            const fullAt = (i + 1) * 2;
+            const halfAt = i * 2 + 1;
+            pip.className = armorPts >= fullAt ? 'armor-pip full' : (armorPts >= halfAt ? 'armor-pip half' : 'armor-pip');
+          }
+          el.armorDurFill.style.width = `${durPct}%`;
+          el.armorDurFill.style.background = durPct > 50
+            ? 'linear-gradient(90deg, #52c980, #88f0ad)'
+            : durPct > 22
+              ? 'linear-gradient(90deg, #cf8c32, #efb752)'
+              : 'linear-gradient(90deg, #d83b48, #f26457)';
+          el.armorValLabel.textContent = `${armorPts}/20 · ${durPct}%`;
+        }
+      }
+
       const hpW = `${Math.round((p.health / p.maxHealth) * 100)}%`;
       if (c.hpW !== hpW) { c.hpW = hpW; el.hpFill.style.width = hpW; }
       const foodW = `${Math.round((p.hunger / p.maxHunger) * 100)}%`;
@@ -684,7 +812,7 @@ export class UIManager {
 
     // Crosshair Mob Target Lock, Instant Hit Flash & Floating Damage Number
     if (el.cross) {
-      el.cross.classList.toggle('on-mob', Boolean(p.targetEntity));
+      el.cross.classList.toggle('on-mob', Boolean(p.targetEntity && p.targetEntity.kind !== 'villager'));
       el.cross.classList.toggle('hit-flash', p.hitMarkerTimer > 0);
     }
     if (el.hitPop) {
@@ -727,7 +855,7 @@ export class UIManager {
 
     // Context action prompt (only touches innerHTML when prompt actually changes!)
     const hit = p.targetHit;
-    const held = this.game.inventory.getHeld();
+    const held = inv.getHeld();
     const heldDef = held ? getDef(held.id) : null;
     const capHit = this.game.touchControlsEnabled ? 'HIT' : 'LMB';
     const capUse = this.game.touchControlsEnabled ? 'USE' : 'RMB';
@@ -745,18 +873,22 @@ export class UIManager {
       } else {
         promptHtml = `<span class="key-cap">MINE</span>${mh.name} (${tStr})`;
       }
+    } else if (p.targetEntity && p.targetEntity.kind === 'villager') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Trade with ${p.targetEntity.name}`;
     } else if (p.targetEntity) {
       promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
     } else if (heldDef?.special === 'scanner') {
       promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
     } else if (heldDef?.special === 'excavator' && hit) {
       promptHtml = `<span class="key-cap">${capUse}</span>Detonate 3×3×3 Quarry Charge`;
-    } else if (hit) {
+    } else if (hit && !p.crouching) {
       if (hit.id === B.CRAFTING_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open 3×3 Workbench`;
       else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Smelting Furnace`;
       else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
-      else if (hit.id === B.DOOR_CLOSED) promptHtml = `<span class="key-cap">${capUse}</span>Open Timber Door`;
-      else if (hit.id === B.DOOR_OPEN) promptHtml = `<span class="key-cap">${capUse}</span>Close Timber Door`;
+      else if (hit.id === B.BREWING_STAND) promptHtml = `<span class="key-cap">${capUse}</span>Open Witchwood Brewing Stand`;
+      else if (hit.id === B.CAULDRON) promptHtml = `<span class="key-cap">${capUse}</span>Brew Potions at Witch's Cauldron`;
+      else if (hit.id === B.DOOR_CLOSED || hit.id === B.DOOR_TOP_CLOSED) promptHtml = `<span class="key-cap">${capUse}</span>Open Timber Door`;
+      else if (hit.id === B.DOOR_OPEN || hit.id === B.DOOR_TOP_OPEN) promptHtml = `<span class="key-cap">${capUse}</span>Close Timber Door`;
       else if (hit.id === B.REDSTONE_LAMP) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp ON`;
       else if (hit.id === B.REDSTONE_LAMP_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp OFF`;
       else if (hit.id === B.NOTE_BLOCK) promptHtml = `<span class="key-cap">${capUse}</span>Play Musical Note`;
@@ -764,6 +896,12 @@ export class UIManager {
       else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
       else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
+    if (!promptHtml && heldDef?.armorSlot) {
+      promptHtml = `<span class="key-cap">${capUse}</span>Equip ${heldDef.name} (+${heldDef.armor} Armor)`;
+    } else if (!promptHtml && heldDef?.potionEffect) {
+      promptHtml = `<span class="key-cap">${capUse}</span>Drink ${heldDef.name}`;
+    }
+
     if (c.ctxHtml !== promptHtml) {
       c.ctxHtml = promptHtml;
       if (promptHtml) {
@@ -774,11 +912,14 @@ export class UIManager {
       }
     }
 
-    // Only redraw 2D Compass Canvas when camera heading or position noticeably changes!
-    if (Math.abs(p.yaw - c.lastYaw) > 0.004 || Math.abs(p.x - c.lastCx) > 0.5 || Math.abs(p.z - c.lastCz) > 0.5) {
+    // Redraw 2D Compass Canvas when camera heading, position, or death loot marker changes
+    const deathKey = world.deathPoint && world.droppedItems.length > 0
+      ? `${world.deathPoint.x},${world.deathPoint.z}` : '';
+    if (Math.abs(p.yaw - c.lastYaw) > 0.004 || Math.abs(p.x - c.lastCx) > 0.5 || Math.abs(p.z - c.lastCz) > 0.5 || c.lastDeathKey !== deathKey) {
       c.lastYaw = p.yaw;
       c.lastCx = p.x;
       c.lastCz = p.z;
+      c.lastDeathKey = deathKey;
       this._drawCompass(p, c.nearby);
     }
 
@@ -836,22 +977,43 @@ export class UIManager {
       ctx.fillText(d.label, sx, 16);
     }
 
-    // Landmark structure diamonds on compass!
+    // Color-coded Landmark structure diamonds on compass!
     for (const st of nearbyStructures) {
       const dx = st.x - player.x;
       const dz = st.z - player.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 180 || dist < 6) continue;
+      if (dist > 220 || dist < 6) continue;
       const bearing = Math.atan2(dx, dz);
       const diff = wrapDiff(bearing);
       const sx = W / 2 - diff * pxPerRad;
       if (sx < 14 || sx > W - 14) continue;
-      ctx.fillStyle = '#e8b85c';
+      if (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE) ctx.fillStyle = '#4ade80';
+      else if (st.type === STRUCT_TYPE.WITCH_HUT) ctx.fillStyle = '#c084fc';
+      else if (st.type === STRUCT_TYPE.MINESHAFT || st.type === STRUCT_TYPE.SURFACE_MINE) ctx.fillStyle = '#38bdf8';
+      else ctx.fillStyle = '#e8b85c';
       ctx.beginPath();
       ctx.moveTo(sx, 22);
       ctx.lineTo(sx + 4, 26);
       ctx.lineTo(sx, 30);
       ctx.lineTo(sx - 4, 26);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Crimson Death Loot Recovery Marker on compass when items are waiting to be picked up!
+    const dp = this.game.world.deathPoint;
+    if (dp && this.game.world.droppedItems.length > 0) {
+      const dx = dp.x - player.x;
+      const dz = dp.z - player.z;
+      const bearing = Math.atan2(dx, dz);
+      const diff = wrapDiff(bearing);
+      const sx = Math.max(16, Math.min(W - 16, W / 2 - diff * pxPerRad));
+      ctx.fillStyle = '#ff4d4f';
+      ctx.beginPath();
+      ctx.moveTo(sx, 20);
+      ctx.lineTo(sx + 5, 26);
+      ctx.lineTo(sx, 32);
+      ctx.lineTo(sx - 5, 26);
       ctx.closePath();
       ctx.fill();
     }
@@ -877,17 +1039,30 @@ export class UIManager {
     this.renderModal();
   }
 
+  openBrewingModal(atStation = false) {
+    if (this.game.onTitleScreen) return;
+    this.brewingAtStation = Boolean(atStation);
+    this.openModal('brewing');
+  }
+
+  openTradeModal(villager) {
+    if (this.game.onTitleScreen) return;
+    this.tradeVillager = villager || { name: 'Village Merchant', role: 'Farmer' };
+    this.tradeShowAll = false;
+    this.openModal('trade');
+  }
+
   closeModal() {
     if (!this.activeModal) return;
-    // Return any items left on crafting grid or cursor back to inventory!
+    // Return any items left on crafting grid or cursor back to inventory (preserving durability!)
     if (this.cursorItem) {
-      this.game.inventory.add(this.cursorItem.id, this.cursorItem.count);
+      this.game.inventory.addStack(this.cursorItem);
       this.cursorItem = null;
       this._updateCursorItemVisual();
     }
     for (let i = 0; i < 9; i++) {
       if (this.craftGrid[i]) {
-        this.game.inventory.add(this.craftGrid[i].id, this.craftGrid[i].count);
+        this.game.inventory.addStack(this.craftGrid[i]);
         this.craftGrid[i] = null;
       }
     }
@@ -905,6 +1080,10 @@ export class UIManager {
       this._renderFurnaceModal();
     } else if (this.activeModal === 'chest') {
       this._renderChestModal();
+    } else if (this.activeModal === 'brewing') {
+      this._renderBrewingModal();
+    } else if (this.activeModal === 'trade') {
+      this._renderTradeModal();
     } else if (this.activeModal === 'map') {
       this._renderMapModal();
     } else if (this.activeModal === 'share') {
@@ -954,7 +1133,7 @@ export class UIManager {
     this.renderModal();
   }
 
-  // ---- 1. INVENTORY & CRAFTING MODAL ----
+  // ---- 1. INVENTORY, ARMOR EQUIPMENT & CRAFTING MODAL ----
   _renderCraftingModal(is3x3) {
     const size = is3x3 ? 3 : 2;
     const inv = this.game.inventory;
@@ -968,6 +1147,13 @@ export class UIManager {
       gridHtml += this._slotHTML(this.craftGrid[gi], '', `data-craft="${gi}"`);
     }
 
+    const armorLabels = { helmet: 'HELM', chestplate: 'CHEST', leggings: 'LEGS', boots: 'BOOTS' };
+    const armorSlotsHtml = ARMOR_SLOT_NAMES.map((slotName) =>
+      this._slotHTML(inv.armor[slotName], 'armor-slot', `data-armor="${slotName}" title="${inv.armor[slotName] ? `${getDef(inv.armor[slotName].id)?.name} (Click to unequip)` : `Equip ${slotName}`}"`, inv.armor[slotName] ? '' : armorLabels[slotName])
+    ).join('');
+    const armorPts = inv.getArmorPoints();
+    const armorDur = armorPts > 0 ? `${Math.round(inv.getArmorDurabilityRatio() * 100)}% Durability` : 'No Armor Worn';
+
     let invHtml = '';
     // Backpack (9..35) then Hotbar (0..8)
     for (let i = 9; i < 36; i++) invHtml += this._slotHTML(inv.slots[i], '', `data-inv="${i}"`);
@@ -975,7 +1161,14 @@ export class UIManager {
 
     let rightHtml = '';
     if (showCatalog) {
-      const allDefs = [...Object.values(BLOCKS).filter((b) => b.id !== B.AIR && b.id !== B.BEDROCK && b.id !== B.FURNACE_LIT && b.id !== B.DOOR_OPEN && b.id !== B.REDSTONE_LAMP_LIT), ...Object.values(ITEMS)];
+      const hiddenBlocks = new Set([
+        B.AIR, B.BEDROCK, B.FURNACE_LIT, B.DOOR_OPEN, B.DOOR_TOP_CLOSED, B.DOOR_TOP_OPEN,
+        B.REDSTONE_LAMP_LIT, B.TORCH_N, B.TORCH_S, B.TORCH_E, B.TORCH_W,
+      ]);
+      const allDefs = [
+        ...Object.values(BLOCKS).filter((b) => !hiddenBlocks.has(b.id)),
+        ...Object.values(ITEMS),
+      ];
       rightHtml = `<div class="catalog-grid">` + allDefs.map((d) =>
         `<div class="slot" data-give="${d.id}" title="${d.name} (Click to add)"><img src="${this.game.atlas.getIconDataURL(d.id)}" /></div>`
       ).join('') + `</div>`;
@@ -983,7 +1176,7 @@ export class UIManager {
       const list = RECIPES.filter((r) => this.recipeCategory === 'all' || r.category === this.recipeCategory);
       // Sort craftable recipes first
       list.sort((a, b) => (inv.canCraftRecipe(b, is3x3) ? 1 : 0) - (inv.canCraftRecipe(a, is3x3) ? 1 : 0));
-      rightHtml = `<div class="recipe-list">` + list.map((r, idx) => {
+      rightHtml = `<div class="recipe-list">` + list.map((r) => {
         const can = inv.canCraftRecipe(r, is3x3);
         const needBench = r.gridSize > 2 && !is3x3;
         const ings = getRecipeIngredients(r).map((x) => `${x.count}× ${getDef(x.id)?.name}`).join(', ');
@@ -1004,22 +1197,33 @@ export class UIManager {
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>${is3x3 ? '3×3 Workbench & Inventory' : 'Pocket Crafting & Inventory'}</h2>
-        <button class="modal-close" id="btn-close-modal">Close (E / Esc)</button>
+        <h2>${is3x3 ? '3×3 Workbench, Armor & Inventory' : 'Inventory, Armor & Crafting'}</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" id="btn-open-potions" style="border-color:rgba(176,118,255,0.55);color:#dfc4ff;">Potion Book (B)</button>
+          <button class="modal-close" id="btn-close-modal">Close (E / Esc)</button>
+        </div>
       </div>
       <div class="craft-layout">
         <div class="craft-left">
+          <div class="armor-equip-bar">
+            <div class="armor-slots-row">${armorSlotsHtml}</div>
+            <div class="armor-summary">
+              <strong>Armor: ${armorPts} / 20</strong>
+              <span>${armorDur}</span>
+              <span style="font-size:10px;opacity:0.75;">RMB armor below to equip</span>
+            </div>
+          </div>
           <div class="craft-station">
             <div class="craft-grid ${is3x3 ? 'g3' : 'g2'}">${gridHtml}</div>
             <div class="craft-arrow">→</div>
             ${this._slotHTML(matched ? matched.out : null, matched ? 'selected' : '', 'data-craft-out="1"')}
           </div>
-          <div class="field-label" style="margin:0;">Backpack & Hotbar (LMB Move · RMB Split)</div>
+          <div class="field-label" style="margin:0;">Backpack & Hotbar (LMB Move · RMB Split / Equip Armor)</div>
           <div class="inv-grid">${invHtml}</div>
         </div>
         <div class="craft-right">
           <div class="recipe-tabs">
-            ${['all', 'tools', 'essentials', 'building', 'lighting'].map((c) =>
+            ${['all', 'tools', 'armor', 'alchemy', 'food', 'essentials', 'building', 'lighting'].map((c) =>
               `<button class="tab-btn ${this.recipeCategory === c ? 'active' : ''}" data-cat="${c}">${c}</button>`
             ).join('')}
             ${this.game.player.creative ? `<button class="tab-btn ${showCatalog ? 'active' : ''}" data-cat="creative">All Blocks</button>` : ''}
@@ -1030,11 +1234,66 @@ export class UIManager {
     `;
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
+    this.elModal.querySelector('#btn-open-potions').addEventListener('click', () => this.openBrewingModal(false));
+
+    // Equipped armor slot click: equip/swap if holding matching armor, else unequip to backpack
+    this.elModal.querySelectorAll('[data-armor]').forEach((el) => {
+      const slotName = el.dataset.armor;
+      el.addEventListener('click', () => {
+        if (this.cursorItem) {
+          const def = ITEMS[this.cursorItem.id];
+          if (def && def.armorSlot === slotName) {
+            const prev = inv.armor[slotName];
+            inv.armor[slotName] = this.cursorItem;
+            this.cursorItem = prev || null;
+            this.game.audio.playCraft();
+            this._updateCursorItemVisual();
+            this.refreshHotbar();
+            this.renderModal();
+          } else {
+            this.showToast(`Only ${slotName} armor fits in this slot!`);
+          }
+        } else if (inv.armor[slotName]) {
+          if (inv.unequipArmor(slotName)) {
+            this.game.audio.playCraft();
+            this.refreshHotbar();
+            this.renderModal();
+          } else {
+            this.showToast('Inventory full — free a slot to unequip armor');
+          }
+        }
+      });
+    });
 
     this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
       const idx = parseInt(el.dataset.inv, 10);
-      el.addEventListener('click', () => this._handleSlotClick(inv.slots, idx, false));
-      el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(inv.slots, idx, true); });
+      el.addEventListener('click', (e) => {
+        // Shift-click on any armor item in inventory equips it directly!
+        if (e.shiftKey && !this.cursorItem && inv.slots[idx] && ITEMS[inv.slots[idx].id]?.armorSlot) {
+          if (inv.equipArmorFromSlot(idx)) {
+            this.game.audio.playCraft();
+            this.refreshHotbar();
+            this.renderModal();
+            return;
+          }
+        }
+        this._handleSlotClick(inv.slots, idx, false);
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        // Right-clicking an armor piece when cursor is empty equips it straight onto your character!
+        if (!this.cursorItem && inv.slots[idx] && ITEMS[inv.slots[idx].id]?.armorSlot) {
+          const name = ITEMS[inv.slots[idx].id].name;
+          if (inv.equipArmorFromSlot(idx)) {
+            this.game.audio.playCraft();
+            this.showToast(`Equipped ${name} (Armor: ${inv.getArmorPoints()}/20)`);
+            this.refreshHotbar();
+            this.renderModal();
+            return;
+          }
+        }
+        this._handleSlotClick(inv.slots, idx, true);
+      });
     });
 
     this.elModal.querySelectorAll('[data-craft]').forEach((el) => {
@@ -1046,7 +1305,6 @@ export class UIManager {
     const outEl = this.elModal.querySelector('[data-craft-out]');
     if (outEl && matched) {
       outEl.addEventListener('click', () => {
-        // Consume 1 from each occupied slot on the crafting grid and grant result
         for (const gi of mapIndices) {
           if (this.craftGrid[gi]) {
             this.craftGrid[gi].count--;
@@ -1108,7 +1366,7 @@ export class UIManager {
       </div>
       <div class="furnace-area">
         <div class="furnace-col">
-          <span class="field-label" style="margin:0;">Raw Ore / Sand / Cobble</span>
+          <span class="field-label" style="margin:0;">Raw Ore / Potato / Sand / Cobble</span>
           ${this._slotHTML(f.input, '', 'data-fslot="0"')}
           <div class="flame-bar"><div id="f-burn" style="width:${(f.burnTime / Math.max(0.1, f.burnMax)) * 100}%"></div></div>
           ${this._slotHTML(f.fuel, '', 'data-fslot="1"')}
@@ -1182,7 +1440,7 @@ export class UIManager {
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
     this.elModal.querySelector('#btn-loot-all').addEventListener('click', () => {
       for (let i = 0; i < 27; i++) {
-        if (slots[i] && inv.add(slots[i].id, slots[i].count)) slots[i] = null;
+        if (slots[i] && inv.addStack(slots[i])) slots[i] = null;
       }
       this.game.audio.playCraft();
       this.refreshHotbar();
@@ -1200,30 +1458,247 @@ export class UIManager {
     });
   }
 
-  // ---- 4. EXPLORATION ATLAS & BIOME EXPEDITION MODAL ----
-  _renderMapModal() {
+  // ---- 3B. WITCHWOOD ALCHEMY BREWING & POTION RECIPE BOOK MODAL ----
+  _isNearBrewingStation() {
     const p = this.game.player;
-    const world = this.game.world;
-    const nearby = world.structures.getNearbyStructures(p.x, p.z, 3)
-      .map((s) => ({ ...s, dist: Math.round(Math.hypot(s.x - p.x, s.z - p.z)) }))
-      .sort((a, b) => a.dist - b.dist)
-      .slice(0, 6);
+    const w = this.game.world;
+    const px = Math.floor(p.x), py = Math.floor(p.y), pz = Math.floor(p.z);
+    for (let dy = -2; dy <= 3; dy++) {
+      for (let dz = -5; dz <= 5; dz++) {
+        for (let dx = -5; dx <= 5; dx++) {
+          const b = w.getBlock(px + dx, py + dy, pz + dz);
+          if (b === B.BREWING_STAND || b === B.CAULDRON) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  _renderBrewingModal() {
+    const inv = this.game.inventory;
+    const p = this.game.player;
+    const atStation = this.brewingAtStation || p.creative || this._isNearBrewingStation();
+
+    // Collect potions already in player's inventory for quick 1-click drinking
+    const ownedPotions = [];
+    for (let i = 0; i < inv.slots.length; i++) {
+      const st = inv.slots[i];
+      if (st && ITEMS[st.id]?.potionEffect) {
+        ownedPotions.push({ slotIdx: i, item: st, def: ITEMS[st.id] });
+      }
+    }
+
+    const cardsHtml = POTION_RECIPES.map((rec, idx) => {
+      const hasAll = canBrewPotion(inv, rec);
+      const canClick = atStation && hasAll;
+      const ingsHtml = rec.ingredients.map((ing) => {
+        const have = inv.countOf(ing.id);
+        const ok = have >= ing.count;
+        const d = getDef(ing.id);
+        return `
+          <span class="ing-pill ${ok ? 'have' : ''}">
+            <img src="${this.game.atlas.getIconDataURL(ing.id)}" />
+            <span>${ok ? '✓' : '✗'} ${have}/${ing.count} ${d?.name || ''}</span>
+          </span>`;
+      }).join('');
+      const btnLabel = !atStation ? 'Need Stand' : (hasAll ? 'Brew' : 'Gather');
+      return `
+        <div class="potion-card ${canClick ? 'brewable' : ''}" style="border-left: 3px solid ${rec.color};">
+          <div class="potion-head">
+            <div class="potion-title-wrap">
+              <img src="${this.game.atlas.getIconDataURL(rec.id)}" />
+              <div>
+                <div class="recipe-name">${rec.name}</div>
+                <span class="potion-dur-tag">${rec.duration}</span>
+              </div>
+            </div>
+            <button class="craft-btn" data-brew="${idx}" ${canClick ? '' : 'disabled'}>${btnLabel}</button>
+          </div>
+          <div class="potion-desc">${rec.desc}</div>
+          <div class="ing-row">${ingsHtml}</div>
+          <div class="potion-hint">${rec.gatherHint}</div>
+        </div>`;
+    }).join('');
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>Exploration Atlas & Fast Travel</h2>
+        <h2>${atStation ? 'Witchwood Brewing Stand & Recipe Book' : 'Witchwood Potion Recipe Book'}</h2>
+        <button class="modal-close" id="btn-close-modal">Close (B / Esc)</button>
+      </div>
+
+      <div class="alchemy-banner ${atStation ? 'station-ready' : ''}">
+        <div>
+          <strong>${atStation ? 'Brewing Station Active' : 'Field Grimoire Mode'}</strong> ·
+          ${atStation
+            ? 'Gather the required Witchwood & biome reagents below and click Brew to distill elixirs.'
+            : 'Visit a Witchwood Hut, Village Apothecary, or place a crafted Brewing Stand / Cauldron to brew these recipes.'}
+        </div>
+        ${!atStation ? `<button class="btn-secondary" id="btn-find-witch" style="white-space:nowrap;border-color:rgba(192,132,252,0.55);color:#e9d5ff;">Open Atlas</button>` : ''}
+      </div>
+
+      ${ownedPotions.length > 0 ? `
+        <div class="owned-potions-strip">
+          <span style="font-weight:700;color:#e8d6ff;">Ready to Drink:</span>
+          ${ownedPotions.map((op) => `
+            <button class="btn-secondary" data-drink-slot="${op.slotIdx}" style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-color:${op.def.color};">
+              <img src="${this.game.atlas.getIconDataURL(op.item.id)}" style="width:18px;height:18px;image-rendering:pixelated;" />
+              <span>Drink ${op.def.name}${op.item.count > 1 ? ` (×${op.item.count})` : ''}</span>
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="potion-grid">${cardsHtml}</div>
+    `;
+
+    this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
+    const findBtn = this.elModal.querySelector('#btn-find-witch');
+    if (findBtn) findBtn.addEventListener('click', () => this.openModal('map'));
+
+    this.elModal.querySelectorAll('[data-brew]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rec = POTION_RECIPES[parseInt(btn.dataset.brew, 10)];
+        if (rec && atStation && brewPotion(inv, rec)) {
+          this.game.audio.playDiscovery();
+          this.showToast(`Brewed ${rec.name}! Right-click to drink.`);
+          this.refreshHotbar();
+          this.renderModal();
+        }
+      });
+    });
+
+    this.elModal.querySelectorAll('[data-drink-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.drinkSlot, 10);
+        const st = inv.slots[idx];
+        const def = st ? ITEMS[st.id] : null;
+        if (st && def?.potionEffect && p.applyPotionEffect(def, (m) => this.showToast(m))) {
+          if (!p.creative) {
+            st.count--;
+            if (st.count <= 0) inv.slots[idx] = null;
+            inv.add(ITEM.GLASS_BOTTLE, 1);
+          }
+          this.game.audio.playEat();
+          this.refreshHotbar();
+          this.renderModal();
+        }
+      });
+    });
+  }
+
+  // ---- 3C. VILLAGER NPC TRADING MODAL ----
+  _renderTradeModal() {
+    const inv = this.game.inventory;
+    const v = this.tradeVillager || { name: 'Village Merchant', role: 'Farmer' };
+    const role = v.role || 'Farmer';
+    const emeralds = inv.countOf(ITEM.EMERALD);
+
+    const visibleTrades = this.tradeShowAll
+      ? VILLAGER_TRADES
+      : VILLAGER_TRADES.filter((t) => t.role === role);
+
+    const rowsHtml = visibleTrades.map((t) => {
+      const idx = VILLAGER_TRADES.indexOf(t);
+      const costDef = getDef(t.cost.id);
+      const outDef = getDef(t.out.id);
+      const have = inv.countOf(t.cost.id);
+      const can = have >= t.cost.count;
+      return `
+        <div class="trade-row ${can ? 'affordable' : ''}">
+          <div class="trade-pair">
+            <span class="trade-role-tag">${t.role}</span>
+            <span class="trade-item">
+              <img src="${this.game.atlas.getIconDataURL(t.cost.id)}" />
+              <span>${t.cost.count}× ${costDef?.name}</span>
+              <span style="font-size:11px;font-weight:600;color:${can ? '#8ff0b3' : '#ff9990'};">(You: ${have})</span>
+            </span>
+            <span class="craft-arrow" style="font-size:16px;">→</span>
+            <span class="trade-item">
+              <img src="${this.game.atlas.getIconDataURL(t.out.id)}" />
+              <span>${t.out.count}× ${outDef?.name}</span>
+            </span>
+          </div>
+          <button class="craft-btn" data-trade="${idx}" ${can ? '' : 'disabled'}>Trade</button>
+        </div>`;
+    }).join('');
+
+    this.elModal.innerHTML = `
+      <div class="modal-header">
+        <h2>${v.name} · Village Trading</h2>
+        <button class="modal-close" id="btn-close-modal">Close</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <div class="recipe-tabs">
+          <button class="tab-btn ${!this.tradeShowAll ? 'active' : ''}" id="tab-role-trades">${role} Offers</button>
+          <button class="tab-btn ${this.tradeShowAll ? 'active' : ''}" id="tab-all-trades">All Village Merchants</button>
+        </div>
+        <div class="hud-pill glass" style="padding:5px 11px;">
+          <img src="${this.game.atlas.getIconDataURL(ITEM.EMERALD)}" style="width:18px;height:18px;image-rendering:pixelated;" />
+          <span>Emeralds: ${emeralds}</span>
+        </div>
+      </div>
+      <div class="trade-list">${rowsHtml}</div>
+    `;
+
+    this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
+    this.elModal.querySelector('#tab-role-trades').addEventListener('click', () => { this.tradeShowAll = false; this.renderModal(); });
+    this.elModal.querySelector('#tab-all-trades').addEventListener('click', () => { this.tradeShowAll = true; this.renderModal(); });
+
+    this.elModal.querySelectorAll('[data-trade]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = VILLAGER_TRADES[parseInt(btn.dataset.trade, 10)];
+        if (!t || inv.countOf(t.cost.id) < t.cost.count) return;
+        if (inv.add(t.out.id, t.out.count)) {
+          inv.remove(t.cost.id, t.cost.count);
+          this.game.audio.playCraft();
+          this.showToast(`Traded for ${t.out.count}× ${getDef(t.out.id)?.name}!`);
+          this.refreshHotbar();
+          this.renderModal();
+        } else {
+          this.showToast('Inventory full — clear a slot first');
+        }
+      });
+    });
+  }
+
+  // ---- 4. EXPANDED EXPLORATION ATLAS & BIOME EXPEDITION MODAL ----
+  _renderMapModal() {
+    const p = this.game.player;
+    const world = this.game.world;
+    const nearby = world.structures.getNearbyStructures(p.x, p.z, 5)
+      .map((s) => ({ ...s, dist: Math.round(Math.hypot(s.x - p.x, s.z - p.z)) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 8);
+
+    const dp = world.deathPoint && world.droppedItems.length > 0 ? world.deathPoint : null;
+    const dpDist = dp ? Math.round(Math.hypot(dp.x - p.x, dp.z - p.z)) : 0;
+
+    this.elModal.innerHTML = `
+      <div class="modal-header">
+        <h2>Expanded World Atlas & Fast Travel</h2>
         <button class="modal-close" id="btn-close-modal">Close (M)</button>
       </div>
+      ${dp ? `
+        <div class="death-recovery-banner">
+          <span><strong>Dropped Death Loot:</strong> ${world.droppedItems.length} item stack(s) waiting at (${dp.x}, ${dp.y}, ${dp.z}) · ${dpDist}m away</span>
+          <button class="craft-btn" id="btn-tp-death" style="background:#ff6b6b;color:#fff;">Locate Loot</button>
+        </div>
+      ` : ''}
       <div class="map-layout">
         <div>
-          <canvas id="atlas-canvas" width="180" height="180"></canvas>
+          <canvas id="atlas-canvas" width="200" height="200"></canvas>
           <div class="tele-sub" style="margin-top:8px;text-align:center;">
-            Centered on Explorer (${Math.floor(p.x)}, ${Math.floor(p.z)}) · Gold Diamonds = Structures
+            920×920m Relief · Green = Village · Purple = Witch Hut · Cyan = Mine
+          </div>
+          <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;justify-content:center;">
+            <button class="btn-secondary" id="btn-find-village" style="border-color:rgba(74,222,128,0.5);color:#9ef5bd;">Nearest Village</button>
+            <button class="btn-secondary" id="btn-find-witchhut" style="border-color:rgba(192,132,252,0.5);color:#e9d5ff;">Nearest Witch Hut</button>
+            <button class="btn-secondary" id="btn-find-mine" style="border-color:rgba(56,189,248,0.5);color:#bae6fd;">Nearest Mine</button>
           </div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;flex-direction:column;gap:12px;">
           <div>
-            <div class="field-label">Nearby Landmarks & Structures</div>
+            <div class="field-label">Nearby Villages, Witch Huts, Mines & Landmarks</div>
             <div class="tp-list">
               ${nearby.map((s, i) => `
                 <div class="tp-card">
@@ -1237,7 +1712,7 @@ export class UIManager {
             </div>
           </div>
           <div>
-            <div class="field-label">Biome Expeditions (Locate & Explore)</div>
+            <div class="field-label">9-Biome Expeditions (Locate & Explore)</div>
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
               ${BIOME_INFO.map((b) => `<button class="btn-secondary" data-tp-biome="${b.id}">${b.name}</button>`).join('')}
             </div>
@@ -1248,17 +1723,18 @@ export class UIManager {
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
 
-    // Draw high-contrast relief biome map on atlas canvas
+    // Draw high-contrast 9-biome relief map on 200x200 atlas canvas (~920x920 blocks mapped!)
     const cv = document.getElementById('atlas-canvas');
     const ctx = cv.getContext('2d');
-    const img = ctx.createImageData(180, 180);
-    const scale = 3.2; // blocks per pixel (~576x576 blocks mapped!)
-    const px0 = Math.floor(p.x - 90 * scale);
-    const pz0 = Math.floor(p.z - 90 * scale);
+    const SIZE = 200;
+    const img = ctx.createImageData(SIZE, SIZE);
+    const scale = 4.6;
+    const px0 = Math.floor(p.x - (SIZE * 0.5) * scale);
+    const pz0 = Math.floor(p.z - (SIZE * 0.5) * scale);
 
-    for (let py = 0; py < 180; py++) {
+    for (let py = 0; py < SIZE; py++) {
       const wz = Math.floor(pz0 + py * scale);
-      for (let px = 0; px < 180; px++) {
+      for (let px = 0; px < SIZE; px++) {
         const wx = Math.floor(px0 + px * scale);
         const col = world.sampler.sampleColumn(wx, wz);
         let r, g, b;
@@ -1269,17 +1745,21 @@ export class UIManager {
           b = col.info.waterColor[2] * 255 * depth;
         } else {
           const shade = 0.72 + ((col.height - SEA_LEVEL) / 55) * 0.45;
-          if (col.biomeId === 2) { r = 220 * shade; g = 192 * shade; b = 128 * shade; }
-          else if (col.biomeId === 1 && col.height > 48) { r = 225 * shade; g = 235 * shade; b = 248 * shade; }
+          if (col.biomeId === 2) {
+            if (col.isOasis || col.isOasisRim) { r = 68 * shade; g = 186 * shade; b = 122 * shade; }
+            else { r = 228 * shade; g = 194 * shade; b = 126 * shade; }
+          } else if (col.biomeId === 1 && col.height > 48) { r = 225 * shade; g = 235 * shade; b = 248 * shade; }
           else if (col.biomeId === 6) { r = 74 * shade; g = 62 * shade; b = 66 * shade; }
           else if (col.biomeId === 3) { r = 218 * shade; g = 148 * shade; b = 178 * shade; }
+          else if (col.biomeId === 7) { r = 64 * shade; g = 114 * shade; b = 82 * shade; }
+          else if (col.biomeId === 8) { r = 202 * shade; g = 142 * shade; b = 74 * shade; }
           else {
             r = col.info.grassColor[0] * 220 * shade;
             g = col.info.grassColor[1] * 220 * shade;
             b = col.info.grassColor[2] * 220 * shade;
           }
         }
-        const i = (py * 180 + px) * 4;
+        const i = (py * SIZE + px) * 4;
         img.data[i] = Math.min(255, r);
         img.data[i + 1] = Math.min(255, g);
         img.data[i + 2] = Math.min(255, b);
@@ -1288,22 +1768,39 @@ export class UIManager {
     }
     ctx.putImageData(img, 0, 0);
 
-    // Draw structure markers
-    for (const s of nearby) {
+    // Draw color-coded structure markers
+    const mapStructs = world.structures.getNearbyStructures(p.x, p.z, 6);
+    for (const s of mapStructs) {
       const mx = (s.x - px0) / scale;
       const my = (s.z - pz0) / scale;
-      if (mx >= 3 && mx <= 177 && my >= 3 && my <= 177) {
-        ctx.fillStyle = '#ffd966';
-        ctx.strokeStyle = '#12151a';
+      if (mx >= 4 && mx <= SIZE - 4 && my >= 4 && my <= SIZE - 4) {
+        if (s.type === STRUCT_TYPE.VILLAGE || s.type === STRUCT_TYPE.DESERT_VILLAGE) ctx.fillStyle = '#4ade80';
+        else if (s.type === STRUCT_TYPE.WITCH_HUT) ctx.fillStyle = '#c084fc';
+        else if (s.type === STRUCT_TYPE.MINESHAFT || s.type === STRUCT_TYPE.SURFACE_MINE) ctx.fillStyle = '#38bdf8';
+        else ctx.fillStyle = '#ffd966';
+        ctx.strokeStyle = '#0f1318';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(mx, my - 5); ctx.lineTo(mx + 5, my); ctx.lineTo(mx, my + 5); ctx.lineTo(mx - 5, my);
         ctx.closePath(); ctx.fill(); ctx.stroke();
       }
     }
+
+    // Draw crimson Death Loot X marker
+    if (dp) {
+      const dx = Math.max(8, Math.min(SIZE - 8, (dp.x - px0) / scale));
+      const dy = Math.max(8, Math.min(SIZE - 8, (dp.z - pz0) / scale));
+      ctx.strokeStyle = '#ff4d4f';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(dx - 5, dy - 5); ctx.lineTo(dx + 5, dy + 5);
+      ctx.moveTo(dx + 5, dy - 5); ctx.lineTo(dx - 5, dy + 5);
+      ctx.stroke();
+    }
+
     // Player arrow at center
     ctx.save();
-    ctx.translate(90, 90);
+    ctx.translate(SIZE * 0.5, SIZE * 0.5);
     ctx.rotate(-p.yaw + Math.PI);
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#0c1016';
@@ -1313,37 +1810,66 @@ export class UIManager {
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
 
-    // Travel handlers (pre-generate destination chunk & land safely above any canopy looking at horizon!)
-    const safeTravel = (tx, tz, label) => {
+    // Travel helper (pre-generates destination chunks & lands safely on ground looking at landmark!)
+    const safeTravel = (tx, tz, label, yawOverride = null) => {
       const tcx = Math.floor(tx / 16), tcz = Math.floor(tz / 16);
-      world.generateChunk(tcx, tcz);
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) world.generateChunk(tcx + dx, tcz + dz);
+      }
       let topY = SEA_LEVEL + 4;
       for (let y = 90; y >= 2; y--) {
         const b = world.getBlock(tx, y, tz);
-        if (b !== B.AIR && b !== B.TALL_GRASS && b !== B.FLOWER_RED && b !== B.FLOWER_YELLOW && b !== B.FLOWER_BLUE && b !== B.BAMBOO) {
+        if (b !== B.AIR && b !== B.TALL_GRASS && b !== B.FLOWER_RED && b !== B.FLOWER_YELLOW && b !== B.FLOWER_BLUE && b !== B.BAMBOO && b !== B.VINE) {
           topY = y + 2;
           break;
         }
       }
       p.teleportTo(tx, topY, tz);
+      if (yawOverride != null) p.yaw = yawOverride;
       p.pitch = -0.05;
       this.closeModal();
       this.showToast(label);
     };
 
+    const travelToStruct = (s) => {
+      if (!s) return false;
+      const zOff = (s.type === STRUCT_TYPE.VILLAGE || s.type === STRUCT_TYPE.DESERT_VILLAGE) ? 14
+        : s.type === STRUCT_TYPE.WITCH_HUT ? 7
+        : s.type === STRUCT_TYPE.MINESHAFT ? 5 : 9;
+      safeTravel(s.x, s.z + zOff, `Arrived at ${s.type}`, Math.PI);
+      return true;
+    };
+
+    const btnDeath = this.elModal.querySelector('#btn-tp-death');
+    if (btnDeath && dp) {
+      btnDeath.addEventListener('click', () => safeTravel(dp.x, dp.z + 2, `Returned to Death Loot (${dp.x}, ${dp.z})`, Math.PI));
+    }
+
+    this.elModal.querySelector('#btn-find-village').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.VILLAGE, STRUCT_TYPE.DESERT_VILLAGE], 14);
+      if (!travelToStruct(s)) this.showToast('No Village found nearby — explore further!');
+    });
+    this.elModal.querySelector('#btn-find-witchhut').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.WITCH_HUT], 18);
+      if (!travelToStruct(s)) {
+        const loc = world.sampler.findBiomeNear(7, p.x, p.z, 3600);
+        if (loc) safeTravel(loc.x, loc.z, 'Fast-traveled to Witchwood Mire');
+        else this.showToast('No Witchwood Hut found nearby!');
+      }
+    });
+    this.elModal.querySelector('#btn-find-mine').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.SURFACE_MINE, STRUCT_TYPE.MINESHAFT], 12);
+      if (!travelToStruct(s)) this.showToast('No Mine found nearby!');
+    });
+
     this.elModal.querySelectorAll('[data-tp-struct]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const s = nearby[parseInt(btn.dataset.tpStruct, 10)];
-        const zOff = s.type === 'Abandoned Mineshaft' ? 5 : 9;
-        safeTravel(s.x, s.z + zOff, `Arrived at ${s.type}`);
-        p.yaw = Math.PI; // face North directly toward entrance!
-      });
+      btn.addEventListener('click', () => travelToStruct(nearby[parseInt(btn.dataset.tpStruct, 10)]));
     });
 
     this.elModal.querySelectorAll('[data-tp-biome]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const bid = parseInt(btn.dataset.tpBiome, 10);
-        const loc = world.sampler.findBiomeNear(bid, p.x, p.z, 1800);
+        const loc = world.sampler.findBiomeNear(bid, p.x, p.z, 3600);
         if (loc) {
           safeTravel(loc.x, loc.z, `Fast-traveled to ${BIOME_INFO[bid].name}`);
         } else {
@@ -1358,6 +1884,9 @@ export class UIManager {
     const r = this.game.renderer;
     const p = this.game.player;
     const s = r.settings;
+    const lastSaved = this.game.lastSaveTime
+      ? `Last saved ${new Date(this.game.lastSaveTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+      : 'Auto-save active (IndexedDB + Local)';
 
     this.elModal.innerHTML = `
       <div class="modal-header">
@@ -1415,13 +1944,19 @@ export class UIManager {
           <div class="setting-row"><span>Day / Night Cycle</span><input type="checkbox" id="chk-dn" ${this.game.dayCycleEnabled ? 'checked' : ''} /></div>
           <div class="setting-row"><span>Ambient Soundtrack</span><input type="checkbox" id="chk-mu" ${this.game.audio.musicEnabled ? 'checked' : ''} /></div>
           <div class="setting-row"><span>Touch Controls</span><input type="checkbox" id="chk-tc" ${this.game.touchControlsEnabled ? 'checked' : ''} /></div>
-          <div class="setting-row"><span>Camera Mode</span><button class="btn-secondary" id="btn-cam" style="padding:4px 10px;">${this.game.thirdPerson ? '3rd Person' : '1st Person'}</button></div>
+          <div class="setting-row"><span>Camera Mode (V / F5)</span><button class="btn-secondary" id="btn-cam" style="padding:4px 10px;">${this.game.thirdPerson ? '3rd Person' : '1st Person'}</button></div>
         </div>
       </div>
 
-      <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;padding-top:6px;">
+      <div class="save-meta-badge">
+        <span>World Save Engine · ${lastSaved} · ${this.game.world.modifications.size} block edits</span>
+        <code>${this.game.seedStr}</code>
+      </div>
+
+      <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;padding-top:2px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-secondary" id="btn-save">Save World</button>
+          <button class="btn-secondary" id="btn-save" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">Save World Now</button>
+          <button class="btn-secondary" id="btn-offline-pause" style="border-color:rgba(132,198,255,0.55);color:#bfe6ff;">Download Offline App</button>
           <button class="btn-secondary" id="btn-open-share" style="border-color:rgba(232,184,92,0.55);color:#ffd98a;">Share World</button>
           ${(this.game.isMobile || this.game.touchControlsEnabled || window.innerWidth <= 960) ? `<button class="btn-secondary" id="btn-landscape-mode" style="border-color:rgba(109,226,245,0.55);color:#a8f1fc;">Landscape Mode</button>` : ''}
           ${!this.game.isStandaloneApp() ? `<button class="btn-secondary" id="btn-fullscreen-app" style="border-color:rgba(98,214,138,0.55);color:#9bf2bc;">${this.game.deferredInstallPrompt ? 'Install Fullscreen App' : (this.game.isFullscreenActive() ? 'Exit Fullscreen' : (this.game.isMobile ? 'Fullscreen' : 'Fullscreen (F11)'))}</button>` : ''}
@@ -1429,7 +1964,7 @@ export class UIManager {
           <button class="btn-secondary" id="btn-noon">Crisp Noon</button>
           <button class="btn-secondary" id="btn-night">Starry Night</button>
         </div>
-        <button class="btn-secondary" id="btn-title" style="color:#ff9b9b;border-color:rgba(242,100,87,0.35);">Return to Title</button>
+        <button class="btn-secondary" id="btn-title" style="color:#ff9b9b;border-color:rgba(242,100,87,0.35);">Save & Return to Title</button>
       </div>
     `;
 
@@ -1470,11 +2005,17 @@ export class UIManager {
       this.game.touchControlsEnabled = e.target.checked;
       this.syncTouchControlsVisibility();
     });
-    this.elModal.querySelector('#btn-cam').addEventListener('click', () => { this.game.thirdPerson = !this.game.thirdPerson; this.renderModal(); });
+    this.elModal.querySelector('#btn-cam').addEventListener('click', () => {
+      this.game.toggleThirdPerson();
+      this.renderModal();
+    });
 
-    this.elModal.querySelector('#btn-save').addEventListener('click', () => {
-      this.game.saveWorld();
-      this.showToast('World Progress Saved');
+    this.elModal.querySelector('#btn-save').addEventListener('click', async () => {
+      await this.game.saveWorld(true);
+      this.renderModal();
+    });
+    this.elModal.querySelector('#btn-offline-pause').addEventListener('click', () => {
+      this.game.downloadOfflineApp();
     });
     this.elModal.querySelector('#btn-open-share').addEventListener('click', () => {
       this.openModal('share');
@@ -1497,14 +2038,14 @@ export class UIManager {
     this.elModal.querySelector('#btn-golden').addEventListener('click', () => { this.game.timeOfDay = 0.72; this.renderModal(); });
     this.elModal.querySelector('#btn-noon').addEventListener('click', () => { this.game.timeOfDay = 0.44; this.renderModal(); });
     this.elModal.querySelector('#btn-night').addEventListener('click', () => { this.game.timeOfDay = 0.94; this.renderModal(); });
-    this.elModal.querySelector('#btn-title').addEventListener('click', () => {
-      this.game.saveWorld();
+    this.elModal.querySelector('#btn-title').addEventListener('click', async () => {
+      await this.game.saveWorld(false);
       this.game.onTitleScreen = true;
       this.showTitle();
     });
   }
 
-  // ---- 6. SHARE WORLD, BUILD EXPORT/IMPORT & HD SNAPSHOT MODAL ----
+  // ---- 6. SHARE WORLD, BUILD EXPORT/IMPORT & OFFLINE APP DOWNLOAD MODAL ----
   _renderShareModal() {
     const shareLink = this.game.getShareLink();
     const shareCode = this.game.getShareCode();
@@ -1512,7 +2053,7 @@ export class UIManager {
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>Share World & Builds</h2>
+        <h2>Share World, Save & Offline App</h2>
         <button class="modal-close" id="btn-close-modal">Close</button>
       </div>
 
@@ -1529,12 +2070,13 @@ export class UIManager {
         </div>
 
         <div class="setting-item">
-          <span class="field-label" style="margin:0;">Export Complete World Build</span>
+          <span class="field-label" style="margin:0;">Export World Save & Complete Offline App</span>
           <div style="font-size:12px;color:rgba(218,226,236,0.72);line-height:1.45;">
-            Downloads your entire world (${modCount} custom block edits, chests, furnaces & inventory) as a shareable <code>.json</code> file.
+            Export your saved world (${modCount} block edits, chests, armor & potions) as <code>.json</code>, or download the entire self-contained <code>.html</code> app to play 100% offline with no internet required.
           </div>
           <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
-            <button class="btn-primary" id="btn-export-world" style="width:auto;padding:10px 16px;font-size:12px;">Download World File</button>
+            <button class="btn-primary" id="btn-download-offline" style="width:auto;padding:10px 15px;font-size:12px;">Download Offline App (.html)</button>
+            <button class="btn-secondary" id="btn-export-world">Export Save (.json)</button>
             <button class="btn-secondary" id="btn-snap-png">Save Photo (.png)</button>
           </div>
         </div>
@@ -1572,6 +2114,9 @@ export class UIManager {
     };
 
     this.elModal.querySelector('#btn-copy-link').addEventListener('click', () => copyText(shareLink));
+    this.elModal.querySelector('#btn-download-offline').addEventListener('click', () => {
+      this.game.downloadOfflineApp();
+    });
     this.elModal.querySelector('#btn-export-world').addEventListener('click', () => {
       this.game.exportWorldFile();
       this.showToast('World File Downloaded!');
