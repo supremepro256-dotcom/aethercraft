@@ -1060,11 +1060,18 @@ export class Player {
     }
 
     const wantJump = !uiOpen && (input.keys.Space || input.touchJump);
-    const wantCrouch = !uiOpen && (input.keys.KeyC || input.keys.ControlLeft || input.touchCrouch);
-    const wantBlock = !uiOpen && this.inv.hasShieldEquipped() && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
+    // Holding Shift (or C / mobile Block) crouches AND raises an actively held Shield!
+    const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight);
+    const wantCrouch = !uiOpen && (holdShift || input.keys.KeyC || input.touchCrouch);
+    const activeShield = this.inv.getActiveShield();
+    const wantBlock = !uiOpen && Boolean(activeShield) && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
     this.shieldBlocking = wantBlock;
-    const wantSprint = !uiOpen && (input.keys.ShiftLeft || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
+    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking or low hunger!)
+    const wantSprint = !uiOpen && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
     this.sprinting = wantSprint;
+    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || (!this.creative && this.hunger <= 4))) {
+      input.sprintActive = false;
+    }
     this.crouching = wantCrouch;
 
     const speedPotionBoost = this.hasEffect('speed') ? 1.42 : 1.0;
@@ -1098,12 +1105,12 @@ export class Player {
       }
     }
 
-    const baseSpeed = (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.6 : 4.9))) * speedPotionBoost;
+    const baseSpeed = (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9))) * speedPotionBoost;
     let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
     if (!this.flying && inCobweb) speed *= 0.34;
     else if (!this.flying && onSoulSand) speed *= 0.66;
     if (!this.flying && this.descendingStairs) speed *= 0.56; // Slower realistic stair descent!
-    if (!this.flying && this.shieldBlocking) speed *= 0.65;
+    if (!this.flying && this.shieldBlocking) speed *= 0.68;
 
     const accel = this.onGround || this.flying ? 16.0 : 6.0;
     this.vx += (wishX * speed - this.vx) * Math.min(1, accel * clampedDt);
@@ -1112,11 +1119,11 @@ export class Player {
     if (this.flying) {
       let wy = 0;
       if (wantJump) wy += 1;
-      if (!uiOpen && (input.keys.ShiftLeft || wantCrouch)) wy -= 1;
+      if (!uiOpen && wantCrouch) wy -= 1;
       this.vy += (wy * 9.5 - this.vy) * Math.min(1, 12 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.onLadder) {
-      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && (input.keys.ShiftLeft || wantCrouch) ? -3.5 : -0.6);
+      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && wantCrouch ? -3.5 : -0.6);
       this.fallStartY = this.y;
     } else if (inCobweb) {
       this.vy = wantJump ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
@@ -1132,12 +1139,30 @@ export class Player {
       if (wantJump && this.onGround) {
         this.vy = this.hasEffect('jump') ? 11.6 : 8.9;
         this.onGround = false;
+        if (this.sprinting && !this.creative) this.hungerTimer += 2.6; // Sprint-jumping consumes extra hunger!
       }
     }
 
-    // Horizontal motion + smooth auto-step-up onto stair blocks!
+    // Authentic Minecraft Safe-Edge Crouching: never walk off a block edge while holding Shift!
+    const safeEdgeLock = this.crouching && this.onGround && !this.flying && !this.inWater;
+    const hasSupportAt = (tx, tz) => {
+      const checkY = Math.floor(this.y - 0.14);
+      const edgeR = PLAYER_R * 0.92;
+      const xs = [Math.floor(tx - edgeR), Math.floor(tx + edgeR)];
+      const zs = [Math.floor(tz - edgeR), Math.floor(tz + edgeR)];
+      for (let ix = 0; ix < 2; ix++) {
+        for (let iz = 0; iz < 2; iz++) {
+          if (isSolidBlock(this.world.getBlock(xs[ix], checkY, zs[iz]))) return true;
+        }
+      }
+      return false;
+    };
+
+    // Horizontal motion + safe-edge crouch clamp + smooth auto-step-up onto stair blocks!
     const nx = this.x + this.vx * clampedDt;
-    if (!this._collidesAt(nx, this.y, this.z)) {
+    if (safeEdgeLock && !hasSupportAt(nx, this.z)) {
+      this.vx = 0;
+    } else if (!this._collidesAt(nx, this.y, this.z)) {
       this.x = nx;
     } else if (this.onGround && !this.flying && isStairBlock(this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z))) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
       this.x = nx;
@@ -1148,7 +1173,9 @@ export class Player {
     }
 
     const nz = this.z + this.vz * clampedDt;
-    if (!this._collidesAt(this.x, this.y, nz)) {
+    if (safeEdgeLock && !hasSupportAt(this.x, nz)) {
+      this.vz = 0;
+    } else if (!this._collidesAt(this.x, this.y, nz)) {
       this.z = nz;
     } else if (this.onGround && !this.flying && isStairBlock(this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R))) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
       this.z = nz;
@@ -1229,8 +1256,10 @@ export class Player {
         this.fireDmgTimer = 0;
       }
 
-      this.hungerTimer += clampedDt * (this.sprinting ? 2.2 : 0.45);
-      if (this.hungerTimer > 22) {
+      // Sprinting consumes significantly more hunger (~4.5x normal walking rate!)
+      const sprintDrain = this.sprinting && horizSpeed > 2.5 ? 3.8 : (horizSpeed > 0.5 ? 0.55 : 0.25);
+      this.hungerTimer += clampedDt * sprintDrain;
+      if (this.hungerTimer > 18) {
         this.hungerTimer = 0;
         this.hunger = Math.max(0, this.hunger - 1);
       }
@@ -1935,12 +1964,15 @@ export class Player {
     }
   }
 
-  // Authentic Minecraft Shield Block + Emerald/Diamond Armor + Protection (1..4) + Feather Falling (1..4) + Death Drops!
-  takeDamage(amount, source = 'melee', attackerPos = null) {
+  // Dynamic Shield Block (only when actively held & Shift-blocking) + Dynamic Mob-Strength Armor Mitigation + Protection/Feather Falling!
+  takeDamage(amount, source = 'melee', attackerPos = null, attackerStrength = null) {
     if (this.creative || amount <= 0) return;
 
-    // 1. Shield Blocking (blocks frontal melee attacks, Skeleton arrows, and cushions explosions!)
-    if (this.shieldBlocking && (source === 'melee' || source === 'arrow' || source === 'explosion')) {
+    const attackStrength = Math.max(1, attackerStrength ?? amount);
+
+    // 1. Active Shield Blocking (ONLY triggers when a shield is actively held in Left/Main hand AND raised via Shift/Block!)
+    const activeShield = this.shieldBlocking ? this.inv.getActiveShield() : null;
+    if (activeShield && (source === 'melee' || source === 'arrow' || source === 'explosion')) {
       let frontal = true;
       if (attackerPos) {
         const dx = attackerPos.x - this.x;
@@ -1950,16 +1982,38 @@ export class Player {
         frontal = (dx / dl) * fx + (dz / dl) * fz > -0.25;
       }
       if (frontal) {
-        const shieldWear = Math.max(1, Math.round(amount));
-        const offIsShield = this.inv.offhand && this.inv.offhand.id === ITEM.SHIELD;
-        const broke = offIsShield ? this.inv.damageOffhand(shieldWear) : this.inv.damageHeldTool(shieldWear);
+        const sDef = activeShield.def;
+        const shieldTier = sDef.shieldTier ?? 2;
+        const shieldPower = sDef.shieldPower ?? 7;
+        const baseBlock = sDef.baseBlock ?? 0.85;
+        const excess = Math.max(0, attackStrength - shieldPower);
+
+        // Shield mitigation scales dynamically against the attacking mob's strength & shield material tier!
+        let blockFrac;
+        if (source === 'explosion') {
+          blockFrac = Math.max(0.42, Math.min(0.95, baseBlock - excess * 0.035));
+        } else if (excess === 0 && shieldTier >= 2) {
+          blockFrac = 1.0; // Iron, Diamond & Emerald Shields fully negate hits within their power rating!
+        } else {
+          blockFrac = Math.max(0.35, Math.min(1.0, baseBlock - excess * 0.05));
+        }
+
+        // Durability wear only applies while actively blocking, scaled by attacker strength & shield tier!
+        const shieldWear = Math.max(1, Math.round(attackStrength / (2.0 + shieldTier * 0.9)));
+        const broke = activeShield.hand === 'offhand'
+          ? this.inv.damageOffhand(shieldWear)
+          : this.inv.damageHeldTool(shieldWear);
+
         this.audio?.playPlace?.(MAT.METAL);
         this.renderer?.spawnHitParticles?.(this.x + Math.sin(this.yaw) * 0.6, this.y + 1.2, this.z + Math.cos(this.yaw) * 0.6, [0.85, 0.92, 1.0], 8);
         if (this.onInventoryChanged) this.onInventoryChanged();
-        if (broke && this.onToast) this.onToast('Your Aegis Shield shattered!');
-        else if (this.onToast) this.onToast(source === 'explosion' ? 'Shield absorbed most of the blast!' : 'Blocked with Shield!');
-        if (source !== 'explosion') return; // 100% block on melee & arrows!
-        amount = Math.max(1, Math.round(amount * 0.25)); // 75% blast absorption on explosions
+
+        const pctBlocked = Math.round(blockFrac * 100);
+        if (broke && this.onToast) this.onToast(`Your ${sDef.name} shattered!`);
+        else if (this.onToast) this.onToast(`${sDef.name} blocked ${pctBlocked}% of the ${source === 'explosion' ? 'blast' : 'attack'}!`);
+
+        if (blockFrac >= 0.999) return;
+        amount = Math.max(1, Math.round(amount * (1 - blockFrac)));
       }
     }
 
@@ -1973,13 +2027,15 @@ export class Player {
       dmg = fallMit > 0 ? Math.max(0, Math.round(dmg * (1 - fallMit))) : dmg;
       if (dmg <= 0) return;
     } else if (source !== 'drown') {
-      // 3. Armor Defense + Emerald Toughness (full Emerald > full Diamond!)
+      // 3. Dynamic Armor Defense & Toughness: stronger mob attacks penetrate low-tier armor more easily!
       const rawArmor = this.inv.getRawArmorPoints();
       const toughness = this.inv.getArmorToughness();
       if (rawArmor > 0) {
-        const armorMit = Math.min(0.85, rawArmor * 0.036 + toughness * 0.008);
+        const effDef = Math.max(rawArmor * 0.25, rawArmor - (attackStrength * 3.2) / (2.0 + toughness * 0.28));
+        const armorMit = Math.min(0.84, effDef / 28.0);
         dmg = dmg * (1 - armorMit);
-        const broken = this.inv.damageArmor(Math.max(1, Math.floor(amount / 2)));
+        const armorWear = Math.max(1, Math.round(attackStrength / 5));
+        const broken = this.inv.damageArmor(armorWear);
         if (broken.length && this.onToast) {
           this.onToast(`Armor shattered: ${broken.join(', ')}!`);
         }

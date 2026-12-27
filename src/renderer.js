@@ -5,7 +5,7 @@
 
 import {
   B, BLOCKS, ITEM, ITEMS, TEX, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
-  getDef, isItemEnchanted, getEnchantGlintColor,
+  getDef, isShieldItem, isItemEnchanted, getEnchantGlintColor,
 } from './constants.js';
 import { BIOME } from './biomes.js';
 import { STRUCT_TYPE } from './structures.js';
@@ -2628,16 +2628,20 @@ export class Renderer {
 
       // 3D Dedicated Left-Hand (Off-Hand) Item: Shield raises across chest when blocking, or ANY item renders in Left Hand independently of Right Hand!
       if (offhandItem) {
-        if (offhandItem.id === ITEM.SHIELD) {
+        if (isShieldItem(offhandItem.id)) {
+          const sDef = ITEMS[offhandItem.id];
+          const bodyCol = hexToRgb(sDef.color);
+          const rimCol = hexToRgb(sDef.accent);
+          const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
           const sx = shieldBlocking ? -0.18 : -0.45;
           const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
           const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
           const syaw = shieldBlocking ? 0.18 : -1.18;
-          pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, [0.56, 0.38, 0.20], syaw);
-          pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, [0.68, 0.74, 0.80], syaw);
-          pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, [0.82, 0.88, 0.94], syaw);
+          pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, bodyCol, syaw);
+          pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, rimCol, syaw);
+          pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, bossCol, syaw);
           if (isItemEnchanted(offhandItem)) {
-            pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)), syaw);
+            pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(offhandItem.id)), syaw);
           }
         } else {
           const oDef = getDef(offhandItem.id);
@@ -3018,9 +3022,12 @@ export class Renderer {
         customBase = M4.translate(customBase, customBase, 0.38 + bobX, -0.36 - bobY + sw * 0.08, -0.82 - sw * 0.14);
         customBase = M4.rotateY(customBase, customBase, -0.12);
       } else if (def && def.toolType === 'shield') {
-        parts.push({ pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] });
-        parts.push({ pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] });
-        parts.push({ pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] });
+        const bodyCol = hexToRgb(def.color);
+        const rimCol = hexToRgb(def.accent);
+        const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
+        parts.push({ pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: bodyCol });
+        parts.push({ pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: rimCol });
+        parts.push({ pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: bossCol });
         customBase = M4.identity(M4.create());
         if (shieldBlocking) {
           customBase = M4.translate(customBase, customBase, 0.24 + bobX * 0.4, -0.18 - bobY * 0.4, -0.78);
@@ -3078,11 +3085,14 @@ export class Renderer {
       const offEnch = Boolean(isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK);
       const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
 
-      if (offhandItem.id === ITEM.SHIELD) {
+      if (isShieldItem(offhandItem.id)) {
+        const bodyCol = hexToRgb(oDef.color);
+        const rimCol = hexToRgb(oDef.accent);
+        const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
         const shieldParts = [
-          { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] },
-          { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] },
-          { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] },
+          { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: bodyCol },
+          { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: rimCol },
+          { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: bossCol },
         ];
         let offBase = M4.identity(M4.create());
         if (shieldBlocking) {

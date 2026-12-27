@@ -286,6 +286,9 @@ export const ITEM = {
   EMERALD_CHESTPLATE: 343,
   EMERALD_LEGGINGS: 344,
   EMERALD_BOOTS: 345,
+  WOOD_SHIELD: 346,
+  DIAMOND_SHIELD: 347,
+  EMERALD_SHIELD: 348,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -725,6 +728,9 @@ function defItem(id, name, opts = {}) {
     speed: opts.speed ?? 1.0,
     damage: opts.damage ?? 2,
     maxDurability: opts.durability ?? 0,
+    shieldTier: opts.shieldTier ?? 0,
+    shieldPower: opts.shieldPower ?? 0,
+    baseBlock: opts.baseBlock ?? 0,
     food: opts.food ?? 0,
     heal: opts.heal ?? 0,
     fuel: opts.fuel ?? 0,
@@ -837,10 +843,25 @@ defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
   icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
 });
 defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
-defItem(ITEM.SHIELD, 'Aegis Shield', {
-  toolType: 'shield', special: 'shield', durability: 40,
-  icon: 'shield', color: '#b5844e', accent: '#cdd8e6', category: 'armor',
+defItem(ITEM.WOOD_SHIELD, 'Wood Shield', {
+  toolType: 'shield', special: 'shield', durability: 20, shieldTier: 1, shieldPower: 4, baseBlock: 0.72,
+  icon: 'shield', color: '#a37140', accent: '#6b4522', category: 'armor',
 });
+defItem(ITEM.SHIELD, 'Iron Shield', {
+  toolType: 'shield', special: 'shield', durability: 40, shieldTier: 2, shieldPower: 7, baseBlock: 0.85,
+  icon: 'shield', color: '#b5844e', accent: '#cfd8e6', category: 'armor',
+});
+defItem(ITEM.DIAMOND_SHIELD, 'Diamond Shield', {
+  toolType: 'shield', special: 'shield', durability: 75, shieldTier: 3, shieldPower: 11, baseBlock: 0.94,
+  icon: 'shield', color: '#2b5166', accent: '#4af0ec', category: 'armor',
+});
+defItem(ITEM.EMERALD_SHIELD, 'Emerald Shield', {
+  toolType: 'shield', special: 'shield', durability: 130, shieldTier: 4, shieldPower: 16, baseBlock: 1.0,
+  icon: 'shield', color: '#1b4f32', accent: '#22e068', category: 'armor',
+});
+export function isShieldItem(id) {
+  return Boolean(ITEMS[id] && ITEMS[id].toolType === 'shield');
+}
 defItem(ITEM.FEATHER, 'Feather', { icon: 'feather', color: '#f4f7fa', accent: '#b8c4d4', category: 'materials' });
 defItem(ITEM.BOOK, 'Leather Book', { icon: 'book', color: '#9c5a32', accent: '#f2e8d0', category: 'materials' });
 defItem(ITEM.XP_BOTTLE, "Bottle o' Enchanting", {

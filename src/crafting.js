@@ -3,7 +3,7 @@
 // ============================================================================
 
 import {
-  B, ITEM, BLOCKS, ITEMS, getDef, isFuel,
+  B, ITEM, BLOCKS, ITEMS, getDef, isFuel, isShieldItem,
   getEnchantLevel, canApplyEnchantToItem, formatEnchantLabel,
 } from './constants.js';
 
@@ -231,7 +231,10 @@ export const RECIPES = [
   { name: 'Heavy Crossbow', category: 'tools', gridSize: 3, pattern: [[ITEM.STICK, ITEM.IRON_INGOT, ITEM.STICK], [ITEM.STRING, ITEM.STICK, ITEM.STRING], [null, ITEM.STICK, null]], out: { id: ITEM.CROSSBOW, count: 1 } },
   { name: 'Arrows (Feathered)', category: 'tools', gridSize: 3, pattern: [[ITEM.FLINT], [ITEM.STICK], [ITEM.FEATHER]], out: { id: ITEM.ARROW, count: 4 } },
   { name: 'Arrows (Strung)', category: 'tools', gridSize: 3, pattern: [[ITEM.FLINT], [ITEM.STICK], [ITEM.STRING]], out: { id: ITEM.ARROW, count: 4 } },
-  { name: 'Aegis Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.IRON_INGOT, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
+  { name: 'Wood Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.WOOD_SHIELD, count: 1 } },
+  { name: 'Iron Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.IRON_INGOT, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
+  { name: 'Diamond Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.DIAMOND_SHIELD, count: 1 } },
+  { name: 'Emerald Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.EMERALD_SHIELD, count: 1 } },
 
   // ---- ALCHEMY & POTION INGREDIENTS ----
   { name: 'Brewing Stand', category: 'alchemy', gridSize: 3, pattern: [[null, ITEM.MAGMA_EMBER, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.BREWING_STAND, count: 1 } },
@@ -515,9 +518,19 @@ export class Inventory {
     return this.offhand;
   }
 
+  getActiveShield() {
+    if (this.offhand && isShieldItem(this.offhand.id)) {
+      return { stack: this.offhand, def: ITEMS[this.offhand.id], hand: 'offhand' };
+    }
+    const held = this.slots[this.selected];
+    if (held && isShieldItem(held.id)) {
+      return { stack: held, def: ITEMS[held.id], hand: 'main' };
+    }
+    return null;
+  }
+
   hasShieldEquipped() {
-    return (this.offhand && this.offhand.id === ITEM.SHIELD) ||
-      (this.slots[this.selected] && this.slots[this.selected].id === ITEM.SHIELD);
+    return Boolean(this.getActiveShield());
   }
 
   equipOffhandFromSlot(slotIdx) {

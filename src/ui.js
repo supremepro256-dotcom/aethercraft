@@ -105,7 +105,7 @@ export class UIManager {
         </div>
 
         <div class="title-footer">
-          <span id="title-ctrl-hint">WASD Move · LMB Break / Attack · RMB Place / Shoot / Enchant · X Off-Hand · C Shield · E Craft · B Potions · V / F5 3rd-Person</span>
+          <span id="title-ctrl-hint">WASD Move · Double-W Sprint · Shift Crouch / Raise Shield · X Left Hand · E Craft · B Potions · V / F5 3rd-Person</span>
           <span>Stable Auto-Save · 100% Offline Ready</span>
         </div>
       </div>
@@ -1012,7 +1012,7 @@ export class UIManager {
     } else if (!promptHtml && heldDef?.special === 'xp_bottle') {
       promptHtml = `<span class="key-cap">${capUse}</span>Throw Bottle o' Enchanting (+XP Orbs)`;
     } else if (!promptHtml && heldDef?.toolType === 'shield') {
-      promptHtml = `<span class="key-cap">X</span>Equip Shield to Off-Hand · Hold C / RMB to Block`;
+      promptHtml = `<span class="key-cap">X</span>Equip Shield to Left Hand · Hold Shift to Crouch & Block`;
     } else if (!promptHtml && heldDef?.armorSlot) {
       promptHtml = `<span class="key-cap">${capUse}</span>Equip ${heldDef.name} (+${heldDef.armor} Armor)`;
     } else if (!promptHtml && heldDef?.potionEffect) {

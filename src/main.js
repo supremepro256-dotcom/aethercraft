@@ -813,6 +813,18 @@ export class AethercraftGame {
         }
       }
 
+      // Double-tap W to Sprint (authentic Minecraft mechanic; consumes extra hunger!)
+      if (e.code === 'KeyW' && !e.repeat) {
+        const now = performance.now();
+        if (now - (this._lastWTap || 0) <= 320) {
+          this.input.sprintActive = true;
+        }
+        this._lastWTap = now;
+      }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') {
+        this.input.sprintActive = false;
+      }
+
       // Double-tap Space for Creative Flight!
       if (e.code === 'Space' && !e.repeat && this.player.creative) {
         const now = performance.now();
@@ -849,6 +861,9 @@ export class AethercraftGame {
 
     window.addEventListener('keyup', (e) => {
       this.input.keys[e.code] = false;
+      if (e.code === 'KeyW') {
+        this.input.sprintActive = false;
+      }
     });
 
     window.addEventListener('blur', () => {
@@ -856,6 +871,7 @@ export class AethercraftGame {
       this.input.mining = false;
       this.input.blocking = false;
       this.input.dragging = false;
+      this.input.sprintActive = false;
     });
 
     // Mouse Wheel cycles hotbar
