@@ -2,7 +2,10 @@
 // AETHERCRAFT — Crafting, Smelting, Armor Equipment, Potion Brewing & Trading
 // ============================================================================
 
-import { B, ITEM, BLOCKS, ITEMS, getDef, isFuel } from './constants.js';
+import {
+  B, ITEM, BLOCKS, ITEMS, getDef, isFuel,
+  getEnchantLevel, canApplyEnchantToItem, formatEnchantLabel,
+} from './constants.js';
 
 export const ARMOR_SLOT_NAMES = ['helmet', 'chestplate', 'leggings', 'boots'];
 
@@ -83,7 +86,7 @@ export const POTION_RECIPES = [
     effect: 'invisibility',
     duration: '3:00',
     color: '#cbd5e1',
-    desc: 'Turns you ghostly translucent — Zombies, Skeletons, Spiders & Witches lose sight of you!',
+    desc: 'Turns you ghostly translucent — Zombies, Skeletons, Spiders, Creepers & Witches lose sight of you!',
     gatherHint: 'Combine a Spider Eye, Cane Sugar & Red Mushroom into a Fermented Spider Eye.',
     ingredients: [
       { id: ITEM.GLASS_BOTTLE, count: 1 },
@@ -167,7 +170,7 @@ export function brewPotion(inv, recipe) {
   return true;
 }
 
-// Villager NPC Trades (Right-click any Village Farmer, Blacksmith, or Alchemist!)
+// Villager NPC Trades (Right-click any Village Farmer, Blacksmith, or Alchemist! Never sells Enchanted Books!)
 export const VILLAGER_TRADES = [
   { role: 'Farmer', cost: { id: ITEM.RICE, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
   { role: 'Farmer', cost: { id: ITEM.CARROT, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
@@ -175,6 +178,7 @@ export const VILLAGER_TRADES = [
   { role: 'Farmer', cost: { id: ITEM.POTATO, count: 6 }, out: { id: ITEM.EMERALD, count: 2 } },
   { role: 'Farmer', cost: { id: ITEM.WHEAT, count: 8 }, out: { id: ITEM.EMERALD, count: 2 } },
   { role: 'Farmer', cost: { id: ITEM.EMERALD, count: 1 }, out: { id: ITEM.RICE_BOWL, count: 3 } },
+  { role: 'Farmer', cost: { id: ITEM.EMERALD, count: 1 }, out: { id: ITEM.MELON_SEEDS, count: 4 } },
   { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 3 }, out: { id: ITEM.IRON_HELMET, count: 1 } },
   { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 5 }, out: { id: ITEM.IRON_CHESTPLATE, count: 1 } },
   { role: 'Blacksmith', cost: { id: ITEM.EMERALD, count: 4 }, out: { id: ITEM.IRON_LEGGINGS, count: 1 } },
@@ -195,7 +199,7 @@ export const RECIPES = [
   { name: 'Oak Planks (Oak)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.OAK_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Spruce)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SPRUCE_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Birch)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.BIRCH_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Sakura)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SAKURA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
+  { name: 'Oak Planks (Cherry)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SAKURA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Jungle)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.JUNGLE_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Witchwood)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SWAMP_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
   { name: 'Oak Planks (Acacia)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.ACACIA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
@@ -204,12 +208,30 @@ export const RECIPES = [
   { name: 'Torch', category: 'lighting', gridSize: 2, pattern: [[ITEM.COAL], [ITEM.STICK]], out: { id: B.TORCH, count: 4 } },
   { name: 'Smelting Furnace', category: 'essentials', gridSize: 3, pattern: [[B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE], [B.COBBLESTONE, null, B.COBBLESTONE], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.FURNACE, count: 1 } },
   { name: 'Storage Chest', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, null, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CHEST, count: 1 } },
+  // Official Minecraft Bed Crafting Recipes (3 Wool across top + 3 Planks across bottom!)
+  { name: 'Cozy Red Bed (White Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_WHITE, B.WOOL_WHITE, B.WOOL_WHITE], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
+  { name: 'Cozy Red Bed (Red Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_RED, B.WOOL_RED, B.WOOL_RED], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
+  { name: 'Cozy Red Bed (Pink Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_PINK, B.WOOL_PINK, B.WOOL_PINK], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
   { name: 'Timber Door (2-Block)', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
+  { name: 'Oak Stairs', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, null, null], [B.OAK_PLANKS, B.OAK_PLANKS, null], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.OAK_STAIRS, count: 4 } },
+  { name: 'Cobblestone Stairs', category: 'building', gridSize: 3, pattern: [[B.COBBLESTONE, null, null], [B.COBBLESTONE, B.COBBLESTONE, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.COBBLE_STAIRS, count: 4 } },
+  { name: 'Stone Brick Stairs', category: 'building', gridSize: 3, pattern: [[B.STONE_BRICKS, null, null], [B.STONE_BRICKS, B.STONE_BRICKS, null], [B.STONE_BRICKS, B.STONE_BRICKS, B.STONE_BRICKS]], out: { id: B.STONE_BRICK_STAIRS, count: 4 } },
   { name: 'Oak Ladder', category: 'essentials', gridSize: 3, pattern: [[ITEM.STICK, null, ITEM.STICK], [ITEM.STICK, ITEM.STICK, ITEM.STICK], [ITEM.STICK, null, ITEM.STICK]], out: { id: B.LADDER, count: 4 } },
   { name: 'Oak Fence', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS]], out: { id: B.OAK_FENCE, count: 4 } },
   { name: 'Mineshaft Rail', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.STICK, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT]], out: { id: B.RAIL, count: 16 } },
   { name: 'Iron Bars', category: 'building', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BARS, count: 16 } },
   { name: 'Cured Leather (Woven)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.STRING, count: 2 }], out: { id: ITEM.LEATHER, count: 2 } },
+  { name: 'Leather Book', category: 'essentials', gridSize: 2, shapeless: [{ id: ITEM.LEATHER, count: 1 }, { id: B.SUGARCANE, count: 3 }], out: { id: ITEM.BOOK, count: 1 } },
+  { name: 'Flint (from Gravel)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.GRAVEL, count: 2 }], out: { id: ITEM.FLINT, count: 1 } },
+
+  // ---- UTILITY, RANGED WEAPONS & OFF-HAND SHIELD ----
+  { name: 'Flint and Steel', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.IRON_INGOT, count: 1 }, { id: ITEM.FLINT, count: 1 }], out: { id: ITEM.FLINT_AND_STEEL, count: 1 } },
+  { name: 'Iron Shears', category: 'tools', gridSize: 2, pattern: [[null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null]], out: { id: ITEM.SHEARS, count: 1 } },
+  { name: 'Recurve Bow', category: 'tools', gridSize: 3, pattern: [[null, ITEM.STICK, ITEM.STRING], [ITEM.STICK, null, ITEM.STRING], [null, ITEM.STICK, ITEM.STRING]], out: { id: ITEM.BOW, count: 1 } },
+  { name: 'Heavy Crossbow', category: 'tools', gridSize: 3, pattern: [[ITEM.STICK, ITEM.IRON_INGOT, ITEM.STICK], [ITEM.STRING, ITEM.STICK, ITEM.STRING], [null, ITEM.STICK, null]], out: { id: ITEM.CROSSBOW, count: 1 } },
+  { name: 'Arrows (Feathered)', category: 'tools', gridSize: 3, pattern: [[ITEM.FLINT], [ITEM.STICK], [ITEM.FEATHER]], out: { id: ITEM.ARROW, count: 4 } },
+  { name: 'Arrows (Strung)', category: 'tools', gridSize: 3, pattern: [[ITEM.FLINT], [ITEM.STICK], [ITEM.STRING]], out: { id: ITEM.ARROW, count: 4 } },
+  { name: 'Aegis Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.IRON_INGOT, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
 
   // ---- ALCHEMY & POTION INGREDIENTS ----
   { name: 'Brewing Stand', category: 'alchemy', gridSize: 3, pattern: [[null, ITEM.MAGMA_EMBER, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.BREWING_STAND, count: 1 } },
@@ -226,16 +248,18 @@ export const RECIPES = [
   { name: 'Blazing Ember (Coal)', category: 'alchemy', gridSize: 2, shapeless: [{ id: ITEM.COAL, count: 2 }, { id: ITEM.REDSTONE, count: 1 }], out: { id: ITEM.MAGMA_EMBER, count: 2 } },
 
   // ---- VILLAGE FARMING & CULINARY ----
+  { name: 'Melon Seeds', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.MELON_SLICE, count: 1 }], out: { id: ITEM.MELON_SEEDS, count: 2 } },
   { name: 'Artisan Bread (Wheat)', category: 'food', gridSize: 3, pattern: [[ITEM.WHEAT, ITEM.WHEAT, ITEM.WHEAT]], out: { id: ITEM.BREAD, count: 2 } },
   { name: 'Steamed Rice Bowl', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.RICE, count: 3 }, { id: B.OAK_PLANKS, count: 1 }], out: { id: ITEM.RICE_BOWL, count: 1 } },
   { name: 'Beetroot Stew', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.BEETROOT, count: 3 }, { id: B.OAK_PLANKS, count: 1 }], out: { id: ITEM.BEETROOT_SOUP, count: 1 } },
   { name: 'Hay Bale (Wheat)', category: 'building', gridSize: 2, pattern: [[ITEM.WHEAT, ITEM.WHEAT], [ITEM.WHEAT, ITEM.WHEAT]], out: { id: B.HAY_BALE, count: 1 } },
 
-  // ---- ARMOR SETS (All 4 Authentic Minecraft Tiers!) ----
+  // ---- ARMOR SETS (5 Tiers: Leather, Iron, Gold, Diamond, and Superior Emerald!) ----
   ...buildArmorRecipes('Leather', ITEM.LEATHER, [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]),
   ...buildArmorRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS]),
   ...buildArmorRecipes('Gold', ITEM.GOLD_INGOT, [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS]),
   ...buildArmorRecipes('Diamond', ITEM.DIAMOND, [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS]),
+  ...buildArmorRecipes('Emerald', ITEM.EMERALD, [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS]),
 
   // ---- ORE-FINDING & EXCAVATION TOOLS ----
   { name: 'Ore Sonar Detector', category: 'tools', gridSize: 3, pattern: [[null, ITEM.IRON_INGOT, null], [ITEM.IRON_INGOT, ITEM.REDSTONE, ITEM.IRON_INGOT], [null, ITEM.COAL, null]], out: { id: ITEM.ORE_SCANNER, count: 1 } },
@@ -243,12 +267,13 @@ export const RECIPES = [
   { name: 'Quarry Mining Charge', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.COAL, count: 2 }, { id: B.SAND, count: 2 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 3 } },
   { name: 'Quarry Charge (Gunpowder)', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.GUNPOWDER, count: 1 }, { id: B.SAND, count: 1 }, { id: ITEM.REDSTONE, count: 1 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 4 } },
 
-  // ---- TOOLS & GEAR (All 5 Tiers!) ----
-  ...buildToolRecipes('Wood', B.OAK_PLANKS, [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD]),
-  ...buildToolRecipes('Stone', B.COBBLESTONE, [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD]),
-  ...buildToolRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD]),
-  ...buildToolRecipes('Gold', ITEM.GOLD_INGOT, [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD]),
-  ...buildToolRecipes('Diamond', ITEM.DIAMOND, [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD]),
+  // ---- TOOLS & GEAR (All 6 Tiers incl. Hoes & Superior Emerald Tier!) ----
+  ...buildToolRecipes('Wood', B.OAK_PLANKS, [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE]),
+  ...buildToolRecipes('Stone', B.COBBLESTONE, [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE]),
+  ...buildToolRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE]),
+  ...buildToolRecipes('Gold', ITEM.GOLD_INGOT, [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE]),
+  ...buildToolRecipes('Diamond', ITEM.DIAMOND, [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE]),
+  ...buildToolRecipes('Emerald', ITEM.EMERALD, [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE]),
 
   // ---- LIGHTING & ATMOSPHERE ----
   { name: 'Iron Lantern', category: 'lighting', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, B.TORCH, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.LANTERN, count: 2 } },
@@ -261,13 +286,15 @@ export const RECIPES = [
   { name: 'Beacon', category: 'lighting', gridSize: 3, pattern: [[B.GLASS, B.GLASS, B.GLASS], [B.GLASS, ITEM.DIAMOND, B.GLASS], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.BEACON, count: 1 } },
 
   // ---- CLASSIC MINECRAFT UTILITY & SPECIAL BLOCKS ----
-  { name: 'Enchantment Table', category: 'essentials', gridSize: 3, pattern: [[null, B.BOOKSHELF, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
+  { name: 'Enchanting Table', category: 'essentials', gridSize: 3, pattern: [[null, ITEM.BOOK, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
+  { name: 'Enchanting Table (Scholar)', category: 'essentials', gridSize: 3, pattern: [[null, B.BOOKSHELF, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
   { name: 'Jukebox', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.JUKEBOX, count: 1 } },
   { name: 'Note Block', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.REDSTONE, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.NOTE_BLOCK, count: 1 } },
   { name: 'Bouncy Slime Block', category: 'essentials', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 2 }, { id: ITEM.EMERALD, count: 1 }], out: { id: B.SLIME_BLOCK, count: 2 } },
   { name: 'Absorbent Sponge', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_YELLOW, count: 1 }, { id: B.SAND, count: 2 }], out: { id: B.SPONGE, count: 2 } },
   { name: 'Hay Bale', category: 'building', gridSize: 2, pattern: [[B.TALL_GRASS, B.TALL_GRASS], [B.TALL_GRASS, B.TALL_GRASS]], out: { id: B.HAY_BALE, count: 2 } },
   { name: 'White Wool (String)', category: 'building', gridSize: 2, pattern: [[ITEM.STRING, ITEM.STRING], [ITEM.STRING, ITEM.STRING]], out: { id: B.WOOL_WHITE, count: 1 } },
+  { name: 'Pink Wool (Cherry)', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.SAKURA_LEAVES, count: 1 }], out: { id: B.WOOL_PINK, count: 1 } },
   { name: 'Red Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.FLOWER_RED, count: 1 }], out: { id: B.WOOL_RED, count: 1 } },
   { name: 'Yellow Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: B.FLOWER_YELLOW, count: 1 }], out: { id: B.WOOL_YELLOW, count: 1 } },
   { name: 'Blue Wool', category: 'building', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.LAPIS, count: 1 }], out: { id: B.WOOL_BLUE, count: 1 } },
@@ -290,7 +317,8 @@ export const RECIPES = [
   { name: 'Quartz Block', category: 'building', gridSize: 2, pattern: [[B.DIORITE, B.DIORITE], [B.DIORITE, B.DIORITE]], out: { id: B.QUARTZ_BLOCK, count: 4 } },
   { name: 'Bone Block', category: 'building', gridSize: 2, pattern: [[ITEM.BONE, ITEM.BONE], [ITEM.BONE, ITEM.BONE]], out: { id: B.BONE_BLOCK, count: 2 } },
   { name: 'Packed Ice', category: 'building', gridSize: 2, pattern: [[B.ICE, B.ICE], [B.ICE, B.ICE]], out: { id: B.PACKED_ICE, count: 2 } },
-  { name: 'Scholar Bookshelf', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
+  { name: 'Scholar Bookshelf', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [ITEM.BOOK, ITEM.BOOK, ITEM.BOOK], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
+  { name: 'Scholar Bookshelf (Wood)', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
   { name: 'Block of Coal', category: 'building', gridSize: 2, pattern: [[ITEM.COAL, ITEM.COAL], [ITEM.COAL, ITEM.COAL]], out: { id: B.COAL_BLOCK, count: 1 } },
   { name: 'Lapis Lazuli Block', category: 'building', gridSize: 2, pattern: [[ITEM.LAPIS, ITEM.LAPIS], [ITEM.LAPIS, ITEM.LAPIS]], out: { id: B.LAPIS_BLOCK, count: 1 } },
   { name: 'Redstone Block', category: 'building', gridSize: 2, pattern: [[ITEM.REDSTONE, ITEM.REDSTONE], [ITEM.REDSTONE, ITEM.REDSTONE]], out: { id: B.REDSTONE_BLOCK, count: 1 } },
@@ -298,11 +326,12 @@ export const RECIPES = [
   { name: 'Forged Iron Block', category: 'building', gridSize: 2, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BLOCK, count: 1 } },
   { name: 'Gilded Gold Block', category: 'building', gridSize: 2, pattern: [[ITEM.GOLD_INGOT, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, ITEM.GOLD_INGOT]], out: { id: B.GOLD_BLOCK, count: 1 } },
   { name: 'Diamond Block', category: 'building', gridSize: 2, pattern: [[ITEM.DIAMOND, ITEM.DIAMOND], [ITEM.DIAMOND, ITEM.DIAMOND]], out: { id: B.DIAMOND_BLOCK, count: 1 } },
-  { name: 'Explosive TNT', category: 'essentials', gridSize: 3, pattern: [[ITEM.COAL, B.SAND, ITEM.COAL], [B.SAND, ITEM.COAL, B.SAND], [ITEM.COAL, B.SAND, ITEM.COAL]], out: { id: B.TNT, count: 2 } },
+  { name: 'Explosive TNT', category: 'essentials', gridSize: 3, pattern: [[ITEM.GUNPOWDER, B.SAND, ITEM.GUNPOWDER], [B.SAND, ITEM.GUNPOWDER, B.SAND], [ITEM.GUNPOWDER, B.SAND, ITEM.GUNPOWDER]], out: { id: B.TNT, count: 2 } },
+  { name: 'Explosive TNT (Coal)', category: 'essentials', gridSize: 3, pattern: [[ITEM.COAL, B.SAND, ITEM.COAL], [B.SAND, ITEM.COAL, B.SAND], [ITEM.COAL, B.SAND, ITEM.COAL]], out: { id: B.TNT, count: 2 } },
   { name: 'Artisan Bread (Foraged)', category: 'food', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 3 }], out: { id: ITEM.BREAD, count: 1 } },
 ];
 
-function buildToolRecipes(tierName, matId, [pick, axe, shovel, sword]) {
+function buildToolRecipes(tierName, matId, [pick, axe, shovel, sword, hoe]) {
   return [
     {
       name: `${tierName} Pickaxe`, category: 'tools', gridSize: 3,
@@ -323,6 +352,11 @@ function buildToolRecipes(tierName, matId, [pick, axe, shovel, sword]) {
       name: `${tierName} Sword`, category: 'tools', gridSize: 3,
       pattern: [[matId], [matId], [ITEM.STICK]],
       out: { id: sword, count: 1 },
+    },
+    {
+      name: `${tierName} Hoe`, category: 'tools', gridSize: 3,
+      pattern: [[matId, matId], [null, ITEM.STICK], [null, ITEM.STICK]],
+      out: { id: hoe, count: 1 },
     },
   ];
 }
@@ -432,37 +466,44 @@ export function getRecipeIngredients(rec) {
   return Array.from(map.entries()).map(([id, count]) => ({ id, count }));
 }
 
-// ---- Player Inventory (9 Hotbar + 27 Backpack = 36 slots + 4 Armor Slots) ----
+// ---- Player Inventory (9 Hotbar + 27 Backpack = 36 slots + 4 Armor Slots + Dedicated Off-Hand Slot) ----
 export class Inventory {
   constructor(creative = false) {
     this.slots = new Array(36).fill(null); // 0..8 = hotbar, 9..35 = backpack
     this.armor = { helmet: null, chestplate: null, leggings: null, boots: null };
+    this.offhand = null; // Dedicated off-hand slot (Shield, Torches, etc.)
     this.selected = 0;
     if (creative) this._seedCreativeKit();
   }
 
   _seedCreativeKit() {
-    this.slots[0] = this._makeItem(ITEM.DIAMOND_PICKAXE, 1);
-    this.slots[1] = this._makeItem(ITEM.DIAMOND_SWORD, 1);
-    this.slots[2] = this._makeItem(ITEM.ORE_SCANNER, 1);
-    this.slots[3] = this._makeItem(B.DOOR_CLOSED, 16);
-    this.slots[4] = this._makeItem(B.TORCH, 64);
-    this.slots[5] = this._makeItem(B.OAK_PLANKS, 64);
-    this.slots[6] = this._makeItem(B.BREWING_STAND, 8);
-    this.slots[7] = this._makeItem(ITEM.POTION_NIGHT_VISION, 1);
-    this.slots[8] = this._makeItem(ITEM.POTION_HASTE, 1);
-    // Creative mode starts with unequipped armor in backpack so HUD armor bar hides cleanly until worn!
-    this.slots[9] = this._makeItem(ITEM.DIAMOND_HELMET, 1);
-    this.slots[10] = this._makeItem(ITEM.DIAMOND_CHESTPLATE, 1);
-    this.slots[11] = this._makeItem(ITEM.DIAMOND_LEGGINGS, 1);
-    this.slots[12] = this._makeItem(ITEM.DIAMOND_BOOTS, 1);
+    this.slots[0] = this._makeItem(ITEM.EMERALD_PICKAXE, 1);
+    this.slots[1] = this._makeItem(ITEM.EMERALD_SWORD, 1);
+    this.slots[2] = this._makeItem(ITEM.BOW, 1);
+    this.slots[3] = this._makeItem(ITEM.FLINT_AND_STEEL, 1);
+    this.slots[4] = this._makeItem(ITEM.SHEARS, 1);
+    this.slots[5] = this._makeItem(B.OAK_STAIRS, 64);
+    this.slots[6] = this._makeItem(B.ENCHANT_TABLE, 4);
+    this.slots[7] = this._makeItem(B.TORCH, 64);
+    this.slots[8] = this._makeItem(ITEM.ARROW, 64);
+    // Creative mode starts with unequipped armor & shield in backpack so HUD armor bar hides cleanly until worn!
+    this.slots[9] = this._makeItem(ITEM.EMERALD_HELMET, 1);
+    this.slots[10] = this._makeItem(ITEM.EMERALD_CHESTPLATE, 1);
+    this.slots[11] = this._makeItem(ITEM.EMERALD_LEGGINGS, 1);
+    this.slots[12] = this._makeItem(ITEM.EMERALD_BOOTS, 1);
+    this.slots[13] = this._makeItem(ITEM.SHIELD, 1);
+    this.slots[14] = this._makeItem(ITEM.EMERALD_HOE, 1);
+    this.slots[15] = this._makeItem(ITEM.CROSSBOW, 1);
+    this.slots[16] = this._makeItem(ITEM.XP_BOTTLE, 32);
+    this.slots[17] = this._makeItem(B.BED_FOOT, 2);
   }
 
-  _makeItem(id, count = 1) {
+  _makeItem(id, count = 1, enchants = null) {
     const def = getDef(id);
     if (!def) return null;
     const item = { id, count };
     if (def.maxDurability) item.durability = def.maxDurability;
+    if (enchants && Object.keys(enchants).length > 0) item.enchants = { ...enchants };
     return item;
   }
 
@@ -470,22 +511,92 @@ export class Inventory {
     return this.slots[this.selected];
   }
 
+  getOffhand() {
+    return this.offhand;
+  }
+
+  hasShieldEquipped() {
+    return (this.offhand && this.offhand.id === ITEM.SHIELD) ||
+      (this.slots[this.selected] && this.slots[this.selected].id === ITEM.SHIELD);
+  }
+
+  equipOffhandFromSlot(slotIdx) {
+    const item = this.slots[slotIdx];
+    if (!item) return false;
+    const prev = this.offhand;
+    this.offhand = item;
+    this.slots[slotIdx] = prev || null;
+    return true;
+  }
+
+  unequipOffhand() {
+    if (!this.offhand) return false;
+    for (let i = 0; i < 36; i++) {
+      if (!this.slots[i]) {
+        this.slots[i] = this.offhand;
+        this.offhand = null;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  swapMainAndOffhand() {
+    const tmp = this.slots[this.selected];
+    this.slots[this.selected] = this.offhand;
+    this.offhand = tmp || null;
+    return true;
+  }
+
   countOf(id) {
     let total = 0;
     for (const s of this.slots) {
       if (s && s.id === id) total += s.count;
     }
+    if (this.offhand && this.offhand.id === id) total += this.offhand.count;
     return total;
   }
 
-  // Authentic Minecraft Armor Defense Points (0..20) — returns 0 when no armor is worn!
-  getArmorPoints() {
+  // Raw armor points (Emerald full set = 24, Diamond full set = 20)
+  getRawArmorPoints() {
     let pts = 0;
     for (const key of ARMOR_SLOT_NAMES) {
       const piece = this.armor[key];
       if (piece) pts += ITEMS[piece.id]?.armor || 0;
     }
-    return Math.min(20, pts);
+    return pts;
+  }
+
+  // Authentic Minecraft Armor Defense Points (0..20) — returns 0 when no armor is worn!
+  getArmorPoints() {
+    return Math.min(20, this.getRawArmorPoints());
+  }
+
+  // Armor toughness bonus (Emerald > Diamond) for superior mitigation against heavy hits & explosions
+  getArmorToughness() {
+    let t = 0;
+    for (const key of ARMOR_SLOT_NAMES) {
+      const piece = this.armor[key];
+      if (!piece) continue;
+      const tier = ITEMS[piece.id]?.armorTier;
+      if (tier === 'emerald') t += 3;
+      else if (tier === 'diamond') t += 2;
+    }
+    return t;
+  }
+
+  // Total Protection enchantment EPF across all 4 worn armor pieces (each level = +4% damage reduction, capped at 64%)
+  getProtectionEPF() {
+    let total = 0;
+    for (const key of ARMOR_SLOT_NAMES) {
+      total += getEnchantLevel(this.armor[key], 'protection');
+    }
+    return Math.min(16, total);
+  }
+
+  // Feather Falling level (0..4) on worn Boots
+  getFeatherFallingLevel() {
+    return getEnchantLevel(this.armor.boots, 'feather_falling');
   }
 
   getArmorDurabilityRatio() {
@@ -525,13 +636,30 @@ export class Inventory {
     return false;
   }
 
+  // Apply durability wear respecting Unbreaking (1..3)! Returns true if item broke.
+  damageItemStack(stack, amount = 1, isArmor = false) {
+    if (!stack || stack.durability == null || amount <= 0) return false;
+    const unb = getEnchantLevel(stack, 'unbreaking');
+    let actualLoss = 0;
+    for (let i = 0; i < amount; i++) {
+      if (unb <= 0) {
+        actualLoss++;
+      } else {
+        const loseChance = isArmor ? (0.6 + 0.4 / (unb + 1)) : (1 / (unb + 1));
+        if (Math.random() < loseChance) actualLoss++;
+      }
+    }
+    if (actualLoss <= 0) return false;
+    stack.durability -= actualLoss;
+    return stack.durability <= 0;
+  }
+
   damageArmor(amount = 1) {
     const broken = [];
     for (const key of ARMOR_SLOT_NAMES) {
       const piece = this.armor[key];
       if (!piece || piece.durability == null) continue;
-      piece.durability -= amount;
-      if (piece.durability <= 0) {
+      if (this.damageItemStack(piece, amount, true)) {
         broken.push(ITEMS[piece.id]?.name || key);
         this.armor[key] = null;
       }
@@ -539,7 +667,90 @@ export class Inventory {
     return broken;
   }
 
-  // Extract every item from backpack, hotbar & worn armor (used on Survival death!)
+  damageOffhand(amount = 1) {
+    if (!this.offhand || this.offhand.durability == null) return false;
+    if (this.damageItemStack(this.offhand, amount, false)) {
+      this.offhand = null;
+      return true;
+    }
+    return false;
+  }
+
+  // Authentic Minecraft Mending: XP orbs automatically repair damaged held, offhand, or worn gear with Mending (+2 dur per XP)!
+  repairWithMending(xpAmount) {
+    if (xpAmount <= 0) return 0;
+    const candidates = [];
+    const check = (st) => {
+      if (!st || st.durability == null) return;
+      if (getEnchantLevel(st, 'mending') <= 0) return;
+      const maxD = ITEMS[st.id]?.maxDurability || 0;
+      if (maxD > 0 && st.durability < maxD) candidates.push({ st, maxD });
+    };
+    check(this.slots[this.selected]);
+    check(this.offhand);
+    for (const key of ARMOR_SLOT_NAMES) check(this.armor[key]);
+    if (candidates.length === 0) return xpAmount;
+
+    let remXP = xpAmount;
+    while (remXP > 0 && candidates.length > 0) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      const missing = pick.maxD - pick.st.durability;
+      if (missing <= 0) {
+        candidates.splice(candidates.indexOf(pick), 1);
+        continue;
+      }
+      const neededXP = Math.ceil(missing / 2);
+      const useXP = Math.min(remXP, neededXP);
+      pick.st.durability = Math.min(pick.maxD, pick.st.durability + useXP * 2);
+      remXP -= useXP;
+      if (pick.st.durability >= pick.maxD) {
+        candidates.splice(candidates.indexOf(pick), 1);
+      }
+    }
+    return remXP;
+  }
+
+  // Apply a Mineshaft Library Enchanted Book onto a gear item on the Enchanting Table, consuming XP levels!
+  getStackAt(loc) {
+    if (!loc) return null;
+    if (loc.area === 'slot') return this.slots[loc.idx] || null;
+    if (loc.area === 'armor') return this.armor[loc.key] || null;
+    if (loc.area === 'offhand') return this.offhand || null;
+    return null;
+  }
+
+  enchantItemWithBook(targetLoc, bookSlotIdx, player) {
+    const itemStack = this.getStackAt(targetLoc);
+    const bookStack = this.slots[bookSlotIdx];
+    if (!itemStack || !bookStack || bookStack.id !== ITEM.ENCHANTED_BOOK || !bookStack.enchants) {
+      return { ok: false, reason: 'Select an equipment item and an Enchanted Book from a Mineshaft Library' };
+    }
+    const entries = Object.entries(bookStack.enchants);
+    if (entries.length === 0) return { ok: false, reason: 'Book has no enchantment' };
+    const [enchId, addLvl] = entries[0];
+    const check = canApplyEnchantToItem(itemStack, enchId, addLvl);
+    if (!check.ok) return check;
+    if (player && !player.creative && (player.xpLevel || 0) < check.xpCost) {
+      return { ok: false, reason: `Requires Level ${check.xpCost} XP (you are Level ${player.xpLevel || 0})` };
+    }
+    if (player && !player.creative) {
+      player.xpLevel = Math.max(0, (player.xpLevel || 0) - check.xpCost);
+    }
+    if (!itemStack.enchants) itemStack.enchants = {};
+    itemStack.enchants[enchId] = check.nextLvl;
+    // Consume the Enchanted Book
+    bookStack.count--;
+    if (bookStack.count <= 0) this.slots[bookSlotIdx] = null;
+    return {
+      ok: true,
+      enchId,
+      level: check.nextLvl,
+      xpCost: check.xpCost,
+      label: formatEnchantLabel(enchId, check.nextLvl),
+    };
+  }
+
+  // Extract every item from backpack, hotbar, offhand & worn armor (used on Survival death!)
   extractAllItems() {
     const dropped = [];
     for (let i = 0; i < 36; i++) {
@@ -554,37 +765,43 @@ export class Inventory {
         this.armor[key] = null;
       }
     }
+    if (this.offhand) {
+      dropped.push(this.offhand);
+      this.offhand = null;
+    }
     return dropped;
   }
 
-  // Add an existing item stack (preserving exact durability when collecting dropped gear!)
+  // Add an existing item stack (preserving exact durability & enchantments when collecting dropped gear!)
   addStack(stack) {
     if (!stack || !stack.id || stack.count <= 0) return false;
     const def = getDef(stack.id);
     if (!def) return false;
     const maxS = def.stackSize || 64;
-    if (maxS > 1 && stack.durability == null) {
+    if (maxS > 1 && stack.durability == null && !stack.enchants) {
       return this.add(stack.id, stack.count);
     }
     for (let i = 0; i < 36; i++) {
       if (!this.slots[i]) {
-        this.slots[i] = { ...stack };
+        this.slots[i] = stack.enchants
+          ? { ...stack, enchants: { ...stack.enchants } }
+          : { ...stack };
         return true;
       }
     }
     return false;
   }
 
-  add(id, count = 1) {
+  add(id, count = 1, enchants = null) {
     const def = getDef(id);
     if (!def || count <= 0) return false;
     const maxS = def.stackSize || 64;
     let rem = count;
 
-    if (maxS > 1) {
+    if (maxS > 1 && !enchants) {
       for (let i = 0; i < 36 && rem > 0; i++) {
         const s = this.slots[i];
-        if (s && s.id === id && s.count < maxS) {
+        if (s && s.id === id && s.count < maxS && !s.enchants) {
           const take = Math.min(rem, maxS - s.count);
           s.count += take;
           rem -= take;
@@ -594,7 +811,7 @@ export class Inventory {
     for (let i = 0; i < 36 && rem > 0; i++) {
       if (!this.slots[i]) {
         const take = Math.min(rem, maxS);
-        this.slots[i] = this._makeItem(id, take);
+        this.slots[i] = this._makeItem(id, take, enchants);
         rem -= take;
       }
     }
@@ -612,6 +829,12 @@ export class Inventory {
         if (s.count <= 0) this.slots[i] = null;
       }
     }
+    if (rem > 0 && this.offhand && this.offhand.id === id) {
+      const take = Math.min(rem, this.offhand.count);
+      this.offhand.count -= take;
+      rem -= take;
+      if (this.offhand.count <= 0) this.offhand = null;
+    }
     return rem === 0;
   }
 
@@ -626,8 +849,7 @@ export class Inventory {
   damageHeldTool(amount = 1) {
     const s = this.slots[this.selected];
     if (!s || s.durability == null) return false;
-    s.durability -= amount;
-    if (s.durability <= 0) {
+    if (this.damageItemStack(s, amount, false)) {
       this.slots[this.selected] = null;
       return true;
     }
@@ -656,6 +878,7 @@ export class Inventory {
       selected: this.selected,
       slots: this.slots,
       armor: { ...this.armor },
+      offhand: this.offhand || null,
     };
   }
 
@@ -670,6 +893,7 @@ export class Inventory {
       leggings: data.armor?.leggings || null,
       boots: data.armor?.boots || null,
     };
+    this.offhand = data.offhand || null;
   }
 }
 

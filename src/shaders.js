@@ -670,6 +670,9 @@ uniform float uRimPower;
 uniform float uEmissive;
 uniform float uAlpha;
 uniform float uNightVision;
+uniform vec3 uGlintColor;
+uniform float uGlintStrength;
+uniform float uTime;
 
 in vec3 vNormal;
 in vec3 vColor;
@@ -686,6 +689,15 @@ void main() {
     ambLit = max(ambLit, vec3(0.60, 0.70, 0.85) * uNightVision);
   }
   vec3 col = vColor * (ambLit + uSunColor * ndl * 0.88) + vColor * uEmissive;
+
+  // Flowing complementary iridescent enchantment glint for enchanted 3D tools, shields & armor!
+  if (uGlintStrength > 0.01) {
+    float wave1 = sin((vWorldPos.x * 13.0 + vWorldPos.y * 17.0 - vWorldPos.z * 11.0) - uTime * 3.8);
+    float wave2 = sin((vWorldPos.x * 9.0 - vWorldPos.y * 14.0 + vWorldPos.z * 15.0) + uTime * 2.6);
+    float ribbon = smoothstep(0.18, 0.96, 0.5 + 0.5 * wave1) * 0.75 + smoothstep(0.35, 0.98, 0.5 + 0.5 * wave2) * 0.45;
+    float sparkle = pow(max(0.0, 0.5 + 0.5 * sin((vWorldPos.x + vWorldPos.y + vWorldPos.z) * 28.0 - uTime * 5.4)), 4.0);
+    col += uGlintColor * (0.14 + ribbon * 0.62 + sparkle * 0.45) * uGlintStrength;
+  }
 
   // Crisp subtle Fresnel sky/sun rim-light on living mobs & held tools
   if (uRimPower > 0.01) {
@@ -759,6 +771,40 @@ void main() {
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.14;
   vec3 col = tex.rgb * uTint * (uAmbient * 0.88 + uSunColor * ndl * 0.78) + uSunColor * (spec + rim) + tex.rgb * pbr.b * 1.5;
   fragColor = vec4(col, 1.0);
+}
+`;
+
+// Progressive 10-Stage Block Mining Crack Overlay Shader
+export const CRACK_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+
+out vec2 vUv;
+
+void main() {
+  vUv = aUv;
+  gl_Position = uViewProj * (uModel * vec4(aPos, 1.0));
+}
+`;
+
+export const CRACK_FRAG = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+
+uniform sampler2DArray uAlbedoTex;
+uniform float uLayer;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+void main() {
+  vec4 tex = texture(uAlbedoTex, vec3(vUv, uLayer));
+  if (tex.a < 0.08) discard;
+  fragColor = vec4(tex.rgb * 0.16, clamp(tex.a * 0.94, 0.0, 0.96));
 }
 `;
 

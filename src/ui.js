@@ -2,7 +2,13 @@
 // AETHERCRAFT — Console HUD, Crafting Workbench, Furnace, Chest, Map & Settings UI
 // ============================================================================
 
-import { B, ITEM, BLOCKS, ITEMS, getDef, SEA_LEVEL, isDoorBlock, isTorchBlock } from './constants.js';
+import {
+  B, ITEM, BLOCKS, ITEMS, getDef, SEA_LEVEL,
+  isDoorBlock, isTorchBlock, isBedBlock,
+  ENCHANTS, ENCHANT_LIST, MAX_XP_LEVEL,
+  isItemEnchanted, formatEnchantLabel, formatItemDisplayName,
+  getEnchantGlintColor, canApplyEnchantToItem, getItemEquipKind,
+} from './constants.js';
 import { BIOME_INFO } from './biomes.js';
 import { STRUCT_TYPE } from './structures.js';
 import {
@@ -13,9 +19,12 @@ import {
 export class UIManager {
   constructor(game) {
     this.game = game;
-    this.activeModal = null; // null | 'craft' | 'workbench' | 'furnace' | 'chest' | 'brewing' | 'trade' | 'map' | 'share' | 'pause'
+    this.activeModal = null; // null | 'craft' | 'workbench' | 'furnace' | 'chest' | 'brewing' | 'enchant' | 'trade' | 'map' | 'share' | 'pause'
     this.openContainerKey = null;
     this.brewingAtStation = false;
+    this.enchantAtTable = false;
+    this.enchantTargetLoc = null;
+    this.enchantBookSlot = null;
     this.tradeVillager = null;
     this.tradeShowAll = false;
     this.cursorItem = null;
@@ -36,7 +45,7 @@ export class UIManager {
       <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
       <div id="title-screen">
         <div class="title-header">
-          <div class="console-badge">PBR Voxel Engine · 9 Biomes · Villages & Alchemy</div>
+          <div class="console-badge">PBR Voxel Engine · 9 Biomes · Enchanting & Mineshaft Libraries</div>
           <div class="console-badge" id="title-gpu-badge">60 FPS Ready</div>
         </div>
 
@@ -45,8 +54,8 @@ export class UIManager {
             <div class="title-eyebrow">Open-World Voxel Sandbox</div>
             <h1>AETHERCRAFT</h1>
             <p class="title-desc">
-              Explore 9 sculpted biomes from living Villages and Sunbaked Desert Oases to the mystic Witchwood Mire.
-              Brew potent elixirs, forge armor, delve deep ore mines, and download the complete app to play offline anytime.
+              Explore 9 sculpted biomes from Cherry Blossom Groves and living Villages to Witchwood Mire and cobwebbed Mineshaft Libraries.
+              Forge Emerald gear, master 13 ancient enchantments, brew potions, and play 100% offline anytime.
             </p>
           </div>
 
@@ -96,7 +105,7 @@ export class UIManager {
         </div>
 
         <div class="title-footer">
-          <span id="title-ctrl-hint">WASD Move · LMB Break / Attack · RMB Place / Trade / Brew · E Craft · B Potions · V / F5 3rd-Person · M Atlas</span>
+          <span id="title-ctrl-hint">WASD Move · LMB Break / Attack · RMB Place / Shoot / Enchant · X Off-Hand · C Shield · E Craft · B Potions · V / F5 3rd-Person</span>
           <span>Stable Auto-Save · 100% Offline Ready</span>
         </div>
       </div>
@@ -112,7 +121,7 @@ export class UIManager {
             <div id="quick-actions">
               <button class="qa-btn" id="qa-craft">Craft</button>
               <button class="qa-btn" id="qa-potions" title="Witchwood Potion Recipe Book (B)">Potions</button>
-              <button class="qa-btn" id="qa-cam" title="Toggle 1st / 3rd Person Camera (V / F5)">Cam</button>
+              <button class="qa-btn" id="qa-cam" title="Cycle 1st / 3rd-Back / 3rd-Front Camera (V / F5)">Cam</button>
               <button class="qa-btn" id="qa-map">Atlas</button>
               <button class="qa-btn" id="qa-share">Share</button>
               <button class="qa-btn" id="qa-menu">Menu</button>
@@ -122,12 +131,14 @@ export class UIManager {
           <div id="controls-strip" class="glass hidden">
             <span><b>WASD</b> Move</span>
             <span><b>Space</b> Jump / Fly</span>
-            <span><b>LMB / F</b> Break / Hit Mob</span>
-            <span><b>RMB / R</b> Place / Trade / Brew / Door</span>
+            <span><b>LMB</b> Break / Hit Mob</span>
+            <span><b>RMB / R</b> Use / Shoot / Enchant</span>
+            <span><b>X</b> Swap Off-Hand</span>
+            <span><b>C / RMB</b> Raise Shield</span>
             <span><b>E</b> Inventory & Armor</span>
             <span><b>B</b> Potion Book</span>
+            <span><b>V / F5</b> 3rd-Person (Back/Front)</span>
             <span><b>M</b> Atlas</span>
-            <span><b>V / F5</b> 3rd-Person</span>
             <span><b>H</b> Photo</span>
             <span><b>Esc</b> Menu</span>
           </div>
@@ -183,12 +194,17 @@ export class UIManager {
             <button class="touch-btn hit" id="tbtn-hit" aria-label="Hit or Mine">HIT</button>
             <button class="touch-btn use" id="tbtn-use" aria-label="Use or Place">USE</button>
             <button class="touch-btn jump" id="tbtn-jump" aria-label="Jump or Fly Up">JUMP</button>
-            <button class="touch-btn sneak" id="tbtn-crouch" aria-label="Sneak or Fly Down">DOWN</button>
+            <button class="touch-btn sneak" id="tbtn-crouch" aria-label="Sneak or Block">BLOCK</button>
           </div>
         </div>
 
         <div id="hud-bottom">
           <div id="held-label"></div>
+          <!-- XP Bar cleanly positioned ABOVE Health, Armor & Stamina (zero overlap!) -->
+          <div id="xp-bar-wrap">
+            <span class="xp-lvl-pill" id="xp-lvl-text">LV 0</span>
+            <div class="xp-bar-outer"><div class="xp-bar-fill" id="xp-fill" style="width:0%"></div></div>
+          </div>
           <div id="vitals-bar">
             <div class="vital-left-col">
               <!-- Strictly hidden whenever no armor is equipped (armorPoints === 0)! -->
@@ -216,7 +232,10 @@ export class UIManager {
               <span style="color:#efb752">STAMINA</span>
             </div>
           </div>
-          <div id="hotbar" class="glass"></div>
+          <div id="hotbar-row">
+            <div id="offhand-wrap" class="glass" title="Dedicated Off-Hand Slot (Press X or Click to Swap Shield)"></div>
+            <div id="hotbar" class="glass"></div>
+          </div>
         </div>
       </div>
 
@@ -231,6 +250,7 @@ export class UIManager {
 
     this.elTitle = document.getElementById('title-screen');
     this.elHud = document.getElementById('hud');
+    this.elOffhand = document.getElementById('offhand-wrap');
     this.elHotbar = document.getElementById('hotbar');
     this.elModalBg = document.getElementById('modal-backdrop');
     this.elModal = document.getElementById('modal-panel');
@@ -325,6 +345,16 @@ export class UIManager {
     qaWrap.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     this.elHotbar.addEventListener('mousedown', (e) => e.stopPropagation());
     this.elHotbar.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    if (this.elOffhand) {
+      this.elOffhand.addEventListener('mousedown', (e) => e.stopPropagation());
+      this.elOffhand.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+      this.elOffhand.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.game.inventory.swapMainAndOffhand();
+        this.refreshHotbar();
+        this.showToast('Swapped Main Hand & Off-Hand (X)');
+      });
+    }
     document.getElementById('qa-craft').addEventListener('click', (e) => { e.stopPropagation(); this.openModal('craft'); });
     document.getElementById('qa-potions').addEventListener('click', (e) => { e.stopPropagation(); this.openBrewingModal(false); });
     document.getElementById('qa-cam').addEventListener('click', (e) => { e.stopPropagation(); this.game.toggleThirdPerson(); });
@@ -530,7 +560,7 @@ export class UIManager {
     btnJump.addEventListener('mousedown', startJump);
     window.addEventListener('mouseup', () => { btnJump.classList.remove('pressed'); this.game.input.touchJump = false; });
 
-    // CROUCH / FLY DOWN button
+    // CROUCH / BLOCK / FLY DOWN button
     const startCrouch = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -593,9 +623,16 @@ export class UIManager {
     this._bannerTimer = setTimeout(() => el.classList.remove('show'), 3800);
   }
 
-  // ---- Hotbar & Vitals Refresh ----
+  // ---- Hotbar, Off-Hand Slot & Held Item Label Refresh ----
   refreshHotbar() {
     const inv = this.game.inventory;
+    const p = this.game.player;
+
+    if (this.elOffhand) {
+      const offCls = `offhand-slot${p?.shieldBlocking ? ' blocking' : ''}`;
+      this.elOffhand.innerHTML = this._slotHTML(inv.offhand, offCls, 'data-offhand-hud="1"', inv.offhand ? 'X' : 'OFF');
+    }
+
     let html = '';
     for (let i = 0; i < 9; i++) {
       const s = inv.slots[i];
@@ -612,16 +649,47 @@ export class UIManager {
     });
 
     const held = inv.getHeld();
-    const def = held ? getDef(held.id) : null;
-    document.getElementById('held-label').textContent = def ? def.name : '';
+    const labelEl = document.getElementById('held-label');
+    if (labelEl) {
+      if (held) {
+        const name = formatItemDisplayName(held);
+        let extra = '';
+        if (held.id !== ITEM.ENCHANTED_BOOK && isItemEnchanted(held)) {
+          const tags = Object.entries(held.enchants).map(([k, v]) => formatEnchantLabel(k, v)).join(', ');
+          extra += `<span class="held-ench">${tags}</span>`;
+        }
+        if (held.id === ITEM.CROSSBOW) {
+          extra += p?.crossbowLoaded
+            ? `<span class="held-badge">LOADED</span>`
+            : (p?.crossbowLoading ? `<span class="held-badge">LOADING ${Math.round((p.crossbowCharge || 0) * 100)}%</span>` : '');
+        }
+        if (p?.shieldBlocking) extra += `<span class="held-badge">SHIELD UP</span>`;
+        labelEl.innerHTML = `${name}${extra}`;
+      } else {
+        labelEl.innerHTML = p?.shieldBlocking ? `<span class="held-badge">SHIELD UP</span>` : '';
+      }
+    }
   }
 
   _slotHTML(item, extraClass = '', attrs = '', keyHint = '') {
     let inner = keyHint ? `<span class="slot-key">${keyHint}</span>` : '';
+    let enchClass = '';
+    let styleAttr = '';
     if (item && item.count > 0) {
       const def = getDef(item.id);
       const url = this.game.atlas.getIconDataURL(item.id);
-      inner += `<img src="${url}" alt="${def?.name || ''}" title="${def?.name || ''}" />`;
+      const isEnch = isItemEnchanted(item) || item.id === ITEM.ENCHANTED_BOOK;
+      let tooltip = formatItemDisplayName(item);
+      if (isEnch) {
+        enchClass = ' slot-enchanted';
+        styleAttr = ` style="--glint-col:${getEnchantGlintColor(item.id)}"`;
+        if (item.id !== ITEM.ENCHANTED_BOOK && item.enchants) {
+          const enchStr = Object.entries(item.enchants).map(([k, v]) => formatEnchantLabel(k, v)).join(', ');
+          tooltip += ` [${enchStr}]`;
+        }
+        inner += `<span class="slot-ench-star">✦</span>`;
+      }
+      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}" />`;
       if (item.count > 1) inner += `<span class="slot-count">${item.count}</span>`;
       if (def?.maxDurability && item.durability != null && item.durability < def.maxDurability) {
         const pct = Math.max(0, Math.min(100, (item.durability / def.maxDurability) * 100));
@@ -629,7 +697,7 @@ export class UIManager {
         inner += `<div class="slot-dur"><div style="width:${pct}%;background:${col}"></div></div>`;
       }
     }
-    return `<div class="slot ${extraClass}" ${attrs}>${inner}</div>`;
+    return `<div class="slot ${extraClass}${enchClass}"${styleAttr} ${attrs}>${inner}</div>`;
   }
 
   _updateCursorItemVisual() {
@@ -659,6 +727,9 @@ export class UIManager {
         teleBiome: document.getElementById('tele-biome'),
         teleCoords: document.getElementById('tele-coords'),
         potionBar: document.getElementById('potion-effects-bar'),
+        xpWrap: document.getElementById('xp-bar-wrap'),
+        xpLvlText: document.getElementById('xp-lvl-text'),
+        xpFill: document.getElementById('xp-fill'),
         vitals: document.getElementById('vitals-bar'),
         armorTrack: document.getElementById('armor-track'),
         armorPips: Array.from(document.querySelectorAll('#armor-pips .armor-pip')),
@@ -681,7 +752,8 @@ export class UIManager {
       };
       this._hudCache = {
         modeStr: '', camMode: null, teleStr: '', biomeStr: '', ctxHtml: '',
-        hpW: '', foodW: '', oxyW: '', armorKey: '', effKey: '', mobKey: '',
+        hpW: '', foodW: '', oxyW: '', xpKey: '', armorKey: '', effKey: '', mobKey: '',
+        blockState: false, cbKey: '',
         lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9, lastDeathKey: '',
       };
     }
@@ -695,13 +767,23 @@ export class UIManager {
       el.modeDot.className = p.creative ? 'dot creative' : 'dot';
       el.modeText.textContent = modeStr;
       el.vitals.style.visibility = p.creative ? 'hidden' : 'visible';
+      if (el.xpWrap) el.xpWrap.style.visibility = p.creative ? 'hidden' : 'visible';
     }
 
-    // Camera quick-toggle button state
-    if (el.qaCam && c.camMode !== this.game.thirdPerson) {
-      c.camMode = this.game.thirdPerson;
-      el.qaCam.classList.toggle('active', this.game.thirdPerson);
-      el.qaCam.textContent = this.game.thirdPerson ? '3rd' : 'Cam';
+    // Camera quick-toggle button state (3 modes: 0=1st, 1=3rd-Back, 2=3rd-Front)
+    const camMode = p.cameraMode ?? (this.game.thirdPerson ? 1 : 0);
+    if (el.qaCam && c.camMode !== camMode) {
+      c.camMode = camMode;
+      el.qaCam.classList.toggle('active', camMode !== 0);
+      el.qaCam.textContent = camMode === 0 ? 'Cam' : (camMode === 1 ? '3rd-B' : '3rd-F');
+    }
+
+    // Live Shield Block & Crossbow Load badge refresh
+    const cbKey = `${p.crossbowLoaded}|${p.crossbowLoading ? Math.round(p.crossbowCharge * 20) : 0}`;
+    if (c.blockState !== Boolean(p.shieldBlocking) || c.cbKey !== cbKey) {
+      c.blockState = Boolean(p.shieldBlocking);
+      c.cbKey = cbKey;
+      this.refreshHotbar();
     }
 
     // Pointer lock fallback hint
@@ -734,7 +816,9 @@ export class UIManager {
             ? 'Trade with Villagers & Harvest Irrigated Crops'
             : st.type === STRUCT_TYPE.WITCH_HUT
               ? 'Use the Brewing Stand & Cauldron to Craft Potions'
-              : 'Explore & Search for Treasure Chests';
+              : (st.type === STRUCT_TYPE.MINESHAFT || st.type === STRUCT_TYPE.SURFACE_MINE)
+                ? 'Explore the Cobwebbed Mineshaft Library for Enchanted Books!'
+                : 'Explore & Search for Treasure Chests';
           this.showDiscovery('Landmark Discovered', st.type, sub);
         }
       }
@@ -771,11 +855,20 @@ export class UIManager {
       }
     }
 
-    // Vitals & Conditional Armor Status Bar (strictly hidden whenever no armor is worn!)
+    // XP Bar (Cleanly above Health, Armor & Stamina!) + Vitals & Conditional Armor Status Bar
     if (!p.creative) {
+      const xpPct = Math.round(p.getXPProgressRatio() * 100);
+      const xpKey = `${p.xpLevel}|${xpPct}`;
+      if (c.xpKey !== xpKey && el.xpLvlText && el.xpFill) {
+        c.xpKey = xpKey;
+        el.xpLvlText.textContent = p.xpLevel >= MAX_XP_LEVEL ? `LV ${MAX_XP_LEVEL} MAX` : `LV ${p.xpLevel}`;
+        el.xpFill.style.width = `${xpPct}%`;
+      }
+
       const armorPts = inv.getArmorPoints();
+      const rawArmor = inv.getRawArmorPoints();
       const durPct = Math.round(inv.getArmorDurabilityRatio() * 100);
-      const armorKey = `${armorPts}|${durPct}`;
+      const armorKey = `${armorPts}|${rawArmor}|${durPct}`;
       if (c.armorKey !== armorKey) {
         c.armorKey = armorKey;
         if (armorPts <= 0) {
@@ -794,7 +887,9 @@ export class UIManager {
             : durPct > 22
               ? 'linear-gradient(90deg, #cf8c32, #efb752)'
               : 'linear-gradient(90deg, #d83b48, #f26457)';
-          el.armorValLabel.textContent = `${armorPts}/20 · ${durPct}%`;
+          el.armorValLabel.textContent = rawArmor > 20
+            ? `${rawArmor} DEF (Emerald) · ${durPct}%`
+            : `${armorPts}/20 · ${durPct}%`;
         }
       }
 
@@ -864,7 +959,7 @@ export class UIManager {
       const mh = p.miningHint;
       const tStr = mh.timeNeeded >= 10 ? `${Math.round(mh.timeNeeded)}s` : `${mh.timeNeeded.toFixed(1)}s`;
       if (!mh.canHarvest) {
-        const tierNames = ['', 'Wooden', 'Stone', 'Iron', 'Diamond'];
+        const tierNames = ['', 'Wooden', 'Stone', 'Iron', 'Diamond', 'Emerald'];
         const need = tierNames[mh.minTier] || 'Better';
         promptHtml = `<span class="key-cap" style="border-color:rgba(242,100,87,0.7);color:#ff9085">NO DROP</span>${mh.name} · Needs ${need} Pickaxe (${tStr})`;
       } else if (!mh.isPreferred && mh.preferredTool && mh.preferredTool !== 'any' && mh.timeNeeded >= 1.2) {
@@ -875,18 +970,28 @@ export class UIManager {
       }
     } else if (p.targetEntity && p.targetEntity.kind === 'villager') {
       promptHtml = `<span class="key-cap">${capUse}</span>Trade with ${p.targetEntity.name}`;
+    } else if (p.targetEntity && p.targetEntity.kind === 'sheep' && heldDef?.toolType === 'shears') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Shear ${p.targetEntity.name} (Non-Lethal Wool)`;
     } else if (p.targetEntity) {
       promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
     } else if (heldDef?.special === 'scanner') {
       promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
     } else if (heldDef?.special === 'excavator' && hit) {
       promptHtml = `<span class="key-cap">${capUse}</span>Detonate 3×3×3 Quarry Charge`;
+    } else if (heldDef?.special === 'flint_steel' && hit) {
+      promptHtml = hit.id === B.TNT
+        ? `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`
+        : `<span class="key-cap">${capUse}</span>Strike Fire with Flint & Steel`;
+    } else if (heldDef?.toolType === 'hoe' && hit && (hit.id === B.DIRT || hit.id === B.GRASS || hit.id === B.SNOW_GRASS)) {
+      promptHtml = `<span class="key-cap">${capUse}</span>Till Soil into Farmland`;
     } else if (hit && !p.crouching) {
       if (hit.id === B.CRAFTING_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open 3×3 Workbench`;
+      else if (hit.id === B.ENCHANT_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open Arcane Enchanting Table`;
       else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Smelting Furnace`;
       else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
       else if (hit.id === B.BREWING_STAND) promptHtml = `<span class="key-cap">${capUse}</span>Open Witchwood Brewing Stand`;
       else if (hit.id === B.CAULDRON) promptHtml = `<span class="key-cap">${capUse}</span>Brew Potions at Witch's Cauldron`;
+      else if (isBedBlock(hit.id)) promptHtml = `<span class="key-cap">${capUse}</span>Sleep Until Dawn & Set Respawn`;
       else if (hit.id === B.DOOR_CLOSED || hit.id === B.DOOR_TOP_CLOSED) promptHtml = `<span class="key-cap">${capUse}</span>Open Timber Door`;
       else if (hit.id === B.DOOR_OPEN || hit.id === B.DOOR_TOP_OPEN) promptHtml = `<span class="key-cap">${capUse}</span>Close Timber Door`;
       else if (hit.id === B.REDSTONE_LAMP) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp ON`;
@@ -896,7 +1001,17 @@ export class UIManager {
       else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
       else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
-    if (!promptHtml && heldDef?.armorSlot) {
+    if (!promptHtml && heldDef?.toolType === 'bow') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Fire Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
+    } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
+      promptHtml = p.crossbowLoaded
+        ? `<span class="key-cap">${capUse}</span>Fire Loaded Crossbow!`
+        : `<span class="key-cap">${capUse}</span>Load Crossbow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
+    } else if (!promptHtml && heldDef?.special === 'xp_bottle') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Throw Bottle o' Enchanting (+XP Orbs)`;
+    } else if (!promptHtml && heldDef?.toolType === 'shield') {
+      promptHtml = `<span class="key-cap">X</span>Equip Shield to Off-Hand · Hold C / RMB to Block`;
+    } else if (!promptHtml && heldDef?.armorSlot) {
       promptHtml = `<span class="key-cap">${capUse}</span>Equip ${heldDef.name} (+${heldDef.armor} Armor)`;
     } else if (!promptHtml && heldDef?.potionEffect) {
       promptHtml = `<span class="key-cap">${capUse}</span>Drink ${heldDef.name}`;
@@ -1045,6 +1160,12 @@ export class UIManager {
     this.openModal('brewing');
   }
 
+  openEnchantModal(atTable = true) {
+    if (this.game.onTitleScreen) return;
+    this.enchantAtTable = Boolean(atTable);
+    this.openModal('enchant');
+  }
+
   openTradeModal(villager) {
     if (this.game.onTitleScreen) return;
     this.tradeVillager = villager || { name: 'Village Merchant', role: 'Farmer' };
@@ -1054,7 +1175,7 @@ export class UIManager {
 
   closeModal() {
     if (!this.activeModal) return;
-    // Return any items left on crafting grid or cursor back to inventory (preserving durability!)
+    // Return any items left on crafting grid or cursor back to inventory (preserving durability & enchants!)
     if (this.cursorItem) {
       this.game.inventory.addStack(this.cursorItem);
       this.cursorItem = null;
@@ -1082,6 +1203,8 @@ export class UIManager {
       this._renderChestModal();
     } else if (this.activeModal === 'brewing') {
       this._renderBrewingModal();
+    } else if (this.activeModal === 'enchant') {
+      this._renderEnchantModal();
     } else if (this.activeModal === 'trade') {
       this._renderTradeModal();
     } else if (this.activeModal === 'map') {
@@ -1109,6 +1232,7 @@ export class UIManager {
     } else {
       const def = getDef(this.cursorItem.id);
       const maxS = def?.stackSize || 64;
+      const canStack = maxS > 1 && !isItemEnchanted(slot) && !isItemEnchanted(this.cursorItem);
       if (!slot) {
         if (isRightClick && this.cursorItem.count > 1) {
           containerArr[idx] = { ...this.cursorItem, count: 1 };
@@ -1117,7 +1241,7 @@ export class UIManager {
           containerArr[idx] = this.cursorItem;
           this.cursorItem = null;
         }
-      } else if (slot.id === this.cursorItem.id && maxS > 1 && slot.count < maxS) {
+      } else if (slot.id === this.cursorItem.id && canStack && slot.count < maxS) {
         const addAmt = isRightClick ? 1 : Math.min(this.cursorItem.count, maxS - slot.count);
         slot.count += addAmt;
         this.cursorItem.count -= addAmt;
@@ -1133,7 +1257,7 @@ export class UIManager {
     this.renderModal();
   }
 
-  // ---- 1. INVENTORY, ARMOR EQUIPMENT & CRAFTING MODAL ----
+  // ---- 1. INVENTORY, ARMOR, OFF-HAND SHIELD & CRAFTING MODAL ----
   _renderCraftingModal(is3x3) {
     const size = is3x3 ? 3 : 2;
     const inv = this.game.inventory;
@@ -1149,9 +1273,16 @@ export class UIManager {
 
     const armorLabels = { helmet: 'HELM', chestplate: 'CHEST', leggings: 'LEGS', boots: 'BOOTS' };
     const armorSlotsHtml = ARMOR_SLOT_NAMES.map((slotName) =>
-      this._slotHTML(inv.armor[slotName], 'armor-slot', `data-armor="${slotName}" title="${inv.armor[slotName] ? `${getDef(inv.armor[slotName].id)?.name} (Click to unequip)` : `Equip ${slotName}`}"`, inv.armor[slotName] ? '' : armorLabels[slotName])
+      this._slotHTML(inv.armor[slotName], 'armor-slot', `data-armor="${slotName}" title="${inv.armor[slotName] ? `${formatItemDisplayName(inv.armor[slotName])} (Click to unequip)` : `Equip ${slotName}`}"`, inv.armor[slotName] ? '' : armorLabels[slotName])
     ).join('');
+    const offhandSlotHtml = this._slotHTML(
+      inv.offhand,
+      'armor-slot offhand-slot',
+      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Off-Hand · Click to unequip/swap)` : 'Dedicated Off-Hand Slot (Equip Shield here!)'}"`,
+      inv.offhand ? '' : 'OFF'
+    );
     const armorPts = inv.getArmorPoints();
+    const rawArmor = inv.getRawArmorPoints();
     const armorDur = armorPts > 0 ? `${Math.round(inv.getArmorDurabilityRatio() * 100)}% Durability` : 'No Armor Worn';
 
     let invHtml = '';
@@ -1164,17 +1295,18 @@ export class UIManager {
       const hiddenBlocks = new Set([
         B.AIR, B.BEDROCK, B.FURNACE_LIT, B.DOOR_OPEN, B.DOOR_TOP_CLOSED, B.DOOR_TOP_OPEN,
         B.REDSTONE_LAMP_LIT, B.TORCH_N, B.TORCH_S, B.TORCH_E, B.TORCH_W,
+        B.BED_HEAD, B.MELON_STEM, B.FIRE,
       ]);
+      // STRICT EXCLUSIVITY: Enchanted Books are NEVER in catalog — ONLY from Mineshaft Library chests!
       const allDefs = [
         ...Object.values(BLOCKS).filter((b) => !hiddenBlocks.has(b.id)),
-        ...Object.values(ITEMS),
+        ...Object.values(ITEMS).filter((it) => it.id !== ITEM.ENCHANTED_BOOK),
       ];
       rightHtml = `<div class="catalog-grid">` + allDefs.map((d) =>
         `<div class="slot" data-give="${d.id}" title="${d.name} (Click to add)"><img src="${this.game.atlas.getIconDataURL(d.id)}" /></div>`
       ).join('') + `</div>`;
     } else {
       const list = RECIPES.filter((r) => this.recipeCategory === 'all' || r.category === this.recipeCategory);
-      // Sort craftable recipes first
       list.sort((a, b) => (inv.canCraftRecipe(b, is3x3) ? 1 : 0) - (inv.canCraftRecipe(a, is3x3) ? 1 : 0));
       rightHtml = `<div class="recipe-list">` + list.map((r) => {
         const can = inv.canCraftRecipe(r, is3x3);
@@ -1199,6 +1331,7 @@ export class UIManager {
       <div class="modal-header">
         <h2>${is3x3 ? '3×3 Workbench, Armor & Inventory' : 'Inventory, Armor & Crafting'}</h2>
         <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" id="btn-open-enchant-codex" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff;">13 Enchants</button>
           <button class="btn-secondary" id="btn-open-potions" style="border-color:rgba(176,118,255,0.55);color:#dfc4ff;">Potion Book (B)</button>
           <button class="modal-close" id="btn-close-modal">Close (E / Esc)</button>
         </div>
@@ -1206,11 +1339,15 @@ export class UIManager {
       <div class="craft-layout">
         <div class="craft-left">
           <div class="armor-equip-bar">
-            <div class="armor-slots-row">${armorSlotsHtml}</div>
+            <div class="armor-slots-row">
+              ${armorSlotsHtml}
+              <span style="width:1px;height:32px;background:rgba(255,255,255,0.14);margin:0 2px;"></span>
+              ${offhandSlotHtml}
+            </div>
             <div class="armor-summary">
-              <strong>Armor: ${armorPts} / 20</strong>
+              <strong>Armor: ${rawArmor > 20 ? `${rawArmor} DEF` : `${armorPts} / 20`}</strong>
               <span>${armorDur}</span>
-              <span style="font-size:10px;opacity:0.75;">RMB armor below to equip</span>
+              <span style="font-size:10px;opacity:0.75;">RMB Armor or Shield to equip</span>
             </div>
           </div>
           <div class="craft-station">
@@ -1218,7 +1355,7 @@ export class UIManager {
             <div class="craft-arrow">→</div>
             ${this._slotHTML(matched ? matched.out : null, matched ? 'selected' : '', 'data-craft-out="1"')}
           </div>
-          <div class="field-label" style="margin:0;">Backpack & Hotbar (LMB Move · RMB Split / Equip Armor)</div>
+          <div class="field-label" style="margin:0;">Backpack & Hotbar (LMB Move · RMB Split / Equip Armor or Off-Hand Shield)</div>
           <div class="inv-grid">${invHtml}</div>
         </div>
         <div class="craft-right">
@@ -1235,6 +1372,31 @@ export class UIManager {
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
     this.elModal.querySelector('#btn-open-potions').addEventListener('click', () => this.openBrewingModal(false));
+    this.elModal.querySelector('#btn-open-enchant-codex').addEventListener('click', () => this.openEnchantModal(false));
+
+    // Dedicated Off-Hand slot click: equip/swap cursor item or unequip to backpack
+    const offEl = this.elModal.querySelector('[data-offhand]');
+    if (offEl) {
+      offEl.addEventListener('click', () => {
+        if (this.cursorItem) {
+          const prev = inv.offhand;
+          inv.offhand = this.cursorItem;
+          this.cursorItem = prev || null;
+          this.game.audio.playCraft();
+          this._updateCursorItemVisual();
+          this.refreshHotbar();
+          this.renderModal();
+        } else if (inv.offhand) {
+          if (inv.unequipOffhand()) {
+            this.game.audio.playCraft();
+            this.refreshHotbar();
+            this.renderModal();
+          } else {
+            this.showToast('Inventory full — free a slot to unequip Off-Hand');
+          }
+        }
+      });
+    }
 
     // Equipped armor slot click: equip/swap if holding matching armor, else unequip to backpack
     this.elModal.querySelectorAll('[data-armor]').forEach((el) => {
@@ -1268,10 +1430,18 @@ export class UIManager {
     this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
       const idx = parseInt(el.dataset.inv, 10);
       el.addEventListener('click', (e) => {
-        // Shift-click on any armor item in inventory equips it directly!
-        if (e.shiftKey && !this.cursorItem && inv.slots[idx] && ITEMS[inv.slots[idx].id]?.armorSlot) {
-          if (inv.equipArmorFromSlot(idx)) {
+        // Shift-click on armor or shield equips it directly!
+        if (e.shiftKey && !this.cursorItem && inv.slots[idx]) {
+          const id = inv.slots[idx].id;
+          if (ITEMS[id]?.armorSlot && inv.equipArmorFromSlot(idx)) {
             this.game.audio.playCraft();
+            this.refreshHotbar();
+            this.renderModal();
+            return;
+          }
+          if (id === ITEM.SHIELD && inv.equipOffhandFromSlot(idx)) {
+            this.game.audio.playCraft();
+            this.showToast('Equipped Shield in Dedicated Off-Hand Slot!');
             this.refreshHotbar();
             this.renderModal();
             return;
@@ -1281,12 +1451,22 @@ export class UIManager {
       });
       el.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        // Right-clicking an armor piece when cursor is empty equips it straight onto your character!
-        if (!this.cursorItem && inv.slots[idx] && ITEMS[inv.slots[idx].id]?.armorSlot) {
-          const name = ITEMS[inv.slots[idx].id].name;
-          if (inv.equipArmorFromSlot(idx)) {
+        // Right-clicking armor or Shield when cursor is empty equips it straight onto your character!
+        if (!this.cursorItem && inv.slots[idx]) {
+          const id = inv.slots[idx].id;
+          if (ITEMS[id]?.armorSlot) {
+            const name = ITEMS[id].name;
+            if (inv.equipArmorFromSlot(idx)) {
+              this.game.audio.playCraft();
+              this.showToast(`Equipped ${name} (Armor: ${inv.getRawArmorPoints()})`);
+              this.refreshHotbar();
+              this.renderModal();
+              return;
+            }
+          }
+          if (id === ITEM.SHIELD && inv.equipOffhandFromSlot(idx)) {
             this.game.audio.playCraft();
-            this.showToast(`Equipped ${name} (Armor: ${inv.getArmorPoints()}/20)`);
+            this.showToast('Equipped Aegis Shield in Off-Hand Slot! Hold RMB or C to block.');
             this.refreshHotbar();
             this.renderModal();
             return;
@@ -1584,6 +1764,206 @@ export class UIManager {
         }
       });
     });
+  }
+
+  // ---- 3B-2. ARCANE ENCHANTING TABLE & 13 MINESHAFT LIBRARY ENCHANTMENT BOOKS ----
+  _isNearEnchantTable() {
+    const p = this.game.player;
+    const w = this.game.world;
+    const px = Math.floor(p.x), py = Math.floor(p.y), pz = Math.floor(p.z);
+    for (let dy = -2; dy <= 3; dy++) {
+      for (let dz = -5; dz <= 5; dz++) {
+        for (let dx = -5; dx <= 5; dx++) {
+          if (w.getBlock(px + dx, py + dy, pz + dz) === B.ENCHANT_TABLE) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  _renderEnchantModal() {
+    const inv = this.game.inventory;
+    const p = this.game.player;
+    const atTable = this.enchantAtTable || this._isNearEnchantTable();
+
+    // Gather all enchantable gear across Hotbar, Off-Hand, Worn Armor, and Backpack
+    const gearItems = [];
+    const pushGear = (loc, tag, stack) => {
+      if (!stack || !getItemEquipKind(stack.id)) return;
+      gearItems.push({ loc, key: `${loc.area}:${loc.idx ?? loc.key ?? 0}`, tag, stack });
+    };
+    if (inv.offhand) pushGear({ area: 'offhand' }, 'Off-Hand', inv.offhand);
+    for (const k of ARMOR_SLOT_NAMES) {
+      if (inv.armor[k]) pushGear({ area: 'armor', key: k }, `Worn ${k}`, inv.armor[k]);
+    }
+    for (let i = 0; i < 36; i++) {
+      if (inv.slots[i]) pushGear({ area: 'slot', idx: i }, i < 9 ? `Hotbar ${i + 1}` : 'Backpack', inv.slots[i]);
+    }
+
+    // Gather all Mineshaft Library Enchanted Books in inventory
+    const bookItems = [];
+    for (let i = 0; i < 36; i++) {
+      const st = inv.slots[i];
+      if (st && st.id === ITEM.ENCHANTED_BOOK && st.enchants && Object.keys(st.enchants).length > 0) {
+        const [enchId, lvl] = Object.entries(st.enchants)[0];
+        bookItems.push({ slotIdx: i, stack: st, enchId, lvl, def: ENCHANTS[enchId] });
+      }
+    }
+
+    // Validate current selection or auto-select first available
+    let selGear = gearItems.find((g) => this.enchantTargetLoc && g.key === `${this.enchantTargetLoc.area}:${this.enchantTargetLoc.idx ?? this.enchantTargetLoc.key ?? 0}`);
+    if (!selGear) {
+      selGear = gearItems[0] || null;
+      this.enchantTargetLoc = selGear ? selGear.loc : null;
+    }
+    let selBook = bookItems.find((b) => b.slotIdx === this.enchantBookSlot);
+    if (!selBook) {
+      selBook = bookItems[0] || null;
+      this.enchantBookSlot = selBook ? selBook.slotIdx : null;
+    }
+
+    // Compute live compatibility, conflicts & XP cost
+    let previewText = 'Select an equipment piece and a Mineshaft Library Enchanted Book to enchant.';
+    let canInfuse = false;
+    let costBadge = '';
+    if (selGear && selBook) {
+      const check = canApplyEnchantToItem(selGear.stack, selBook.enchId, selBook.lvl);
+      if (!atTable) {
+        previewText = 'Right-click a placed Enchanting Table in the world to apply Enchanted Books!';
+      } else if (!check.ok) {
+        previewText = check.reason;
+      } else if (!p.creative && p.xpLevel < check.xpCost) {
+        previewText = `Infuses ${formatEnchantLabel(selBook.enchId, check.nextLvl)} · Needs XP Level ${check.xpCost} (You are Lv ${p.xpLevel}).`;
+        costBadge = `Cost: ${check.xpCost} LV`;
+      } else {
+        canInfuse = true;
+        previewText = `Infuse ${formatItemDisplayName(selGear.stack)} with ${formatEnchantLabel(selBook.enchId, check.nextLvl)}!`;
+        costBadge = p.creative ? 'Creative (0 LV)' : `Cost: ${check.xpCost} LV`;
+      }
+    }
+
+    const gearListHtml = gearItems.length === 0
+      ? `<div style="font-size:12px;color:rgba(210,220,234,0.62);padding:10px;">Craft Tools, Swords, Bows, Crossbows, Shields, or Armor to enchant them here.</div>`
+      : gearItems.map((g, idx) => {
+          const isSel = selGear && g.key === selGear.key;
+          const curEnch = isItemEnchanted(g.stack)
+            ? Object.entries(g.stack.enchants).map(([k, v]) => formatEnchantLabel(k, v)).join(', ')
+            : 'Not enchanted yet';
+          return `
+            <button class="enchant-pick ${isSel ? 'active' : ''}" data-ench-gear="${idx}">
+              <img src="${this.game.atlas.getIconDataURL(g.stack.id)}" />
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;font-size:12.5px;">${formatItemDisplayName(g.stack)} <span style="opacity:0.55;font-size:10.5px;">(${g.tag})</span></div>
+                <div class="enchant-pick-meta">${curEnch}</div>
+              </div>
+            </button>`;
+        }).join('');
+
+    const bookListHtml = bookItems.length === 0
+      ? `<div style="font-size:12px;color:rgba(218,224,238,0.72);padding:10px;line-height:1.45;">
+          <strong>No Library Enchanted Books in inventory.</strong><br/>
+          All 13 Enchanted Books drop <em>exclusively</em> from treasure chests inside cobwebbed <b>Mineshaft Libraries</b>.
+          <div style="margin-top:8px;"><button class="btn-secondary" id="btn-find-library-mine" style="border-color:rgba(56,189,248,0.55);color:#bae6fd;">Open Atlas → Nearest Mine</button></div>
+        </div>`
+      : bookItems.map((b) => {
+          const isSel = selBook && b.slotIdx === selBook.slotIdx;
+          const lbl = formatEnchantLabel(b.enchId, b.lvl);
+          return `
+            <button class="enchant-pick ${isSel ? 'active' : ''}" data-ench-book="${b.slotIdx}">
+              <img src="${this.game.atlas.getIconDataURL(ITEM.ENCHANTED_BOOK)}" />
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;font-size:12.5px;color:#e9d5ff;">${lbl}</div>
+                <div class="enchant-pick-meta" style="color:rgba(210,224,242,0.72);">${b.def?.desc || ''}</div>
+              </div>
+            </button>`;
+        }).join('');
+
+    const codexHtml = ENCHANT_LIST.map((e, idx) => {
+      const conf = e.conflicts.length ? ` · ⚠ No ${e.conflicts.map((cid) => ENCHANTS[cid].name).join('/')}` : '';
+      return `
+        <div class="codex-card">
+          <div><strong>${idx + 1}. ${e.name}</strong> <span style="color:#a7f96e;font-family:monospace;">Max ${e.maxLevel}</span></div>
+          <div style="color:rgba(226,234,246,0.82);margin-top:2px;">${e.desc}</div>
+          <div class="codex-meta">Fits: ${e.appliesTo.join(', ')}${conf}</div>
+        </div>`;
+    }).join('');
+
+    this.elModal.innerHTML = `
+      <div class="modal-header">
+        <h2>${atTable ? 'Arcane Enchanting Table' : 'Enchanting Codex (13 Library Books)'}</h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="xp-lvl-pill" style="font-size:12px;">XP LV ${p.xpLevel} / ${MAX_XP_LEVEL}</span>
+          <button class="modal-close" id="btn-close-modal">Close (Esc)</button>
+        </div>
+      </div>
+
+      <div class="alchemy-banner ${atTable ? 'station-ready' : ''}">
+        <div>
+          <strong>${atTable ? 'Enchanting Table Active' : 'Mineshaft Library Codex'}</strong> ·
+          All 13 Enchanted Books are found <strong>exclusively</strong> inside cobwebbed <strong>Mineshaft Library</strong> chests (never crafted or rolled freely). Earn XP from defeated monsters, mined ores, or thrown Bottles o' Enchanting!
+        </div>
+      </div>
+
+      <div class="enchant-layout">
+        <div class="enchant-col">
+          <div class="field-label" style="margin:0;">1. Select Equipment (${gearItems.length})</div>
+          <div class="enchant-list">${gearListHtml}</div>
+        </div>
+        <div class="enchant-col">
+          <div class="field-label" style="margin:0;">2. Select Mineshaft Library Book (${bookItems.length})</div>
+          <div class="enchant-list">${bookListHtml}</div>
+        </div>
+      </div>
+
+      <div class="enchant-preview ${canInfuse ? 'ready' : ''}">
+        <div style="min-width:0;">
+          <div style="font-size:13px;font-weight:700;color:${canInfuse ? '#bbf7d0' : '#f1e4ff'};">${previewText}</div>
+          ${costBadge ? `<div style="font-size:11px;color:#a7f96e;margin-top:2px;font-family:monospace;">${costBadge} · Enchanted items gain a flowing complementary arcane glint!</div>` : ''}
+        </div>
+        <button class="craft-btn" id="btn-apply-enchant" ${canInfuse ? '' : 'disabled'} style="padding:10px 18px;font-size:12px;">Enchant</button>
+      </div>
+
+      <div>
+        <div class="field-label" style="margin:0 0 6px 0;">All 13 Essential Mineshaft Library Enchantments</div>
+        <div class="codex-grid">${codexHtml}</div>
+      </div>
+    `;
+
+    this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
+    const findMineBtn = this.elModal.querySelector('#btn-find-library-mine');
+    if (findMineBtn) findMineBtn.addEventListener('click', () => this.openModal('map'));
+
+    this.elModal.querySelectorAll('[data-ench-gear]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const g = gearItems[parseInt(btn.dataset.enchGear, 10)];
+        if (g) {
+          this.enchantTargetLoc = g.loc;
+          this.renderModal();
+        }
+      });
+    });
+
+    this.elModal.querySelectorAll('[data-ench-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.enchantBookSlot = parseInt(btn.dataset.enchBook, 10);
+        this.renderModal();
+      });
+    });
+
+    const applyBtn = this.elModal.querySelector('#btn-apply-enchant');
+    if (applyBtn && canInfuse) {
+      applyBtn.addEventListener('click', () => {
+        const res = inv.enchantItemWithBook(this.enchantTargetLoc, this.enchantBookSlot, p);
+        if (res.ok) {
+          this.game.audio.playDiscovery();
+          this.showToast(`Enchanted with ${res.label}! (-${p.creative ? 0 : res.xpCost} XP LV)`);
+          this.refreshHotbar();
+          this.renderModal();
+        } else {
+          this.showToast(res.reason || 'Cannot apply enchantment');
+        }
+      });
+    }
   }
 
   // ---- 3C. VILLAGER NPC TRADING MODAL ----
@@ -1944,7 +2324,7 @@ export class UIManager {
           <div class="setting-row"><span>Day / Night Cycle</span><input type="checkbox" id="chk-dn" ${this.game.dayCycleEnabled ? 'checked' : ''} /></div>
           <div class="setting-row"><span>Ambient Soundtrack</span><input type="checkbox" id="chk-mu" ${this.game.audio.musicEnabled ? 'checked' : ''} /></div>
           <div class="setting-row"><span>Touch Controls</span><input type="checkbox" id="chk-tc" ${this.game.touchControlsEnabled ? 'checked' : ''} /></div>
-          <div class="setting-row"><span>Camera Mode (V / F5)</span><button class="btn-secondary" id="btn-cam" style="padding:4px 10px;">${this.game.thirdPerson ? '3rd Person' : '1st Person'}</button></div>
+          <div class="setting-row"><span>Camera Mode (V / F5)</span><button class="btn-secondary" id="btn-cam" style="padding:4px 10px;">${p.cameraMode === 2 ? '3rd Person (Front)' : (p.cameraMode === 1 || this.game.thirdPerson ? '3rd Person (Back)' : '1st Person')}</button></div>
         </div>
       </div>
 

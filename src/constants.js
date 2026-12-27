@@ -156,9 +156,19 @@ export const B = {
   ACACIA_LEAVES: 193,
   MUD: 194,
   PATH_BLOCK: 195,
+  // Stairs, Fire, Pink Wool, Bed, Melon Stem & Cherry Sapling (196..204)
+  OAK_STAIRS: 196,
+  COBBLE_STAIRS: 197,
+  STONE_BRICK_STAIRS: 198,
+  FIRE: 199,
+  WOOL_PINK: 200,
+  BED_FOOT: 201,
+  BED_HEAD: 202,
+  MELON_STEM: 203,
+  CHERRY_SAPLING: 204,
 };
 
-// Non-block Item IDs (128..170 original, 260..320 expanded crops/potions/armor — disjoint from Uint8Array block IDs)
+// Non-block Item IDs (128..170 original, 260..360 expanded — disjoint from Uint8Array block IDs)
 export const ITEM = {
   STICK: 128,
   COAL: 129,
@@ -249,6 +259,33 @@ export const ITEM = {
   DIAMOND_CHESTPLATE: 313,
   DIAMOND_LEGGINGS: 314,
   DIAMOND_BOOTS: 315,
+  // Combat, Utility, Enchanting, Hoes & Emerald Tier Gear (320..345)
+  FLINT: 320,
+  FLINT_AND_STEEL: 321,
+  SHEARS: 322,
+  BOW: 323,
+  CROSSBOW: 324,
+  ARROW: 325,
+  SHIELD: 326,
+  FEATHER: 327,
+  BOOK: 328,
+  XP_BOTTLE: 329,
+  MELON_SEEDS: 330,
+  ENCHANTED_BOOK: 331,
+  WOOD_HOE: 332,
+  STONE_HOE: 333,
+  IRON_HOE: 334,
+  GOLD_HOE: 335,
+  DIAMOND_HOE: 336,
+  EMERALD_HOE: 337,
+  EMERALD_PICKAXE: 338,
+  EMERALD_AXE: 339,
+  EMERALD_SHOVEL: 340,
+  EMERALD_SWORD: 341,
+  EMERALD_HELMET: 342,
+  EMERALD_CHESTPLATE: 343,
+  EMERALD_LEGGINGS: 344,
+  EMERALD_BOOTS: 345,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -411,27 +448,49 @@ export const TEX = {
   MUD: 153,
   PATH_TOP: 154,
   PATH_SIDE: 155,
+  // New Blocks & 10-Stage Progressive Block Cracking Textures (156..172)
+  WOOL_PINK: 156,
+  FIRE: 157,
+  BED_TOP_FOOT: 158,
+  BED_TOP_HEAD: 159,
+  BED_SIDE: 160,
+  MELON_STEM: 161,
+  CHERRY_SAPLING: 162,
+  CRACK_0: 163,
+  CRACK_1: 164,
+  CRACK_2: 165,
+  CRACK_3: 166,
+  CRACK_4: 167,
+  CRACK_5: 168,
+  CRACK_6: 169,
+  CRACK_7: 170,
+  CRACK_8: 171,
+  CRACK_9: 172,
 };
 
-export const NUM_TEXTURES = 156;
+export const NUM_TEXTURES = 173;
 
 // Render types
 export const RENDER = {
   SOLID: 0,
-  CUTOUT: 1,      // leaves, spawner, iron bars
-  WATER: 2,       // translucent water mesh
-  CROSS: 3,       // X-shaped flora, crops & cobwebs
-  TORCH: 4,       // upright or surface-angled wall torch
-  LANTERN: 5,     // hanging/standing lantern mesh
-  DOOR: 6,        // 2-block-tall panel door
-  LADDER: 7,      // wall-mounted climbable mesh
-  CAMPFIRE: 8,    // crossed logs + glowing embers
-  GLASS: 9,       // translucent glass / ice / slime
-  RAIL: 10,       // flat floor railway track
-  FENCE: 11,      // wooden post & horizontal rails
-  BREWING: 12,    // 3D alchemy brewing stand
-  CAULDRON: 13,   // witch's bubbling potion cauldron
-  PAD: 14,        // flat floating lily pad
+  CUTOUT: 1,        // leaves, spawner, iron bars
+  WATER: 2,         // translucent flowing water mesh
+  CROSS: 3,         // X-shaped flora, crops & cobwebs
+  TORCH: 4,         // upright or surface-angled wall torch
+  LANTERN: 5,       // hanging/standing lantern mesh
+  DOOR: 6,          // 2-block-tall panel door
+  LADDER: 7,        // wall-mounted climbable mesh
+  CAMPFIRE: 8,      // crossed logs + glowing embers
+  GLASS: 9,         // translucent glass / ice / slime
+  RAIL: 10,         // flat floor railway track
+  FENCE: 11,        // wooden post & horizontal rails
+  BREWING: 12,      // 3D alchemy brewing stand
+  CAULDRON: 13,     // witch's bubbling potion cauldron
+  PAD: 14,          // flat floating lily pad
+  STAIR: 15,        // directional 3D stepped staircase (meta 0..3)
+  BED: 16,          // 2-block-long cozy bed with pillow & quilt
+  FIRE: 17,         // flickering multi-plane fire block
+  ENCHANT_TABLE: 18,// obsidian altar + crimson cloth + floating book
 };
 
 // Material sound groups
@@ -493,20 +552,20 @@ const registerBlocks = [
   defBlock(B.SANDSTONE, 'Sandstone', { texTop: TEX.SANDSTONE_TOP, texSide: TEX.SANDSTONE_SIDE, texBottom: TEX.SANDSTONE_TOP, hardness: 0.8, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.WATER, 'Water', { tex: TEX.WATER, solid: false, opaque: false, render: RENDER.WATER, hardness: 99, mat: MAT.WATER, category: 'nature' }),
   defBlock(B.OAK_LOG, 'Oak Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.OAK_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.OAK_LEAVES, 'Oak Leaves', { tex: TEX.OAK_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, tintFoliage: true, wind: true, category: 'nature' }),
+  defBlock(B.OAK_LEAVES, 'Oak Leaves', { tex: TEX.OAK_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', mat: MAT.LEAVES, tintFoliage: true, wind: true, category: 'nature' }),
   defBlock(B.OAK_PLANKS, 'Oak Planks', { tex: TEX.OAK_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
   defBlock(B.SNOW_GRASS, 'Frosted Grass', { texTop: TEX.SNOW_TOP, texSide: TEX.SNOW_SIDE, texBottom: TEX.DIRT, hardness: 0.6, tool: 'shovel', drop: B.DIRT, mat: MAT.SNOW, category: 'nature' }),
   defBlock(B.SNOW_BLOCK, 'Snow Block', { tex: TEX.SNOW_TOP, hardness: 0.2, tool: 'shovel', mat: MAT.SNOW, category: 'nature' }),
   defBlock(B.ICE, 'Glacial Ice', { tex: TEX.ICE, opaque: false, render: RENDER.GLASS, hardness: 0.5, tool: 'pickaxe', mat: MAT.GLASS, category: 'nature' }),
   defBlock(B.SPRUCE_LOG, 'Spruce Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.SPRUCE_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.SPRUCE_LEAVES, 'Spruce Needles', { tex: TEX.SPRUCE_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.SPRUCE_LEAVES, 'Spruce Needles', { tex: TEX.SPRUCE_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', mat: MAT.LEAVES, wind: true, category: 'nature' }),
   defBlock(B.BIRCH_LOG, 'Birch Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.BIRCH_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.BIRCH_LEAVES, 'Birch Leaves', { tex: TEX.BIRCH_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, tintFoliage: true, wind: true, category: 'nature' }),
-  defBlock(B.SAKURA_LOG, 'Sakura Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.SAKURA_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.SAKURA_LEAVES, 'Sakura Blossoms', { tex: TEX.SAKURA_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
-  defBlock(B.AUTUMN_LEAVES, 'Autumn Leaves', { tex: TEX.AUTUMN_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.BIRCH_LEAVES, 'Birch Leaves', { tex: TEX.BIRCH_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', mat: MAT.LEAVES, tintFoliage: true, wind: true, category: 'nature' }),
+  defBlock(B.SAKURA_LOG, 'Cherry Blossom Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.SAKURA_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.SAKURA_LEAVES, 'Cherry Blossom Leaves', { tex: TEX.SAKURA_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.AUTUMN_LEAVES, 'Autumn Leaves', { tex: TEX.AUTUMN_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', mat: MAT.LEAVES, wind: true, category: 'nature' }),
   defBlock(B.JUNGLE_LOG, 'Jungle Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.JUNGLE_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.JUNGLE_LEAVES, 'Jungle Canopy', { tex: TEX.JUNGLE_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
+  defBlock(B.JUNGLE_LEAVES, 'Jungle Canopy', { tex: TEX.JUNGLE_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', mat: MAT.LEAVES, wind: true, category: 'nature' }),
   defBlock(B.BEDROCK, 'Bedrock', { tex: TEX.BEDROCK, hardness: 9999, tool: 'pickaxe', mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.GRAVEL, 'Gravel', { tex: TEX.GRAVEL, hardness: 0.6, tool: 'shovel', mat: MAT.SAND, category: 'nature' }),
   defBlock(B.CLAY, 'Clay', { tex: TEX.CLAY, hardness: 0.6, tool: 'shovel', mat: MAT.GRASS, category: 'nature' }),
@@ -589,19 +648,19 @@ const registerBlocks = [
   defBlock(B.SPONGE, 'Sponge', { tex: TEX.SPONGE, hardness: 0.6, tool: 'any', mat: MAT.GRASS, interactive: true, category: 'utility' }),
   defBlock(B.JUKEBOX, 'Jukebox', { texTop: TEX.JUKEBOX_TOP, texBottom: TEX.JUKEBOX_SIDE, texSide: TEX.JUKEBOX_SIDE, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
   defBlock(B.NOTE_BLOCK, 'Note Block', { tex: TEX.NOTE_BLOCK, hardness: 0.8, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
-  defBlock(B.ENCHANT_TABLE, 'Enchantment Table', { texTop: TEX.ENCHANT_TOP, texBottom: TEX.OBSIDIAN, texSide: TEX.ENCHANT_SIDE, light: 9, hardness: 5.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'utility' }),
+  defBlock(B.ENCHANT_TABLE, 'Enchanting Table', { texTop: TEX.ENCHANT_TOP, texBottom: TEX.OBSIDIAN, texSide: TEX.ENCHANT_SIDE, opaque: false, render: RENDER.ENCHANT_TABLE, light: 9, hardness: 5.0, tool: 'pickaxe', minTier: 1, interactive: true, mat: MAT.STONE, category: 'utility' }),
   defBlock(B.BEACON, 'Beacon', { tex: TEX.BEACON, light: 15, hardness: 3.0, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
   defBlock(B.NETHERRACK, 'Netherrack', { tex: TEX.NETHERRACK, hardness: 0.4, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.SOUL_SAND, 'Soul Sand', { tex: TEX.SOUL_SAND, slow: true, hardness: 0.5, tool: 'shovel', mat: MAT.SAND, category: 'blocks' }),
   defBlock(B.NETHER_BRICK, 'Nether Brick', { tex: TEX.NETHER_BRICK, hardness: 2.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.END_STONE, 'End Stone', { tex: TEX.END_STONE, hardness: 3.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.PURPUR, 'Purpur Block', { tex: TEX.PURPUR, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.WOOL_WHITE, 'White Wool', { tex: TEX.WOOL_WHITE, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
-  defBlock(B.WOOL_RED, 'Red Wool', { tex: TEX.WOOL_RED, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
-  defBlock(B.WOOL_BLUE, 'Blue Wool', { tex: TEX.WOOL_BLUE, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
-  defBlock(B.WOOL_YELLOW, 'Yellow Wool', { tex: TEX.WOOL_YELLOW, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
-  defBlock(B.WOOL_GREEN, 'Green Wool', { tex: TEX.WOOL_GREEN, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
-  defBlock(B.WOOL_BLACK, 'Black Wool', { tex: TEX.WOOL_BLACK, hardness: 0.8, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_WHITE, 'White Wool', { tex: TEX.WOOL_WHITE, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_RED, 'Red Wool', { tex: TEX.WOOL_RED, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_BLUE, 'Blue Wool', { tex: TEX.WOOL_BLUE, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_YELLOW, 'Yellow Wool', { tex: TEX.WOOL_YELLOW, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_GREEN, 'Green Wool', { tex: TEX.WOOL_GREEN, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.WOOL_BLACK, 'Black Wool', { tex: TEX.WOOL_BLACK, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
   defBlock(B.BONE_BLOCK, 'Bone Block', { texTop: TEX.BONE_TOP, texBottom: TEX.BONE_TOP, texSide: TEX.BONE_SIDE, hardness: 2.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.PACKED_ICE, 'Packed Ice', { tex: TEX.PACKED_ICE, hardness: 0.5, tool: 'pickaxe', mat: MAT.GLASS, category: 'blocks' }),
   // Directional Wall-Mounted Torches (all drop B.TORCH when broken)
@@ -627,12 +686,22 @@ const registerBlocks = [
   defBlock(B.BREWING_STAND, 'Brewing Stand', { tex: TEX.BREWING_STAND, solid: true, opaque: false, render: RENDER.BREWING, light: 8, hardness: 0.5, tool: 'pickaxe', interactive: true, mat: MAT.METAL, category: 'utility' }),
   defBlock(B.CAULDRON, 'Witch Cauldron', { texTop: TEX.CAULDRON_TOP, texSide: TEX.CAULDRON_SIDE, texBottom: TEX.CAULDRON_SIDE, solid: true, opaque: false, render: RENDER.CAULDRON, light: 7, hardness: 2.0, tool: 'pickaxe', minTier: 1, interactive: true, mat: MAT.METAL, category: 'utility' }),
   defBlock(B.SWAMP_LOG, 'Cypress Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.SWAMP_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.SWAMP_LEAVES, 'Swamp Canopy', { tex: TEX.SWAMP_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
-  defBlock(B.VINE, 'Hanging Vines', { tex: TEX.VINE, solid: false, opaque: false, render: RENDER.CROSS, climbable: true, hardness: 0.2, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.SWAMP_LEAVES, 'Swamp Canopy', { tex: TEX.SWAMP_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.VINE, 'Hanging Vines', { tex: TEX.VINE, solid: false, opaque: false, render: RENDER.CROSS, climbable: true, hardness: 0.2, tool: 'shears', wind: true, mat: MAT.LEAVES, category: 'nature' }),
   defBlock(B.ACACIA_LOG, 'Desert Acacia Log', { texTop: TEX.OAK_LOG_TOP, texSide: TEX.ACACIA_LOG_SIDE, texBottom: TEX.OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
-  defBlock(B.ACACIA_LEAVES, 'Oasis Palm Leaves', { tex: TEX.ACACIA_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.ACACIA_LEAVES, 'Oasis Palm Leaves', { tex: TEX.ACACIA_LEAVES, opaque: false, render: RENDER.CUTOUT, hardness: 0.2, tool: 'shears', wind: true, mat: MAT.LEAVES, category: 'nature' }),
   defBlock(B.MUD, 'Swamp Peat Mud', { tex: TEX.MUD, hardness: 0.5, tool: 'shovel', mat: MAT.GRASS, category: 'nature' }),
   defBlock(B.PATH_BLOCK, 'Village Dirt Path', { texTop: TEX.PATH_TOP, texSide: TEX.PATH_SIDE, texBottom: TEX.DIRT, hardness: 0.65, tool: 'shovel', drop: B.DIRT, mat: MAT.GRASS, category: 'blocks' }),
+  // Directional Stairs (facing stored cleanly in chunk.meta 0..3!), Fire, Pink Wool, Bed, Melon Stem & Cherry Sapling
+  defBlock(B.OAK_STAIRS, 'Oak Stairs', { tex: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.STAIR, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.COBBLE_STAIRS, 'Cobblestone Stairs', { tex: TEX.COBBLESTONE, solid: true, opaque: false, render: RENDER.STAIR, hardness: 2.0, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.STONE_BRICK_STAIRS, 'Stone Brick Stairs', { tex: TEX.STONE_BRICKS, solid: true, opaque: false, render: RENDER.STAIR, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
+  defBlock(B.FIRE, 'Fire', { tex: TEX.FIRE, solid: false, opaque: false, render: RENDER.FIRE, light: 15, hardness: 0.0, tool: 'any', drop: B.AIR, mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.WOOL_PINK, 'Pink Wool', { tex: TEX.WOOL_PINK, hardness: 0.8, tool: 'shears', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.BED_FOOT, 'Cozy Red Bed', { texTop: TEX.BED_TOP_FOOT, texSide: TEX.BED_SIDE, texBottom: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.BED, hardness: 0.2, tool: 'any', interactive: true, mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.BED_HEAD, 'Cozy Red Bed', { texTop: TEX.BED_TOP_HEAD, texSide: TEX.BED_SIDE, texBottom: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.BED, hardness: 0.2, tool: 'any', drop: B.BED_FOOT, interactive: true, mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.MELON_STEM, 'Melon Vine', { tex: TEX.MELON_STEM, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.MELON_SEEDS, dropCount: 1, wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.CHERRY_SAPLING, 'Cherry Blossom Sapling', { tex: TEX.CHERRY_SAPLING, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
 ];
 
 for (const b of registerBlocks) {
@@ -749,19 +818,55 @@ defItem(ITEM.POTION_WATER_BREATH, 'Potion of Water Breathing', {
   potionEffect: 'water_breathing', potionDuration: 240, potionDesc: 'Infinite Underwater Oxygen (4:00)',
 });
 
-// Authentic Minecraft tool speed multipliers (Wood 2x, Stone 4x, Iron 6x, Diamond 8x, Gold 12x) & harvest tiers!
+// Combat, Utility, Ranged Weapons, Shield & Enchanting Items
+defItem(ITEM.FLINT, 'Flint', { icon: 'flint', color: '#4c525e', accent: '#232730', category: 'materials' });
+defItem(ITEM.FLINT_AND_STEEL, 'Flint and Steel', {
+  toolType: 'flint_steel', special: 'flint_steel', durability: 64,
+  icon: 'flint_steel', color: '#dfe6ee', accent: '#ff8a2b', category: 'tools',
+});
+defItem(ITEM.SHEARS, 'Iron Shears', {
+  toolType: 'shears', tier: 3, speed: 6.0, durability: 238,
+  icon: 'shears', color: '#e4ebf2', accent: '#b83c32', category: 'tools',
+});
+defItem(ITEM.BOW, 'Recurve Bow', {
+  toolType: 'bow', durability: 384, damage: 7,
+  icon: 'bow', color: '#9c6838', accent: '#eef2f6', category: 'tools',
+});
+defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
+  toolType: 'crossbow', durability: 465, damage: 9,
+  icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
+});
+defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
+defItem(ITEM.SHIELD, 'Aegis Shield', {
+  toolType: 'shield', special: 'shield', durability: 336,
+  icon: 'shield', color: '#b5844e', accent: '#cdd8e6', category: 'armor',
+});
+defItem(ITEM.FEATHER, 'Feather', { icon: 'feather', color: '#f4f7fa', accent: '#b8c4d4', category: 'materials' });
+defItem(ITEM.BOOK, 'Leather Book', { icon: 'book', color: '#9c5a32', accent: '#f2e8d0', category: 'materials' });
+defItem(ITEM.XP_BOTTLE, "Bottle o' Enchanting", {
+  icon: 'xp_bottle', special: 'xp_bottle', color: '#84ff3b', accent: '#e8ff6b', stackSize: 64, category: 'alchemy',
+});
+defItem(ITEM.MELON_SEEDS, 'Melon Seeds', {
+  icon: 'seeds', color: '#4e3b24', accent: '#75a843', plantBlock: B.MELON_STEM, category: 'food',
+});
+defItem(ITEM.ENCHANTED_BOOK, 'Enchanted Book', {
+  icon: 'enchanted_book', stackSize: 1, color: '#a855f7', accent: '#ffd859', category: 'alchemy',
+});
+
+// Authentic Minecraft 6-Tier Tools + Hoes (Emerald Tier 5 is stronger & faster than Diamond!)
 const toolTiers = [
-  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD], tier: 1, speed: 2.0, dur: 59, dmg: [3, 4, 2, 5], color: '#b5844e', accent: '#7a5229' },
-  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD], tier: 2, speed: 4.0, dur: 131, dmg: [4, 5, 3, 6], color: '#9aa0a8', accent: '#62676f' },
-  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD], tier: 3, speed: 6.0, dur: 250, dmg: [5, 6, 4, 7], color: '#e4ebf2', accent: '#8d99a6' },
-  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD], tier: 1, speed: 12.0, dur: 32, dmg: [3, 4, 2, 5], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD], tier: 4, speed: 8.0, dur: 1561, dmg: [6, 8, 5, 9], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, speed: 2.0, dur: 59, dmg: [3, 4, 2, 5, 2], color: '#b5844e', accent: '#7a5229' },
+  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, speed: 4.0, dur: 131, dmg: [4, 5, 3, 6, 3], color: '#9aa0a8', accent: '#62676f' },
+  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, speed: 6.0, dur: 250, dmg: [5, 6, 4, 7, 4], color: '#e4ebf2', accent: '#8d99a6' },
+  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, speed: 12.0, dur: 32, dmg: [3, 4, 2, 5, 2], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, speed: 8.0, dur: 1561, dmg: [6, 8, 5, 9, 5], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, speed: 10.5, dur: 2350, dmg: [7, 10, 6, 11, 6], color: '#39f279', accent: '#0f9442' },
 ];
-const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword'];
-const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword'];
+const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword', 'hoe'];
+const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword', 'Hoe'];
 
 for (const t of toolTiers) {
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     defItem(t.ids[i], `${t.prefix} ${toolLabels[i]}`, {
       toolType: toolKinds[i],
       tier: t.tier,
@@ -776,12 +881,13 @@ for (const t of toolTiers) {
   }
 }
 
-// Authentic Minecraft 4-Tier Armor Sets (Leather 7, Gold 11, Iron 15, Diamond 20 defense points!)
+// 5-Tier Armor Sets (Leather 7, Gold 11, Iron 15, Diamond 20, Emerald 20 + Toughness & Superior Durability!)
 const armorTiers = [
   { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [55, 80, 75, 65], color: '#a86438', accent: '#6b3b1c' },
   { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [165, 240, 225, 195], color: '#e2e8f0', accent: '#8e9aa8' },
   { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [77, 112, 105, 91], color: '#ffd954', accent: '#c98817' },
   { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [363, 528, 495, 429], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], def: [4, 9, 7, 4], dur: [520, 740, 680, 580], color: '#18c958', accent: '#096e2f' },
 ];
 const armorSlots = ['helmet', 'chestplate', 'leggings', 'boots'];
 const armorLabels = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
@@ -801,12 +907,221 @@ for (const at of armorTiers) {
   }
 }
 
+// ============================================================================
+// 13 ESSENTIAL ENCHANTMENTS (Exclusively found as Books in Mineshaft Libraries!)
+// ============================================================================
+export const ENCHANTS = {
+  unbreaking: {
+    id: 'unbreaking', name: 'Unbreaking', maxLevel: 3, baseCost: 3,
+    appliesTo: ['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'bow', 'crossbow', 'shield', 'shears', 'flint_steel', 'helmet', 'chestplate', 'leggings', 'boots'],
+    conflicts: [],
+    desc: 'Chance to avoid losing durability when used.',
+  },
+  mending: {
+    id: 'mending', name: 'Mending', maxLevel: 1, baseCost: 8,
+    appliesTo: ['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'bow', 'crossbow', 'shield', 'shears', 'flint_steel', 'helmet', 'chestplate', 'leggings', 'boots'],
+    conflicts: [],
+    desc: 'Automatically repairs durability when collecting XP orbs while held or worn.',
+  },
+  efficiency: {
+    id: 'efficiency', name: 'Efficiency', maxLevel: 5, baseCost: 2,
+    appliesTo: ['pickaxe', 'axe', 'shovel', 'hoe'],
+    conflicts: [],
+    desc: 'Increases block mining and breaking speed per level.',
+  },
+  fortune: {
+    id: 'fortune', name: 'Fortune', maxLevel: 3, baseCost: 4,
+    appliesTo: ['pickaxe', 'axe', 'shovel', 'hoe'],
+    conflicts: ['silk_touch'],
+    desc: 'Increases ore and crop harvest drops (cannot combine with Silk Touch).',
+  },
+  silk_touch: {
+    id: 'silk_touch', name: 'Silk Touch', maxLevel: 1, baseCost: 7,
+    appliesTo: ['pickaxe', 'axe', 'shovel', 'hoe'],
+    conflicts: ['fortune'],
+    desc: 'Drops mined blocks intact (Stone, Glass, Ores, Leaves; cannot combine with Fortune).',
+  },
+  sharpness: {
+    id: 'sharpness', name: 'Sharpness', maxLevel: 5, baseCost: 2,
+    appliesTo: ['sword', 'axe'],
+    conflicts: [],
+    desc: 'Increases base melee damage against all enemies.',
+  },
+  looting: {
+    id: 'looting', name: 'Looting', maxLevel: 3, baseCost: 4,
+    appliesTo: ['sword'],
+    conflicts: [],
+    desc: 'Increases mob drop quantities and improves rare drop odds.',
+  },
+  protection: {
+    id: 'protection', name: 'Protection', maxLevel: 4, baseCost: 3,
+    appliesTo: ['helmet', 'chestplate', 'leggings', 'boots'],
+    conflicts: [],
+    desc: 'Reduces damage from melee, arrows, fire, and explosions.',
+  },
+  feather_falling: {
+    id: 'feather_falling', name: 'Feather Falling', maxLevel: 4, baseCost: 3,
+    appliesTo: ['boots'],
+    conflicts: [],
+    desc: 'Significantly reduces fall damage on Boots.',
+  },
+  power: {
+    id: 'power', name: 'Power', maxLevel: 5, baseCost: 2,
+    appliesTo: ['bow'],
+    conflicts: [],
+    desc: 'Increases Bow arrow damage per level.',
+  },
+  quick_charge: {
+    id: 'quick_charge', name: 'Quick Charge', maxLevel: 3, baseCost: 3,
+    appliesTo: ['crossbow'],
+    conflicts: [],
+    desc: 'Reduces Crossbow reload time for faster firing.',
+  },
+  multishot: {
+    id: 'multishot', name: 'Multishot', maxLevel: 1, baseCost: 6,
+    appliesTo: ['crossbow'],
+    conflicts: ['piercing'],
+    desc: 'Fires 3 arrows in a fan spread using only 1 arrow (cannot combine with Piercing).',
+  },
+  piercing: {
+    id: 'piercing', name: 'Piercing', maxLevel: 4, baseCost: 3,
+    appliesTo: ['crossbow'],
+    conflicts: ['multishot'],
+    desc: 'Arrows pierce level + 1 enemies and can be retrieved (cannot combine with Multishot).',
+  },
+};
+
+export const ENCHANT_LIST = Object.values(ENCHANTS);
+export const MAX_XP_LEVEL = 100;
+
+// Increasingly steep authentic Minecraft-inspired XP curve up to Level 100!
+export function xpForNextLevel(level) {
+  const lv = Math.max(0, Math.min(MAX_XP_LEVEL - 1, level | 0));
+  if (lv < 16) return 2 * lv + 7;
+  if (lv < 31) return 5 * lv - 38;
+  return 9 * lv - 158;
+}
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+export function formatEnchantLabel(enchId, lvl) {
+  const e = ENCHANTS[enchId];
+  if (!e) return enchId;
+  return e.maxLevel === 1 ? e.name : `${e.name} ${ROMAN[lvl] || lvl}`;
+}
+
+export function getItemEnchants(stack) {
+  return (stack && stack.enchants && typeof stack.enchants === 'object') ? stack.enchants : null;
+}
+
+export function getEnchantLevel(stack, enchId) {
+  return (stack && stack.enchants && stack.enchants[enchId]) ? stack.enchants[enchId] : 0;
+}
+
+export function isItemEnchanted(stack) {
+  return Boolean(stack && stack.enchants && Object.keys(stack.enchants).length > 0);
+}
+
+export function getItemEquipKind(itemId) {
+  const def = ITEMS[itemId];
+  if (!def) return null;
+  return def.toolType || def.armorSlot || null;
+}
+
+export function canApplyEnchantToItem(itemStack, enchId, addLevel = 1) {
+  if (!itemStack || !ENCHANTS[enchId]) return { ok: false, reason: 'Invalid enchantment' };
+  const ench = ENCHANTS[enchId];
+  const kind = getItemEquipKind(itemStack.id);
+  if (!kind || !ench.appliesTo.includes(kind)) {
+    return { ok: false, reason: `${ench.name} does not fit this equipment` };
+  }
+  const cur = itemStack.enchants || {};
+  for (const conflictId of ench.conflicts) {
+    if (cur[conflictId]) {
+      return { ok: false, reason: `${ench.name} cannot combine with ${ENCHANTS[conflictId].name}` };
+    }
+  }
+  const existing = cur[enchId] || 0;
+  if (existing >= ench.maxLevel) {
+    return { ok: false, reason: `${ench.name} is already at Max Level (${ench.maxLevel})` };
+  }
+  let nextLvl = addLevel;
+  if (existing > 0) {
+    nextLvl = existing === addLevel ? Math.min(ench.maxLevel, existing + 1) : Math.min(ench.maxLevel, Math.max(existing, addLevel));
+  }
+  if (nextLvl <= existing) {
+    return { ok: false, reason: `Needs equal or higher level book to upgrade ${ench.name}` };
+  }
+  const xpCost = Math.max(1, ench.baseCost + (nextLvl - 1) * 2 + Object.keys(cur).length * 2);
+  return { ok: true, nextLvl, xpCost };
+}
+
+export function formatItemDisplayName(stack) {
+  if (!stack) return '';
+  const def = getDef(stack.id);
+  if (!def) return '';
+  if (stack.id === ITEM.ENCHANTED_BOOK && stack.enchants) {
+    const parts = Object.entries(stack.enchants).map(([k, v]) => formatEnchantLabel(k, v));
+    if (parts.length) return `Enchanted Book (${parts.join(', ')})`;
+  }
+  return def.name;
+}
+
+// Compute complementary shimmering glint color for enchanted items based on the item's own palette!
+export function getEnchantGlintColor(itemId) {
+  const def = ITEMS[itemId];
+  if (!def || !def.color) return '#c084fc';
+  const hex = def.color.replace('#', '');
+  if (hex.length !== 6) return '#c084fc';
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  // Blend original hue with iridescent arcane violet/cyan/gold so glint complements item's color
+  const nr = Math.min(255, Math.round((r * 0.55 + 0.58) * 235));
+  const ng = Math.min(255, Math.round((g * 0.55 + 0.36) * 235));
+  const nb = Math.min(255, Math.round((b * 0.45 + 0.72) * 245));
+  return `rgb(${nr},${ng},${nb})`;
+}
+
 export function isTorchBlock(id) {
   return id === B.TORCH || id === B.TORCH_N || id === B.TORCH_S || id === B.TORCH_E || id === B.TORCH_W;
 }
 
 export function isDoorBlock(id) {
   return id === B.DOOR_CLOSED || id === B.DOOR_OPEN || id === B.DOOR_TOP_CLOSED || id === B.DOOR_TOP_OPEN;
+}
+
+export function isStairBlock(id) {
+  return id === B.OAK_STAIRS || id === B.COBBLE_STAIRS || id === B.STONE_BRICK_STAIRS;
+}
+
+export function isBedBlock(id) {
+  return id === B.BED_FOOT || id === B.BED_HEAD;
+}
+
+export function isLeafBlock(id) {
+  return id === B.OAK_LEAVES || id === B.SPRUCE_LEAVES || id === B.BIRCH_LEAVES ||
+    id === B.SAKURA_LEAVES || id === B.AUTUMN_LEAVES || id === B.JUNGLE_LEAVES ||
+    id === B.SWAMP_LEAVES || id === B.ACACIA_LEAVES;
+}
+
+export function isFlammableBlock(id) {
+  return isLeafBlock(id) ||
+    id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG ||
+    id === B.JUNGLE_LOG || id === B.SWAMP_LOG || id === B.ACACIA_LOG ||
+    id === B.OAK_PLANKS || id === B.OAK_STAIRS || id === B.OAK_FENCE || id === B.TIMBER_FRAME ||
+    id === B.BOOKSHELF || id === B.HAY_BALE || id === B.VINE || id === B.TALL_GRASS ||
+    id === B.WOOL_WHITE || id === B.WOOL_RED || id === B.WOOL_BLUE || id === B.WOOL_YELLOW ||
+    id === B.WOOL_GREEN || id === B.WOOL_BLACK || id === B.WOOL_PINK || id === B.TNT;
+}
+
+export function isOreBlock(id) {
+  return id === B.COAL_ORE || id === B.IRON_ORE || id === B.GOLD_ORE || id === B.DIAMOND_ORE ||
+    id === B.EMERALD_ORE || id === B.LAPIS_ORE || id === B.REDSTONE_ORE || id === B.AMETHYST_ORE;
+}
+
+export function isCropBlock(id) {
+  return id === B.CROP_WHEAT || id === B.CROP_CARROT || id === B.CROP_POTATO ||
+    id === B.CROP_BEETROOT || id === B.CROP_RICE || id === B.MELON;
 }
 
 export function getDef(id) {
@@ -832,7 +1147,7 @@ export function isFuel(id) {
   if (id === B.COAL_BLOCK) return 40;
   if (id === ITEM.COAL) return 8;
   if (id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG || id === B.JUNGLE_LOG || id === B.SWAMP_LOG || id === B.ACACIA_LOG) return 2;
-  if (id === B.OAK_PLANKS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE) return 1.5;
+  if (id === B.OAK_PLANKS || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE) return 1.5;
   if (id === ITEM.STICK) return 0.5;
   return 0;
 }

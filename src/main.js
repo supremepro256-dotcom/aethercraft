@@ -187,6 +187,7 @@ export class AethercraftGame {
     this.input = {
       keys: {},
       mining: false,
+      blocking: false,
       touchMining: false,
       touchJump: false,
       touchCrouch: false,
@@ -403,36 +404,45 @@ export class AethercraftGame {
     }
 
     const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
-    // Seed a couple of nearby wildlife/mobs right in front of the player so the world feels immediately alive!
+    // Seed nearby wildlife (including a rare Pink Sheep!) right in front of the player
     if (this.renderer.entities.length < 4) {
       const px = this.player.x, py = this.player.y, pz = this.player.z;
       if (py < 28) {
         this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
-        this.renderer.entities.push(this.renderer._makeMob('spider', px - 5, 18, pz - 3));
+        this.renderer.entities.push(this.renderer._makeMob('creeper', px - 5, 18, pz - 3));
       } else {
         const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
         const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
-        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5));
+        const c3 = this.world.sampler.sampleColumn(Math.floor(px + 7), Math.floor(pz - 6));
+        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5, { woolColor: 'white' }));
         if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
+        if (c3.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 7.5, c3.height + 1, pz - 6.5, { woolColor: 'pink', name: 'Pink Sheep' }));
       }
     }
     setTimeout(() => {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
         this.ui.showToast(this.touchControlsEnabled
-          ? 'Drag to Look · Tap Mob / HIT Attack · Explore the nearby Village!'
-          : 'LMB Break / Hit Mobs · RMB Trade / Brew / Doors · B Potions · V 3rd-Person · M Atlas');
+          ? 'Drag to Look · Tap Mob / HIT Attack · Explore Cherry Trees & Mineshaft Libraries!'
+          : 'LMB Break / Hit · RMB Place / Shoot / Enchant · X Off-Hand · C Shield · V / F5 3rd-Person');
       }
     }, 500);
   }
 
   toggleThirdPerson() {
-    this.thirdPerson = !this.thirdPerson;
-    if (this.player) this.player.thirdPerson = this.thirdPerson;
-    if (this.ui) {
-      this.ui.showToast(this.thirdPerson ? 'Third-Person View (Behind Character)' : 'First-Person View');
-    }
+    const label = this.player ? this.player.cycleCameraMode() : 'Third-Person View';
+    this.thirdPerson = Boolean(this.player?.thirdPerson);
+    if (this.ui) this.ui.showToast(`Camera: ${label}`);
     return this.thirdPerson;
+  }
+
+  _sleepUntilDawn() {
+    // Allow sleeping when dusk/night/early-dawn (timeOfDay > 0.70 or < 0.28)
+    if (this.timeOfDay > 0.70 || this.timeOfDay < 0.28) {
+      this.timeOfDay = 0.32;
+      return true;
+    }
+    return false;
   }
 
   hasSavedWorld() {
@@ -665,6 +675,10 @@ export class AethercraftGame {
       timeOfDay: this.timeOfDay,
       underwater: this.player.headUnderwater,
       heldItem: this.inventory.getHeld(),
+      offhandItem: this.inventory.offhand,
+      shieldBlocking: this.player.shieldBlocking,
+      crossbowLoaded: this.player.crossbowLoaded,
+      crossbowCharge: this.player.crossbowCharge,
       armor: this.inventory.armor,
       nightVision: this.player.nightVisionLevel,
       isInvisible: this.player.isInvisible,
@@ -674,6 +688,7 @@ export class AethercraftGame {
       targetHit: null,
       breakProgress: 0,
       thirdPerson: this.thirdPerson,
+      cameraMode: this.player.cameraMode,
       hideHand: true,
     });
     const url = this.canvas.toDataURL('image/png');
@@ -732,7 +747,10 @@ export class AethercraftGame {
 
     document.addEventListener('pointerlockchange', () => {
       this.isPointerLocked = document.pointerLockElement === this.canvas;
-      if (!this.isPointerLocked) this.input.mining = false;
+      if (!this.isPointerLocked) {
+        this.input.mining = false;
+        this.input.blocking = false;
+      }
     });
 
     window.addEventListener('keydown', (e) => {
@@ -806,11 +824,18 @@ export class AethercraftGame {
         this._lastSpaceTap = now;
       }
 
+      // X = Swap Main Hand & Dedicated Off-Hand Slot (e.g. equip Shield to Off-Hand!)
+      if ((e.code === 'KeyX' || k === 'x') && !e.repeat) {
+        this.inventory.swapMainAndOffhand();
+        this.ui.refreshHotbar();
+        this.ui.showToast('Swapped Main Hand & Off-Hand Slot');
+      }
+
       // R = Place / Interact keyboard shortcut
       if ((e.code === 'KeyR' || k === 'r') && !e.repeat) {
         this._triggerPrimaryUse();
       }
-      // V / F5 = Toggle Third-Person Camera (authentic view from behind character!)
+      // V / F5 = Cycle Camera Perspective (1st Person -> 3rd Person Back -> 3rd Person Front!)
       if ((e.code === 'KeyV' || k === 'v' || e.code === 'F5') && !e.repeat) {
         e.preventDefault();
         this.toggleThirdPerson();
@@ -829,6 +854,7 @@ export class AethercraftGame {
     window.addEventListener('blur', () => {
       this.input.keys = {};
       this.input.mining = false;
+      this.input.blocking = false;
       this.input.dragging = false;
     });
 
@@ -866,7 +892,6 @@ export class AethercraftGame {
       this.audio.unlock();
 
       if (!this.isPointerLocked && !this.touchControlsEnabled) {
-        // Attempt pointer lock cleanly on desktop, while keeping drag-look fallback
         this.requestPointerLock();
       }
 
@@ -881,6 +906,7 @@ export class AethercraftGame {
         this.input.mouseDownX = this.input.lastMouseX = e.clientX;
         this.input.mouseDownY = this.input.lastMouseY = e.clientY;
       } else if (e.button === 2) {
+        if (this.inventory.hasShieldEquipped()) this.input.blocking = true;
         this._triggerPrimaryUse();
       } else if (e.button === 1) {
         // Middle-click Pick Block!
@@ -902,6 +928,8 @@ export class AethercraftGame {
       if (e.button === 0) {
         this.input.mining = false;
         this.input.dragging = false;
+      } else if (e.button === 2) {
+        this.input.blocking = false;
       }
     });
 
@@ -962,7 +990,6 @@ export class AethercraftGame {
         lookTouchId = null;
         this.input.touchMining = false;
         if (wasTap && !this.onTitleScreen && !this.ui.activeModal) {
-          // Tap directly on a mob to strike it instantly, otherwise place/interact/use!
           if (!this.player.tryHitAtScreenPoint(t.clientX, t.clientY)) {
             this._triggerPrimaryUse();
           }
@@ -1002,7 +1029,9 @@ export class AethercraftGame {
       (key) => this.ui.openModal('chest', key),
       (msg) => this.ui.showToast(msg),
       (atStation) => this.ui.openBrewingModal(atStation),
-      (villager) => this.ui.openTradeModal(villager)
+      (villager) => this.ui.openTradeModal(villager),
+      () => this.ui.openEnchantModal(true),
+      () => this._sleepUntilDawn()
     );
     this.ui.refreshHotbar();
   }
@@ -1097,6 +1126,10 @@ export class AethercraftGame {
         timeOfDay: 0.37 + Math.sin(this.elapsedTime * 0.04) * 0.05,
         underwater: false,
         heldItem: null,
+        offhandItem: null,
+        shieldBlocking: false,
+        crossbowLoaded: false,
+        crossbowCharge: 0,
         armor: null,
         nightVision: 0,
         isInvisible: false,
@@ -1106,11 +1139,13 @@ export class AethercraftGame {
         targetHit: null,
         breakProgress: 0,
         thirdPerson: false,
+        cameraMode: 0,
         hideHand: true,
       });
     } else {
       const uiOpen = this.ui.activeModal !== null;
       this.player.update(dt, this.input, uiOpen);
+      this.world.tickWorld(dt);
       tickFurnaces(this.world, dt);
       this.renderer.updateParticlesAndWildlife(dt, this.player.getEyePos(), this.world, this.renderer.skyState.dayFactor, this.player);
       this.audio.tickAmbientMusic(dt, this.renderer.skyState.dayFactor);
@@ -1133,6 +1168,10 @@ export class AethercraftGame {
           timeOfDay: this.timeOfDay,
           underwater: this.player.headUnderwater,
           heldItem: this.inventory.getHeld(),
+          offhandItem: this.inventory.offhand,
+          shieldBlocking: this.player.shieldBlocking,
+          crossbowLoaded: this.player.crossbowLoaded,
+          crossbowCharge: this.player.crossbowCharge,
           armor: this.inventory.armor,
           nightVision: this.player.nightVisionLevel,
           isInvisible: this.player.isInvisible,
@@ -1142,6 +1181,7 @@ export class AethercraftGame {
           targetHit: this.player.targetHit,
           breakProgress: this.player.breakProgress,
           thirdPerson: this.thirdPerson,
+          cameraMode: this.player.cameraMode,
           hideHand: this.ui.hudHidden,
         });
       } else {

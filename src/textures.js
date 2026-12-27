@@ -1737,13 +1737,19 @@ function makeTile(layerId) {
       break;
     }
     case TEX.FARMLAND_TOP: {
-      // Moist furrowed dark village farmland soil
+      // Unmistakable dark, moist tilled soil with crisp deep plow furrows (contrasts clearly against untilled earth!)
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
-          const furrow = (y % 8 < 2);
+          const row = y % 8;
+          const deepTrench = row < 3;
+          const ridgeHighlight = row === 4 || row === 5;
           const n = fbmTile(x, y, 8, 1511, 2);
-          const c = furrow ? mixColor([48, 30, 18], [66, 42, 24], n) : mixColor([84, 54, 30], [108, 70, 38], n);
-          set(x, y, c[0], c[1], c[2], 255, furrow ? 0.25 : 0.68, 0.90, 0.05, 0, furrow ? 0.75 : 0.96);
+          const c = deepTrench
+            ? mixColor([34, 20, 11], [48, 28, 16], n)
+            : ridgeHighlight
+              ? mixColor([78, 48, 26], [96, 60, 34], n)
+              : mixColor([58, 35, 19], [74, 46, 25], n);
+          set(x, y, c[0], c[1], c[2], 255, deepTrench ? 0.18 : 0.78, 0.84, 0.08, 0, deepTrench ? 0.65 : 0.98);
         }
       }
       break;
@@ -2121,6 +2127,219 @@ function makeTile(layerId) {
       }
       break;
     }
+    case TEX.WOOL_PINK: {
+      // Soft woven authentic pink sheep wool
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const weave = ((gx + gy) & 1) ? 0.14 : -0.06;
+          const n = thash(gx, gy, 1741) * 0.72 + weave;
+          const c = mixColor([218, 114, 158], [250, 176, 208], Math.max(0, Math.min(1, n)));
+          set(x, y, c[0], c[1], c[2], 255, 0.55 + n * 0.18, 0.94, 0.02, 0, 0.95);
+        }
+      }
+      break;
+    }
+    case TEX.FIRE: {
+      // Roaring pixel-art Minecraft flames with bright white/gold core & orange/red tips
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const t = gy / 15; // 0 = top, 1 = bottom
+          const wave = Math.sin(gx * 0.95) * 0.16 + Math.cos(gx * 1.9 + 0.7) * 0.12;
+          const edge = Math.abs(gx - 7.5) / 7.5;
+          const flameVal = t * 1.18 - edge * 0.36 + wave + (thash(gx, gy, 1759) - 0.5) * 0.24;
+          if (flameVal > 0.34) {
+            let col;
+            if (flameVal > 0.98) col = [255, 250, 210];
+            else if (flameVal > 0.76) col = [255, 206, 58];
+            else if (flameVal > 0.54) col = [252, 118, 22];
+            else col = [212, 46, 14];
+            set(x, y, col[0], col[1], col[2], 255, 0.9, 0.2, 0.0, 1.0, 1.0);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BED_TOP_FOOT: {
+      // Classic crimson quilted blanket
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const n = thash(gx, gy, 1777);
+          const border = gx === 0 || gx === 15 || gy === 15;
+          const stitch = (gx === 1 || gx === 14 || gy === 14);
+          let c = mixColor([172, 28, 32], [212, 46, 48], n);
+          if (stitch) c = mixColor([228, 198, 194], [244, 224, 218], n);
+          else if (border) c = [124, 20, 24];
+          set(x, y, c[0], c[1], c[2], 255, 0.55 + n * 0.15, 0.90, 0.02, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.BED_TOP_HEAD: {
+      // Cozy white linen pillow on head half + folded crimson sheet below
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const n = thash(gx, gy, 1789);
+          if (gy < 9) {
+            const pEdge = gx <= 1 || gx >= 14 || gy <= 1 || gy === 8;
+            const c = pEdge
+              ? mixColor([188, 194, 206], [208, 214, 224], n)
+              : mixColor([236, 238, 244], [252, 252, 255], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.65 + n * 0.12, 0.88, 0.02, 0, 0.96);
+          } else if (gy === 9 || gy === 10) {
+            const c = mixColor([218, 220, 228], [238, 240, 246], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.6, 0.9, 0.02, 0, 0.95);
+          } else {
+            const c = mixColor([172, 28, 32], [210, 44, 48], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.55 + n * 0.15, 0.90, 0.02, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BED_SIDE: {
+      // Red wool mattress overhang + oak bedframe + timber legs
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const n = thash(gx, gy, 1801);
+          if (gy < 6) {
+            const c = mixColor([170, 28, 32], [204, 44, 46], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.56, 0.9, 0.02, 0, 0.94);
+          } else if (gy < 11) {
+            const c = mixColor([142, 102, 60], [176, 130, 78], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.52, 0.85, 0.03, 0, 0.92);
+          } else if (gx < 3 || gx >= 13) {
+            const c = mixColor([110, 74, 42], [138, 96, 56], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.48, 0.88, 0.03, 0, 0.88);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.MELON_STEM: {
+      // Lush green curling watermelon vine with small tendrils and golden blossom
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const n = thash(gx, gy, 1823);
+          const stemX = Math.round(7.5 + Math.sin(gy * 0.55) * 2.2);
+          const isMain = gy >= 3 && Math.abs(gx - stemX) <= 0;
+          const isLeafL = (gy >= 7 && gy <= 10 && gx >= stemX - 4 && gx <= stemX - 1 && (gx + gy) % 2 === 0);
+          const isLeafR = (gy >= 5 && gy <= 8 && gx >= stemX + 1 && gx <= stemX + 4 && (gx + gy) % 2 === 1);
+          const isFlower = (gy >= 2 && gy <= 4 && Math.abs(gx - stemX) <= 1);
+          if (isFlower) {
+            const c = mixColor([240, 206, 58], [255, 238, 120], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.65, 0.72, 0.04, 0.08, 0.96);
+          } else if (isMain || isLeafL || isLeafR) {
+            const c = mixColor([64, 146, 44], [116, 196, 62], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.52, 0.82, 0.02, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.CHERRY_SAPLING: {
+      // Delicate dark cherry sapling with vivid pink sakura flower canopy
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const gx = x >> 1, gy = y >> 1;
+          const n = thash(gx, gy, 1847);
+          const trunk = gy >= 9 && gy <= 15 && (gx === 7 || (gx === 8 && gy >= 12));
+          const dx = gx - 7.5, dy = gy - 5.2;
+          const dist = Math.hypot(dx * 0.95, dy * 1.15);
+          if (dist < 4.6 + (n - 0.5) * 1.4 && gy <= 10) {
+            const bright = thash(gx, gy, 1861);
+            const c = bright > 0.72
+              ? [255, 224, 238]
+              : mixColor([236, 134, 178], [252, 184, 214], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.65, 0.82, 0.02, 0.04, 0.96);
+          } else if (trunk) {
+            const c = mixColor([68, 36, 44], [94, 52, 62], n);
+            set(x, y, c[0], c[1], c[2], 255, 0.5, 0.88, 0.03, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.CRACK_0:
+    case TEX.CRACK_1:
+    case TEX.CRACK_2:
+    case TEX.CRACK_3:
+    case TEX.CRACK_4:
+    case TEX.CRACK_5:
+    case TEX.CRACK_6:
+    case TEX.CRACK_7:
+    case TEX.CRACK_8:
+    case TEX.CRACK_9: {
+      // Authentic 10-stage progressive Minecraft block mining crack overlay (transparent outside fractures)
+      const stage = layerId - TEX.CRACK_0; // 0..9
+      const grid = new Uint8Array(16 * 16);
+      const plot = (px, py, val = 2) => {
+        if (px >= 0 && px < 16 && py >= 0 && py < 16) {
+          if (val > grid[py * 16 + px]) grid[py * 16 + px] = val;
+        }
+      };
+      const drawCrack = (x0, y0, dx, dy, len, seed) => {
+        let cx = x0, cy = y0;
+        for (let i = 0; i < len; i++) {
+          plot(Math.round(cx), Math.round(cy), 2);
+          if (stage >= 6 && i > 1) plot(Math.round(cx) + (i & 1), Math.round(cy), 1);
+          const jitter = thash(i, seed, 1901) - 0.5;
+          cx += dx + jitter * 0.72;
+          cy += dy + (thash(seed, i, 1913) - 0.5) * 0.72;
+        }
+      };
+      // Core impact fissure present from stage 0, branching outwards with each stage
+      const reach = 2 + Math.floor(stage * 0.92);
+      const rays = [
+        [7.5, 7.5, 0.85, 0.42, 0],
+        [7.5, 7.5, -0.78, -0.52, 1],
+        [7.5, 7.5, 0.45, -0.82, 2],
+        [7.5, 7.5, -0.55, 0.78, 3],
+        [7.5, 7.5, 0.92, -0.18, 4],
+        [7.5, 7.5, -0.90, 0.22, 5],
+        [7.5, 7.5, -0.12, -0.94, 6],
+        [7.5, 7.5, 0.16, 0.94, 7],
+      ];
+      const activeRays = Math.min(rays.length, 2 + stage);
+      for (let r = 0; r < activeRays; r++) {
+        const [sx, sy, dx, dy, seed] = rays[r];
+        drawCrack(sx, sy, dx, dy, Math.max(2, reach - (r > 3 ? 1 : 0)), seed * 17 + 3);
+      }
+      // Secondary fork cracks appear from stage 3 onward
+      if (stage >= 3) {
+        const subCount = Math.min(8, (stage - 2) * 2);
+        for (let s = 0; s < subCount; s++) {
+          const sx = 2 + Math.floor(thash(s, 3, 1931) * 12);
+          const sy = 2 + Math.floor(thash(s, 7, 1949) * 12);
+          const ang = thash(s, 11, 1973) * Math.PI * 2;
+          drawCrack(sx, sy, Math.cos(ang) * 0.85, Math.sin(ang) * 0.85, 2 + Math.floor(stage * 0.55), 100 + s * 13);
+        }
+      }
+      // Heavy crumbling center shards on stages 7..9
+      if (stage >= 7) {
+        for (let gy = 5; gy <= 10; gy++) {
+          for (let gx = 5; gx <= 10; gx++) {
+            if (thash(gx, gy, 1987) > (0.78 - (stage - 7) * 0.14)) plot(gx, gy, 2);
+          }
+        }
+      }
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const v = grid[(y >> 1) * 16 + (x >> 1)];
+          if (v === 2) {
+            set(x, y, 10, 12, 16, 222, 0.1, 0.95, 0.0, 0, 0.5);
+          } else if (v === 1) {
+            set(x, y, 24, 28, 34, 170, 0.25, 0.95, 0.0, 0, 0.7);
+          }
+        }
+      }
+      break;
+    }
     default: {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -2317,6 +2536,97 @@ export class TextureAtlas {
         ctx.fillRect(31, 11, 5, 28);
         ctx.fillRect(7, 17, 34, 3);
         ctx.fillRect(7, 29, 34, 3);
+      } else if (b.render === RENDER.STAIR) {
+        // Stepped 3D isometric staircase icon
+        const tile = this.tileCanvases[b.texSide];
+        ctx.save();
+        // Lower step top
+        ctx.save();
+        ctx.translate(24, 15);
+        ctx.transform(0.86, 0.45, -0.86, 0.45, 0, 0);
+        ctx.drawImage(tile, 0, 0, 20, 20);
+        ctx.restore();
+        // Lower left face
+        ctx.save();
+        ctx.translate(6.8, 24);
+        ctx.transform(0.86, 0.45, 0, 0.52, 0, 0);
+        ctx.filter = 'brightness(0.84)';
+        ctx.drawImage(tile, 0, 8, 16, 8, 0, 0, 20, 20);
+        ctx.restore();
+        // Lower right face
+        ctx.save();
+        ctx.translate(24, 33);
+        ctx.transform(0.86, -0.45, 0, 0.52, 0, 0);
+        ctx.filter = 'brightness(0.66)';
+        ctx.drawImage(tile, 0, 8, 16, 8, 0, 0, 20, 20);
+        ctx.restore();
+        // Upper rear half-step
+        ctx.save();
+        ctx.translate(24, 6);
+        ctx.transform(0.86, 0.45, -0.86, 0.45, 0, 0);
+        ctx.drawImage(tile, 0, 0, 16, 8, 0, 0, 20, 10);
+        ctx.restore();
+        ctx.save();
+        ctx.translate(15.4, 19.5);
+        ctx.transform(0.86, 0.45, 0, 0.5, 0, 0);
+        ctx.filter = 'brightness(0.82)';
+        ctx.drawImage(tile, 0, 0, 16, 8, 0, 0, 20, 20);
+        ctx.restore();
+        ctx.save();
+        ctx.translate(32.6, 19.5);
+        ctx.transform(0.86, -0.45, 0, 0.5, 0, 0);
+        ctx.filter = 'brightness(0.62)';
+        ctx.drawImage(tile, 0, 0, 8, 8, 0, 0, 10, 20);
+        ctx.restore();
+        ctx.restore();
+      } else if (b.render === RENDER.BED) {
+        // Cozy red quilted Minecraft bed icon with white pillow and oak legs
+        ctx.fillStyle = '#7d5228';
+        ctx.fillRect(6, 30, 5, 10);
+        ctx.fillRect(37, 25, 5, 10);
+        ctx.fillStyle = '#b07b42';
+        ctx.beginPath();
+        ctx.moveTo(6, 26); ctx.lineTo(42, 20); ctx.lineTo(42, 29); ctx.lineTo(6, 35); ctx.closePath();
+        ctx.fill();
+        // Red blanket + white pillow
+        ctx.fillStyle = '#c8262b';
+        ctx.beginPath();
+        ctx.moveTo(6, 22); ctx.lineTo(29, 18); ctx.lineTo(35, 22); ctx.lineTo(12, 27); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e5393e';
+        ctx.beginPath();
+        ctx.moveTo(6, 22); ctx.lineTo(29, 18); ctx.lineTo(29, 25); ctx.lineTo(6, 29); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#f4f6fa';
+        ctx.beginPath();
+        ctx.moveTo(27, 16); ctx.lineTo(41, 14); ctx.lineTo(43, 20); ctx.lineTo(29, 22); ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      } else if (b.render === RENDER.ENCHANT_TABLE) {
+        // Obsidian pedestal + crimson arcane cloth + hovering mystic book
+        ctx.fillStyle = '#1b1429';
+        ctx.fillRect(7, 24, 34, 17);
+        ctx.fillStyle = '#2d2045';
+        ctx.fillRect(9, 25, 30, 5);
+        ctx.fillStyle = '#b81d2c';
+        ctx.fillRect(9, 21, 30, 6);
+        ctx.fillStyle = '#4de8f5';
+        ctx.fillRect(10, 22, 4, 4); ctx.fillRect(34, 22, 4, 4);
+        // Floating glowing tome
+        ctx.save();
+        ctx.translate(24, 13);
+        ctx.rotate(-0.18);
+        ctx.fillStyle = '#8b3a2b';
+        ctx.fillRect(-9, -4, 18, 8);
+        ctx.fillStyle = '#fdf4dc';
+        ctx.fillRect(-7, -3, 14, 5);
+        ctx.fillStyle = '#c084fc';
+        ctx.beginPath(); ctx.arc(0, -1, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else if (b.render === RENDER.FIRE) {
+        ctx.drawImage(this.tileCanvases[TEX.FIRE], 5, 5, 38, 38);
       } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.RAIL || b.render === RENDER.PAD || b.id === B.IRON_BARS) {
         ctx.save();
         if (b.tintGrass) ctx.filter = 'sepia(1) saturate(2.5) hue-rotate(55deg) brightness(0.95)';
@@ -2829,6 +3139,204 @@ export class TextureAtlas {
         ctx.fillStyle = it.color;
         ctx.fillRect(11, 19, 8, 16); ctx.fillRect(9, 31, 10, 4);
         ctx.fillRect(29, 19, 8, 16); ctx.fillRect(29, 31, 10, 4);
+        break;
+      }
+      case 'hoe': {
+        handle();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(22, 11);
+        ctx.lineTo(38, 12);
+        ctx.lineTo(39, 19);
+        ctx.lineTo(29, 18);
+        ctx.lineTo(27, 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(24, 12);
+        ctx.lineTo(36, 13);
+        ctx.lineTo(36, 17);
+        ctx.lineTo(28, 16);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'flint': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(26, 9); ctx.lineTo(36, 22); ctx.lineTo(31, 37); ctx.lineTo(14, 34); ctx.lineTo(13, 18);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(25, 12); ctx.lineTo(33, 22); ctx.lineTo(28, 33); ctx.lineTo(17, 30); ctx.lineTo(16, 20);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#8b95a5';
+        ctx.beginPath(); ctx.moveTo(24, 13); ctx.lineTo(29, 20); ctx.lineTo(21, 22); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'flint_steel': {
+        // Curved iron striker C-arc + dark flint shard + glowing spark!
+        ctx.strokeStyle = '#6c7785'; ctx.lineWidth = 6.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(21, 24, 11, Math.PI * 0.55, Math.PI * 1.65); ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 3.6;
+        ctx.beginPath(); ctx.arc(21, 24, 11, Math.PI * 0.55, Math.PI * 1.65); ctx.stroke();
+        ctx.fillStyle = '#333842';
+        ctx.beginPath(); ctx.moveTo(31, 20); ctx.lineTo(39, 28); ctx.lineTo(33, 38); ctx.lineTo(24, 33); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.arc(28, 17, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff5b8';
+        ctx.beginPath(); ctx.arc(28, 17, 2.1, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'shears': {
+        ctx.strokeStyle = '#758291'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(16, 30); ctx.lineTo(36, 10);
+        ctx.moveTo(30, 32); ctx.lineTo(14, 12);
+        ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(16, 30); ctx.lineTo(36, 10);
+        ctx.moveTo(30, 32); ctx.lineTo(14, 12);
+        ctx.stroke();
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.arc(14, 34, 5, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(32, 35, 5, 0, Math.PI * 2); ctx.stroke();
+        break;
+      }
+      case 'bow': {
+        // Curved wooden recurve bow with taut bowstring
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(11, 35); ctx.lineTo(35, 11); ctx.stroke();
+        ctx.strokeStyle = '#5c3818'; ctx.lineWidth = 6.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(11, 35); ctx.quadraticCurveTo(38, 38, 35, 11); ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 3.6;
+        ctx.beginPath(); ctx.moveTo(11, 35); ctx.quadraticCurveTo(38, 38, 35, 11); ctx.stroke();
+        break;
+      }
+      case 'crossbow': {
+        // Heavy mechanical crossbow with iron prod & loaded bolt
+        ctx.strokeStyle = '#6f4824'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(11, 37); ctx.lineTo(35, 13); ctx.stroke();
+        ctx.strokeStyle = it.color; ctx.lineWidth = 3.4;
+        ctx.beginPath(); ctx.moveTo(11, 37); ctx.lineTo(35, 13); ctx.stroke();
+        // Steel bow limbs
+        ctx.strokeStyle = '#6b7785'; ctx.lineWidth = 5.5;
+        ctx.beginPath(); ctx.moveTo(13, 13); ctx.quadraticCurveTo(31, 17, 35, 35); ctx.stroke();
+        ctx.strokeStyle = it.accent; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(13, 13); ctx.quadraticCurveTo(31, 17, 35, 35); ctx.stroke();
+        // Taut string
+        ctx.strokeStyle = '#f1f5f9'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(13, 13); ctx.lineTo(20, 28); ctx.lineTo(35, 35); ctx.stroke();
+        // Bolt head
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath(); ctx.moveTo(39, 9); ctx.lineTo(32, 11); ctx.lineTo(37, 16); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'arrow': {
+        ctx.strokeStyle = '#754e28'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(11, 37); ctx.lineTo(35, 13); ctx.stroke();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.moveTo(39, 9); ctx.lineTo(29, 12); ctx.lineTo(36, 19); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(10, 32); ctx.lineTo(14, 34);
+        ctx.moveTo(14, 38); ctx.lineTo(16, 34);
+        ctx.moveTo(7, 35); ctx.lineTo(11, 37);
+        ctx.stroke();
+        break;
+      }
+      case 'shield': {
+        // Oak plank kite shield bound with iron rim & central steel boss
+        ctx.fillStyle = '#6b7785';
+        ctx.beginPath();
+        ctx.moveTo(11, 8); ctx.lineTo(37, 8); ctx.lineTo(37, 29); ctx.lineTo(24, 41); ctx.lineTo(11, 29);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(13, 10); ctx.lineTo(35, 10); ctx.lineTo(35, 28); ctx.lineTo(24, 38); ctx.lineTo(13, 28);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(16, 13); ctx.lineTo(32, 13); ctx.lineTo(32, 27); ctx.lineTo(24, 34); ctx.lineTo(16, 27);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#7a5229'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(21, 13); ctx.lineTo(21, 31); ctx.moveTo(27, 13); ctx.lineTo(27, 31); ctx.stroke();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath(); ctx.arc(24, 22, 4, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'feather': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(37, 9); ctx.quadraticCurveTo(36, 26, 19, 32); ctx.quadraticCurveTo(19, 15, 37, 9);
+        ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(36, 10); ctx.quadraticCurveTo(33, 24, 21, 29); ctx.quadraticCurveTo(22, 17, 36, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(10, 38); ctx.lineTo(35, 11); ctx.stroke();
+        break;
+      }
+      case 'book':
+      case 'enchanted_book': {
+        const isEnch = it.icon === 'enchanted_book';
+        ctx.fillStyle = isEnch ? '#4c1d95' : '#5e321a';
+        ctx.beginPath(); ctx.roundRect(11, 9, 26, 30, 4); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.roundRect(14, 11, 22, 26, 3); ctx.fill();
+        // Cream pages along right edge
+        ctx.fillStyle = '#f8f1dc';
+        ctx.fillRect(32, 13, 3, 22);
+        // Ribbon / golden clasp for Enchanted Book
+        if (isEnch) {
+          ctx.fillStyle = '#ffd859';
+          ctx.fillRect(14, 21, 21, 5);
+          ctx.fillStyle = '#e879f9';
+          ctx.beginPath(); ctx.arc(24, 23.5, 4.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(23, 22.5, 1.6, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = it.accent;
+          ctx.fillRect(18, 15, 11, 3);
+          ctx.fillRect(18, 21, 8, 2);
+        }
+        break;
+      }
+      case 'xp_bottle': {
+        // Bottle o' Enchanting with luminous neon emerald-gold glow!
+        ctx.fillStyle = '#9c6838';
+        ctx.fillRect(20, 6, 8, 5);
+        ctx.strokeStyle = '#e2f2ff'; ctx.lineWidth = 2.2;
+        ctx.fillStyle = 'rgba(132,255,59,0.22)';
+        ctx.beginPath();
+        ctx.moveTo(20, 11); ctx.lineTo(28, 11); ctx.lineTo(28, 17);
+        ctx.quadraticCurveTo(38, 23, 37, 33);
+        ctx.quadraticCurveTo(36, 41, 24, 41);
+        ctx.quadraticCurveTo(12, 41, 11, 33);
+        ctx.quadraticCurveTo(10, 23, 20, 17);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.arc(24, 30, 10.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.arc(22, 27, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(19, 25, 2.2, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'seeds': {
+        for (const [sx, sy, rot] of [[17, 29, -0.4], [25, 22, 0.25], [31, 31, -0.15], [21, 17, 0.5]]) {
+          ctx.save();
+          ctx.translate(sx, sy); ctx.rotate(rot);
+          ctx.fillStyle = it.color;
+          ctx.beginPath(); ctx.ellipse(0, 0, 3.6, 5.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = it.accent;
+          ctx.beginPath(); ctx.ellipse(-0.8, -1, 1.3, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
         break;
       }
       default: {

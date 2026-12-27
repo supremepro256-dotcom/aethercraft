@@ -3,13 +3,17 @@
 // Shadow Maps, HDR Post-FX, Bloom, God Rays, Clouds, Viewmodel, Particles & Wildlife
 // ============================================================================
 
-import { B, BLOCKS, ITEMS, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL, getDef } from './constants.js';
+import {
+  B, BLOCKS, ITEM, ITEMS, TEX, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
+  getDef, isItemEnchanted, getEnchantGlintColor,
+} from './constants.js';
 import { BIOME } from './biomes.js';
 import { STRUCT_TYPE } from './structures.js';
 import {
   SHADOW_VERT, SHADOW_FRAG, WORLD_VERT, WORLD_FRAG,
   SKY_VERT, SKY_FRAG, CLOUD_VERT, CLOUD_FRAG,
   SOLID_VERT, SOLID_FRAG, VIEWMODEL_VERT, VIEWMODEL_FRAG,
+  CRACK_VERT, CRACK_FRAG,
   BRIGHT_FRAG, BLUR_FRAG, COMPOSITE_FRAG,
 } from './shaders.js';
 
@@ -206,6 +210,42 @@ function buildWireCubeVerts() {
   return new Float32Array(out);
 }
 
+// Helper for 10-stage progressive block cracking textured unit cube (pos3, uv2)
+function buildTexturedUnitCubeVerts() {
+  const s = 0.5;
+  const verts = [];
+  const faces = [
+    [[-s, s, -s], [-s, s, s], [s, s, s], [s, s, -s]],
+    [[-s, -s, s], [-s, -s, -s], [s, -s, -s], [s, -s, s]],
+    [[s, s, s], [s, -s, s], [s, -s, -s], [s, s, -s]],
+    [[-s, s, -s], [-s, -s, -s], [-s, -s, s], [-s, s, s]],
+    [[-s, s, s], [-s, -s, s], [s, -s, s], [s, s, s]],
+    [[s, s, -s], [s, -s, -s], [-s, -s, -s], [-s, s, -s]],
+  ];
+  const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+  const idx = [0, 1, 2, 0, 2, 3];
+  for (const pts of faces) {
+    for (const k of idx) {
+      verts.push(pts[k][0], pts[k][1], pts[k][2], uvs[k][0], uvs[k][1]);
+    }
+  }
+  return new Float32Array(verts);
+}
+
+function parseColorToRgb(str) {
+  if (!str) return [0.75, 0.52, 0.99];
+  if (str.startsWith('rgb')) {
+    const m = str.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) return [parseInt(m[1], 10) / 255, parseInt(m[2], 10) / 255, parseInt(m[3], 10) / 255];
+  }
+  const hex = str.replace('#', '');
+  if (hex.length === 6) {
+    const n = parseInt(hex, 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+  return [0.75, 0.52, 0.99];
+}
+
 export class Renderer {
   constructor(canvas, atlas) {
     this.canvas = canvas;
@@ -276,6 +316,7 @@ export class Renderer {
     this.progCloud = this._makeProgram(CLOUD_VERT, CLOUD_FRAG);
     this.progSolid = this._makeProgram(SOLID_VERT, SOLID_FRAG);
     this.progViewmodel = this._makeProgram(VIEWMODEL_VERT, VIEWMODEL_FRAG);
+    this.progCrack = this._makeProgram(CRACK_VERT, CRACK_FRAG);
     this.progBright = this._makeProgram(SKY_VERT, BRIGHT_FRAG);
     this.progBlur = this._makeProgram(SKY_VERT, BLUR_FRAG);
     this.progComposite = this._makeProgram(SKY_VERT, COMPOSITE_FRAG);
@@ -458,6 +499,18 @@ export class Renderer {
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
     gl.bindVertexArray(null);
     this._vmCachedBlock = -1;
+
+    // 10-stage progressive mining crack cube VAO (pos3 + uv2)
+    this.crackVao = gl.createVertexArray();
+    gl.bindVertexArray(this.crackVao);
+    const cvbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cvbo);
+    gl.bufferData(gl.ARRAY_BUFFER, buildTexturedUnitCubeVerts(), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+    gl.bindVertexArray(null);
   }
 
   _initShadowFBO(size) {
@@ -724,13 +777,16 @@ export class Renderer {
 
   _blockApproxColor(id) {
     const map = {
-      [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.STONE]: [0.55, 0.57, 0.60],
-      [B.SAND]: [0.88, 0.80, 0.58], [B.OAK_LOG]: [0.48, 0.34, 0.20], [B.OAK_PLANKS]: [0.68, 0.50, 0.30],
-      [B.SAKURA_LEAVES]: [0.96, 0.64, 0.78], [B.AUTUMN_LEAVES]: [0.88, 0.44, 0.16],
-      [B.SNOW_BLOCK]: [0.94, 0.97, 1.0], [B.AMETHYST_BLOCK]: [0.76, 0.42, 0.98],
+      [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.FARMLAND]: [0.34, 0.21, 0.12],
+      [B.STONE]: [0.55, 0.57, 0.60], [B.SAND]: [0.88, 0.80, 0.58], [B.OAK_LOG]: [0.48, 0.34, 0.20],
+      [B.OAK_PLANKS]: [0.68, 0.50, 0.30], [B.OAK_STAIRS]: [0.68, 0.50, 0.30], [B.COBBLE_STAIRS]: [0.52, 0.54, 0.56],
+      [B.STONE_BRICK_STAIRS]: [0.58, 0.60, 0.63], [B.SAKURA_LEAVES]: [0.96, 0.64, 0.78], [B.CHERRY_SAPLING]: [0.98, 0.68, 0.82],
+      [B.AUTUMN_LEAVES]: [0.88, 0.44, 0.16], [B.SNOW_BLOCK]: [0.94, 0.97, 1.0], [B.AMETHYST_BLOCK]: [0.76, 0.42, 0.98],
       [B.GOLD_BLOCK]: [0.98, 0.80, 0.24], [B.DIAMOND_ORE]: [0.35, 0.92, 0.95], [B.TNT]: [0.86, 0.22, 0.18],
       [B.LAPIS_ORE]: [0.22, 0.48, 0.95], [B.REDSTONE_ORE]: [0.95, 0.22, 0.20], [B.EMERALD_ORE]: [0.20, 0.88, 0.42],
       [B.SLIME_BLOCK]: [0.48, 0.90, 0.38], [B.PUMPKIN]: [0.90, 0.50, 0.12], [B.MELON]: [0.55, 0.80, 0.28],
+      [B.MELON_STEM]: [0.44, 0.72, 0.24], [B.WOOL_PINK]: [0.96, 0.62, 0.76], [B.BED_FOOT]: [0.82, 0.20, 0.22],
+      [B.BED_HEAD]: [0.92, 0.88, 0.86], [B.FIRE]: [1.0, 0.56, 0.12], [B.ENCHANT_TABLE]: [0.16, 0.12, 0.26],
       [B.NETHERRACK]: [0.58, 0.22, 0.20], [B.END_STONE]: [0.88, 0.86, 0.62], [B.PURPUR]: [0.70, 0.48, 0.74],
     };
     return map[id] || [0.62, 0.62, 0.66];
@@ -748,10 +804,23 @@ export class Renderer {
       witch:    { name: 'Swamp Witch',        hp: 24, hostile: true,  radius: 0.56, height: 1.98, color: [0.34, 0.18, 0.48] },
       zombie:   { name: 'Cave Zombie',        hp: 18, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
       spider:   { name: 'Cave Spider',        hp: 12, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
-      skeleton: { name: 'Mine Skeleton',      hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+      skeleton: { name: 'Skeleton Archer',    hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+      creeper:  { name: 'Creeper',            hp: 20, hostile: true,  radius: 0.54, height: 1.72, color: [0.24, 0.72, 0.22] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
+    const sheepDefaults = kind === 'sheep' ? (() => {
+      const woolColor = extra.woolColor || (Math.random() < 0.14 ? 'pink' : 'white');
+      return {
+        woolColor,
+        name: extra.name || (woolColor === 'pink' ? 'Pink Sheep' : sp.name),
+        sheared: false,
+        regrowTimer: 0,
+        grazeTimer: 0,
+        grazeCooldown: 4 + Math.random() * 7,
+      };
+    })() : {};
+    const creeperDefaults = kind === 'creeper' ? { fuseTimer: 0 } : {};
     return {
       kind,
       name: extra.name || sp.name,
@@ -782,6 +851,8 @@ export class Renderer {
       fleeTimer: 0,
       attackCooldown: 0,
       color: sp.color,
+      ...sheepDefaults,
+      ...creeperDefaults,
       ...extra,
     };
   }
@@ -815,16 +886,19 @@ export class Renderer {
       }
     }
 
-    // Ambient atmospheric particles (Sakura petals, Alpine snow, Witchwood mystic spores, Desert sand motes, Fireflies)
-    if (!isSubmerged && !isUnderground && this.particles.length < 145 && Math.random() < dt * 20) {
+    // Ambient atmospheric particles (Cherry petals, Alpine snow, Witchwood mystic spores, Desert sand motes, Fireflies)
+    if (!isSubmerged && !isUnderground && this.particles.length < 150 && Math.random() < dt * 22) {
       const px = playerPos[0] + (Math.random() - 0.5) * 28;
       const pz = playerPos[2] + (Math.random() - 0.5) * 28;
       const bio = world.getBiomeAt(Math.floor(px), Math.floor(pz));
-      if (bio.id === BIOME.SAKURA) {
+      // Also emit drifting pink petals directly from nearby Cherry Blossom trees anywhere in the world!
+      const probeY = Math.floor(playerPos[1]) + 3 + ((Math.random() * 5) | 0);
+      const nearCherry = bio.id === BIOME.SAKURA || world.getBlock(Math.floor(px), probeY, Math.floor(pz)) === B.SAKURA_LEAVES;
+      if (nearCherry) {
         this.particles.push({
-          x: px, y: playerPos[1] + 7 + Math.random() * 8, z: pz,
-          vx: 0.7 + Math.random() * 0.6, vy: -0.65 - Math.random() * 0.4, vz: 0.3 + Math.random() * 0.5,
-          size: 0.08, color: [1.0, 0.74, 0.86], emissive: 0.12, gravity: 0.0, life: 4.5, maxLife: 4.5,
+          x: px, y: bio.id === BIOME.SAKURA ? (playerPos[1] + 7 + Math.random() * 8) : (probeY + 0.3), z: pz,
+          vx: 0.65 + Math.random() * 0.55, vy: -0.62 - Math.random() * 0.38, vz: 0.28 + Math.random() * 0.48,
+          size: 0.085, color: [1.0, 0.72, 0.86], emissive: 0.15, gravity: 0.0, life: 4.5, maxLife: 4.5,
         });
       } else if (bio.id === BIOME.ALPINE) {
         this.particles.push({
@@ -929,8 +1003,8 @@ export class Renderer {
       }
     }
 
-    // Maintain living voxel wildlife, Swamp Witches & hostile cave/mineshaft/night mobs!
-    if (this.entities.length < 30 && Math.random() < dt * 5.0) {
+    // Maintain living voxel wildlife, Pink Sheep, Swamp Witches, Creepers, Skeleton Archers & cave mobs!
+    if (this.entities.length < 32 && Math.random() < dt * 5.0) {
       const ang = Math.random() * Math.PI * 2;
       const dist = isSubmerged ? (5 + Math.random() * 14) : isUnderground ? (7 + Math.random() * 14) : (9 + Math.random() * 24);
       const ex = playerPos[0] + Math.cos(ang) * dist;
@@ -945,7 +1019,8 @@ export class Renderer {
           const bFeet = world.getBlock(bx, sy, bz);
           const bHead = world.getBlock(bx, sy + 1, bz);
           if (BLOCKS[bFloor]?.solid && !BLOCKS[bFeet]?.solid && !BLOCKS[bHead]?.solid && bFeet !== B.WATER && bFeet !== B.LAVA) {
-            const hKind = Math.random() < 0.42 ? 'zombie' : (Math.random() < 0.55 ? 'spider' : 'skeleton');
+            const hr = Math.random();
+            const hKind = hr < 0.27 ? 'zombie' : hr < 0.52 ? 'creeper' : hr < 0.77 ? 'skeleton' : 'spider';
             this.entities.push(this._makeMob(hKind, bx + 0.5, sy, bz + 0.5));
             break;
           }
@@ -970,8 +1045,9 @@ export class Renderer {
         } else if (!isSubmerged && col.biomeId === BIOME.SWAMP && col.height >= SEA_LEVEL && Math.random() < 0.38) {
           // Swamp Witches roam Witchwood Mire day and night!
           this.entities.push(this._makeMob('witch', ex, col.height + 1.0, ez));
-        } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.52 && col.height > SEA_LEVEL + 1) {
-          const hKind = Math.random() < 0.42 ? 'zombie' : (Math.random() < 0.52 ? 'skeleton' : 'spider');
+        } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.55 && col.height > SEA_LEVEL + 1) {
+          const hr = Math.random();
+          const hKind = hr < 0.28 ? 'zombie' : hr < 0.55 ? 'creeper' : hr < 0.82 ? 'skeleton' : 'spider';
           this.entities.push(this._makeMob(hKind, ex, col.height + 1.0, ez));
         } else if (!isSubmerged && Math.random() < 0.20) {
           this.entities.push(this._makeMob('bird', ex, Math.max(SEA_LEVEL + 15, col.height + 13 + Math.random() * 10), ez, {
@@ -981,7 +1057,7 @@ export class Renderer {
           }));
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
           const r = Math.random();
-          const kind = r < 0.28 ? 'deer' : r < 0.56 ? 'sheep' : r < 0.80 ? 'cow' : 'pig';
+          const kind = r < 0.24 ? 'deer' : r < 0.60 ? 'sheep' : r < 0.82 ? 'cow' : 'pig';
           this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
         }
       }
@@ -1081,14 +1157,138 @@ export class Renderer {
           e.phase += mdt * 5.2;
           e.visualY += (e.y - e.visualY) * (1 - Math.exp(-12.0 * mdt));
         } else {
-          // Ground wildlife, Villagers, Witches & Hostiles
+          // Ground wildlife, Sheep Grazing/Wool Regrowth, Villagers, Witches, Creepers, Skeleton Archers & Hostiles
           let desiredSpeed = e.kind === 'villager' ? 1.45 : 1.55;
           const playerFeetY = player ? player.y : (playerPos[1] - 1.62);
           const dyP = Math.abs(playerFeetY - e.y);
           let turnSpeed = 4.8;
           const playerHidden = Boolean(player?.isInvisible && distPlayer > 1.5);
 
-          if (e.hostile && !playerHidden && distPlayer < 16 && dyP < 5) {
+          // Sheep wool natural fast regrowth + autonomous grass eating!
+          if (e.kind === 'sheep') {
+            if (e.sheared) {
+              e.regrowTimer = (e.regrowTimer || 22) - mdt;
+              if (e.regrowTimer <= 0) {
+                e.sheared = false;
+                e.regrowTimer = 0;
+                const wCol = e.woolColor === 'pink' ? [0.98, 0.65, 0.78] : [0.95, 0.94, 0.90];
+                this.spawnHitParticles(e.x, e.y + 0.8, e.z, wCol, 6);
+              }
+            }
+            if (e.grazeTimer > 0) {
+              e.grazeTimer = Math.max(0, e.grazeTimer - mdt);
+              if (Math.random() < mdt * 4.5) {
+                this.spawnHitParticles(e.x + Math.sin(e.yaw) * 0.55, e.y + 0.12, e.z + Math.cos(e.yaw) * 0.55, [0.42, 0.76, 0.28], 2);
+              }
+              if (e.grazeTimer <= 0) {
+                const gx = Math.floor(e.x), gy = Math.floor(e.y - 0.15), gz = Math.floor(e.z);
+                if (world.getBlock(gx, gy, gz) === B.GRASS) {
+                  world.setBlock(gx, gy, gz, B.DIRT, true);
+                  this.spawnBlockParticles(gx, gy, gz, B.GRASS, 7);
+                }
+                if (e.sheared) {
+                  e.sheared = false;
+                  e.regrowTimer = 0;
+                  const wCol = e.woolColor === 'pink' ? [0.98, 0.65, 0.78] : [0.95, 0.94, 0.90];
+                  this.spawnHitParticles(e.x, e.y + 0.8, e.z, wCol, 8);
+                }
+                e.grazeCooldown = e.sheared ? (4 + Math.random() * 4) : (9 + Math.random() * 9);
+              }
+            } else {
+              e.grazeCooldown = (e.grazeCooldown ?? 6) - mdt * (e.sheared ? 2.2 : 1.0);
+              if (e.grazeCooldown <= 0 && e.fleeTimer <= 0 && e.onGround) {
+                const gx = Math.floor(e.x), gy = Math.floor(e.y - 0.15), gz = Math.floor(e.z);
+                if (world.getBlock(gx, gy, gz) === B.GRASS) {
+                  e.grazeTimer = 1.6;
+                  e.moving = false;
+                } else {
+                  e.grazeCooldown = 2.0;
+                }
+              }
+            }
+          }
+
+          if (e.kind === 'creeper' && !playerHidden && distPlayer < 16 && dyP < 5) {
+            // Iconic Minecraft Creeper: silently stalks player, swells & hisses for 1.5s when close, then explodes!
+            e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+            turnSpeed = 9.0;
+            if (distPlayer < 3.1 && dyP < 2.3 && !player?.creative) {
+              e.fuseTimer = (e.fuseTimer || 0) + mdt;
+              e.moving = distPlayer > 1.8;
+              desiredSpeed = 1.15;
+              if (Math.random() < mdt * 12) {
+                this.spawnHitParticles(e.x, e.y + 1.15, e.z, [0.92, 0.96, 0.90], 2);
+              }
+              if (e.fuseTimer >= 1.5) {
+                if (player?.explodeAt) {
+                  player.explodeAt(e.x, e.y + 0.5, e.z, 3.2, 13, 'explosion');
+                }
+                e.hp = 0;
+                this.entities.splice(i, 1);
+                continue;
+              }
+            } else {
+              if (e.fuseTimer > 0) {
+                e.fuseTimer = distPlayer > 6.2 ? 0 : Math.max(0, e.fuseTimer - mdt * 1.4);
+              }
+              e.moving = distPlayer > 1.4;
+              desiredSpeed = 2.25;
+            }
+          } else if (e.kind === 'skeleton' && !playerHidden && distPlayer < 18 && dyP < 7) {
+            // Authentic Minecraft Skeleton Archer: keeps ranged distance & shoots 3D arrows with its Bow!
+            const aimYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+            turnSpeed = 9.5;
+            if (distPlayer > 12.5) {
+              e.targetYaw = aimYaw;
+              e.moving = true;
+              desiredSpeed = 2.15;
+            } else if (distPlayer < 5.5) {
+              // Back off / kite away instead of charging into melee!
+              e.targetYaw = aimYaw + Math.PI;
+              e.moving = true;
+              desiredSpeed = 1.95;
+            } else {
+              // Hold ranged firing position facing the player
+              e.targetYaw = aimYaw;
+              e.moving = false;
+              desiredSpeed = 0;
+            }
+
+            if (player && !player.creative && distPlayer <= 16.5 && e.attackCooldown <= 0) {
+              const mobEyeY = e.y + 1.42;
+              const playerTorsoY = playerFeetY + 1.05;
+              const dx3 = playerPos[0] - e.x;
+              const dy3 = playerTorsoY - mobEyeY;
+              const dz3 = playerPos[2] - e.z;
+              const dist3d = Math.hypot(dx3, dy3, dz3);
+              if (dist3d > 0.5) {
+                const invD = 1 / dist3d;
+                const clearDist = player.raycastSolidDist(e.x, mobEyeY, e.z, dx3 * invD, dy3 * invD, dz3 * invD, dist3d);
+                if (clearDist + 0.4 >= dist3d) {
+                  e.targetYaw = aimYaw;
+                  e.attackCooldown = 2.05;
+                  e.attackAnim = 0.32;
+                  const spd = 23.0;
+                  const flightT = dist3d / spd;
+                  const aimVy = dy3 * invD * spd + 0.5 * 14.0 * flightT * 0.72;
+                  world.projectiles.push({
+                    kind: 'arrow',
+                    owner: 'skeleton',
+                    x: e.x + Math.sin(aimYaw) * 0.45,
+                    y: mobEyeY,
+                    z: e.z + Math.cos(aimYaw) * 0.45,
+                    vx: dx3 * invD * spd + (Math.random() - 0.5) * 0.9,
+                    vy: aimVy + (Math.random() - 0.5) * 0.45,
+                    vz: dz3 * invD * spd + (Math.random() - 0.5) * 0.9,
+                    damage: 4,
+                    piercingLeft: 0,
+                    retrievable: false,
+                    age: 0,
+                  });
+                }
+              }
+            }
+          } else if (e.hostile && !playerHidden && distPlayer < 16 && dyP < 5) {
             e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
             const isWitch = e.kind === 'witch';
             const stopDist = isWitch ? 4.2 : (e.kind === 'spider' ? 1.15 : 1.05);
@@ -1110,15 +1310,19 @@ export class Renderer {
                 if (clearDist + 0.18 >= dist3d) {
                   e.attackCooldown = isWitch ? 2.1 : 1.25;
                   e.attackAnim = 0.28;
+                  const atkPos = { x: e.x, y: mobChestY, z: e.z };
                   if (isWitch) {
                     this.spawnHitParticles(playerPos[0], playerTorsoY, playerPos[2], [0.76, 0.26, 0.98], 14);
-                    player.takeDamage(3);
+                    player.takeDamage(3, 'magic', atkPos);
                   } else {
-                    player.takeDamage(e.kind === 'zombie' ? 3 : 2);
+                    player.takeDamage(e.kind === 'zombie' ? 3 : 2, 'melee', atkPos);
                   }
                 }
               }
             }
+          } else if (e.kind === 'sheep' && e.grazeTimer > 0) {
+            e.moving = false;
+            desiredSpeed = 0;
           } else if (e.fleeTimer > 0 && e.kind !== 'villager') {
             e.targetYaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
             e.moving = true;
@@ -1146,6 +1350,9 @@ export class Renderer {
               }
             }
           } else {
+            if (e.kind === 'creeper' && e.fuseTimer > 0) {
+              e.fuseTimer = Math.max(0, e.fuseTimer - mdt * 1.5);
+            }
             e.walkTimer -= mdt;
             if (e.walkTimer <= 0) {
               e.moving = !e.moving;
@@ -1405,9 +1612,12 @@ export class Renderer {
 
     const {
       pos, yaw, pitch, fov, time, timeOfDay, underwater, heldItem,
-      swingProg, walkBob, targetHit, breakProgress, thirdPerson, hideHand,
+      offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0,
+      swingProg, walkBob, targetHit, breakProgress, thirdPerson, cameraMode, hideHand,
       armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
     } = state;
+    const camMode = cameraMode != null ? cameraMode : (thirdPerson ? 1 : 0);
+    const isThirdPerson = camMode !== 0;
     const biomeInfo = world.getBiomeAt(Math.floor(pos[0]), Math.floor(pos[2]));
     this.updateAtmosphere(timeOfDay, biomeInfo.fogTint);
     const sky = this.skyState;
@@ -1420,13 +1630,14 @@ export class Renderer {
     let camPos = [pos[0], pos[1], pos[2]];
     let lookTarget = [pos[0] + forward[0], pos[1] + forward[1], pos[2] + forward[2]];
 
-    if (thirdPerson) {
-      // Authentic Minecraft over-the-shoulder / rear 3rd-person camera with smooth solid-wall collision pullback!
+    if (isThirdPerson) {
+      // Authentic Minecraft 3rd-person camera: Mode 1 = Back over-shoulder, Mode 2 = Front facing character!
       const anchor = [pos[0], pos[1] + 0.14, pos[2]];
-      const desiredDist = 4.35;
-      const bdx = -forward[0];
-      const bdy = -forward[1] * 0.85 + 0.18;
-      const bdz = -forward[2];
+      const desiredDist = camMode === 2 ? 3.85 : 4.35;
+      const dirSign = camMode === 2 ? 1.0 : -1.0;
+      const bdx = forward[0] * dirSign;
+      const bdy = (camMode === 2 ? -forward[1] * 0.45 : -forward[1] * 0.85) + 0.18;
+      const bdz = forward[2] * dirSign;
       const blen = Math.hypot(bdx, bdy, bdz) || 1;
       const ux = bdx / blen, uy = bdy / blen, uz = bdz / blen;
       let safeDist = desiredDist;
@@ -1440,7 +1651,9 @@ export class Renderer {
         }
       }
       camPos = [anchor[0] + ux * safeDist, anchor[1] + uy * safeDist, anchor[2] + uz * safeDist];
-      lookTarget = [pos[0] + forward[0] * 14, pos[1] + forward[1] * 14, pos[2] + forward[2] * 14];
+      lookTarget = camMode === 2
+        ? [pos[0], pos[1] - 0.32, pos[2]]
+        : [pos[0] + forward[0] * 14, pos[1] + forward[1] * 14, pos[2] + forward[2] * 14];
     }
 
     const aspect = this.width / this.height;
@@ -1591,10 +1804,11 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
     }
 
-    // 2C. Living Wildlife, Villagers, Witches, 3D Dropped Items, Authentic 3rd-Person Avatar & Particles
+    // 2C. Living Wildlife, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
-      viewProj, sky, pos, yaw, pitch, thirdPerson, time, camPos, fogStart, fogEnd,
-      world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible
+      viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
+      world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible,
+      offhandItem, shieldBlocking, crossbowLoaded
     );
 
     // 2D. 3D Volumetric-Look Drifting Clouds
@@ -1629,14 +1843,14 @@ export class Renderer {
     }
     gl.depthMask(true);
 
-    // 2F. Targeted Block Selection Outline + Mining Crack Overlay
+    // 2F. Targeted Block Selection Outline + Progressive 10-Stage Mining Crack Overlay
     if (targetHit && !hideHand) {
       this._renderTargetOutline(viewProj, targetHit, breakProgress);
     }
 
-    // 2G. First-Person 3D Held Block / Sculpted Tool Viewmodel
-    if (!thirdPerson && !hideHand) {
-      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time);
+    // 2G. First-Person 3D Held Block / Sculpted Tool Viewmodel + Off-Hand Shield!
+    if (!isThirdPerson && !hideHand) {
+      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem, shieldBlocking, crossbowLoaded, crossbowCharge);
     }
 
     gl.disable(gl.BLEND);
@@ -1710,7 +1924,8 @@ export class Renderer {
 
   _renderDynamicObjects(
     viewProj, sky, playerPos, playerYaw, playerPitch, thirdPerson, time, camPos, fogStart, fogEnd,
-    world = null, heldItem = null, armor = null, walkBob = 0, swingProg = 0, moveSpeed = 0, nightVision = 0, isInvisible = false
+    world = null, heldItem = null, armor = null, walkBob = 0, swingProg = 0, moveSpeed = 0, nightVision = 0, isInvisible = false,
+    offhandItem = null, shieldBlocking = false, crossbowLoaded = false
   ) {
     const gl = this.gl;
     const verts = { buf: this._dynBuf, len: 0 };
@@ -1777,6 +1992,62 @@ export class Renderer {
       pushBox(target, p.x, p.y, p.z, sc, sc, sc, p.life * 4, p.color);
     }
 
+    // Glowing Bobbing 3D XP Orbs!
+    if (world?.xpOrbs?.length) {
+      for (let oi = 0; oi < world.xpOrbs.length; oi++) {
+        const o = world.xpOrbs[oi];
+        const pulse = 0.5 + 0.5 * Math.sin(time * 6.5 + oi * 1.7);
+        const bob = Math.sin(time * 4.2 + oi) * 0.08;
+        const sz = 0.11 + Math.min(0.08, (o.value || 1) * 0.015);
+        pushBox(emVerts, o.x, o.y + bob, o.z, sz, sz, sz, time * 2.8 + oi, [0.45 + pulse * 0.48, 0.98, 0.18 + pulse * 0.22]);
+      }
+    }
+
+    // Flying 3D Projectiles (Bow/Crossbow/Skeleton Arrows & Thrown Bottles o' Enchanting!)
+    if (world?.projectiles?.length) {
+      for (let pi = 0; pi < world.projectiles.length; pi++) {
+        const pr = world.projectiles[pi];
+        if (pr.kind === 'arrow') {
+          const ayaw = Math.atan2(pr.vx || 0, pr.vz || 1);
+          const afx = Math.sin(ayaw), afz = Math.cos(ayaw);
+          pushBox(verts, pr.x, pr.y, pr.z, 0.045, 0.045, 0.62, ayaw, [0.56, 0.38, 0.20]); // Wooden shaft
+          const tipCol = pr.piercingLeft > 0 ? [0.42, 0.96, 1.0] : [0.35, 0.38, 0.44];
+          pushBox(pr.piercingLeft > 0 ? emVerts : verts, pr.x + afx * 0.34, pr.y, pr.z + afz * 0.34, 0.075, 0.075, 0.12, ayaw, tipCol); // Arrowhead
+          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, pr.owner === 'skeleton' ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]); // Feather fletching
+        } else if (pr.kind === 'xp_bottle') {
+          pushBox(emVerts, pr.x, pr.y, pr.z, 0.17, 0.22, 0.17, time * 6.0 + pi, [0.68, 0.98, 0.34]);
+          pushBox(verts, pr.x, pr.y + 0.12, pr.z, 0.09, 0.07, 0.09, time * 6.0 + pi, [0.76, 0.90, 0.98]);
+        }
+      }
+    }
+
+    // Floating Spinning Arcane Tome above nearby Enchanting Tables!
+    if (world) {
+      if (!this._enchantScanAt || time - this._enchantScanAt > 0.45) {
+        this._enchantScanAt = time;
+        this._nearbyEnchantTables = [];
+        const px0 = Math.floor(playerPos[0]), py0 = Math.floor(playerPos[1]), pz0 = Math.floor(playerPos[2]);
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dz = -8; dz <= 8; dz++) {
+            for (let dx = -8; dx <= 8; dx++) {
+              if (world.getBlock(px0 + dx, py0 + dy, pz0 + dz) === B.ENCHANT_TABLE) {
+                this._nearbyEnchantTables.push([px0 + dx + 0.5, py0 + dy, pz0 + dz + 0.5]);
+              }
+            }
+          }
+        }
+      }
+      if (this._nearbyEnchantTables?.length) {
+        for (const [tx, ty, tz] of this._nearbyEnchantTables) {
+          const by = ty + 1.18 + Math.sin(time * 2.6 + tx) * 0.09;
+          const byaw = Math.atan2(playerPos[0] - tx, playerPos[2] - tz);
+          pushBox(verts, tx, by, tz, 0.38, 0.06, 0.28, byaw, [0.56, 0.10, 0.16]); // Crimson arcane book cover
+          pushBox(verts, tx, by + 0.04, tz, 0.34, 0.05, 0.24, byaw, [0.96, 0.93, 0.84]); // Open parchment pages
+          pushBox(emVerts, tx, by + 0.08, tz, 0.18, 0.025, 0.14, byaw, [0.76, 0.48, 1.0]); // Glowing arcane glyphs!
+        }
+      }
+    }
+
     // Physical 3D Collectable Dropped Items (Death Loot & Drops!) + Soft Death Beacon
     if (world?.droppedItems?.length) {
       for (let di = 0; di < world.droppedItems.length; di++) {
@@ -1786,9 +2057,11 @@ export class Renderer {
         const col = def?.isBlock ? this._blockApproxColor(d.item.id) : hexToRgb(def?.color || '#ffd954');
         const bob = Math.sin(time * 3.4 + di * 1.1) * 0.085;
         const spin = time * 1.9 + di * 0.7;
-        const isRare = Boolean(def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8));
+        const isEnch = isItemEnchanted(d.item) || d.item.id === ITEM.ENCHANTED_BOOK;
+        const isRare = Boolean(isEnch || (def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8)));
         pushBox(verts, d.x, d.y + 0.24 + bob, d.z, 0.26, 0.26, 0.26, spin, col);
-        pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, isRare ? 0.14 : 0.09, isRare ? 0.14 : 0.09, isRare ? 0.14 : 0.09, -spin, isRare ? [1.0, 0.88, 0.42] : [0.85, 0.92, 1.0]);
+        const gCol = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : (isRare ? [1.0, 0.88, 0.42] : [0.85, 0.92, 1.0]);
+        pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, isRare ? 0.16 : 0.09, isRare ? 0.16 : 0.09, isRare ? 0.16 : 0.09, -spin, gCol);
       }
       if (world.deathPoint) {
         const dp = world.deathPoint;
@@ -2034,35 +2307,93 @@ export class Renderer {
           part(verts, -0.40, 0.46 + skL * 0.5, z0 - sfR, 0.38, 0.09, 0.09, legCol);
           part(verts, -0.64, 0.24 + skL, z0 - sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
         }
+      } else if (e.kind === 'creeper') {
+        // Iconic Minecraft Creeper: mottled green skin, sad blocky pixel face, 4 short legs, swells & flashes bright white on fuse!
+        const fuseFrac = Math.max(0, Math.min(1, (e.fuseTimer || 0) / 1.5));
+        const flashWhite = fuseFrac > 0.02 && Math.sin(e.fuseTimer * 28.0) > 0;
+        const swellXZ = 1.0 + fuseFrac * 0.36;
+        const swellY = 1.0 - fuseFrac * 0.08 + Math.sin(fuseFrac * Math.PI) * 0.14;
+        const cTint = (c) => flashWhite ? [1.0, 1.0, 1.0] : tint(c);
+        const cGreen = cTint([0.26, 0.72, 0.22]);
+        const cLight = cTint([0.46, 0.86, 0.36]);
+        const cDark = cTint([0.14, 0.48, 0.14]);
+        const faceBlk = flashWhite ? [0.22, 0.22, 0.24] : [0.05, 0.06, 0.05];
+        const legSwing = Math.sin(e.phase * 1.15) * 0.14 * strideAmt;
+        const liftA = Math.max(0, Math.sin(e.phase * 1.15)) * 0.04 * strideAmt;
+        const liftB = Math.max(0, -Math.sin(e.phase * 1.15)) * 0.04 * strideAmt;
+        const hy = (1.46 + walkBob) * swellY;
+        const targetArr = flashWhite ? emVerts : verts;
+
+        // Tall mottled green torso + pixel camouflage patches
+        part(targetArr, 0, 0.88 * swellY + walkBob, 0, 0.46 * swellXZ, 0.74 * swellY, 0.28 * swellXZ, cGreen);
+        part(targetArr, 0.10 * swellXZ, 1.02 * swellY + walkBob, 0.145 * swellXZ, 0.16 * swellXZ, 0.18 * swellY, 0.02, cLight);
+        part(targetArr, -0.11 * swellXZ, 0.78 * swellY + walkBob, 0.145 * swellXZ, 0.18 * swellXZ, 0.16 * swellY, 0.02, cDark);
+        part(targetArr, 0.06 * swellXZ, 0.84 * swellY + walkBob, -0.145 * swellXZ, 0.20 * swellXZ, 0.22 * swellY, 0.02, cDark);
+
+        // Cube Head + Iconic Creeper Sad Face (two square eyes + vertical bridge + downturned frowning mouth!)
+        part(targetArr, 0, hy, 0, 0.48 * swellXZ, 0.48 * swellY, 0.48 * swellXZ, cGreen);
+        part(targetArr, -0.12 * swellXZ, hy + 0.16 * swellY, 0.245 * swellXZ, 0.16 * swellXZ, 0.10 * swellY, 0.02, cLight);
+        part(targetArr, 0.14 * swellXZ, hy + 0.14 * swellY, -0.245 * swellXZ, 0.16 * swellXZ, 0.14 * swellY, 0.02, cDark);
+        const fzFace = 0.252 * swellXZ;
+        part(verts, 0.115 * swellXZ, hy + 0.055 * swellY, fzFace, 0.115 * swellXZ, 0.115 * swellY, 0.028, faceBlk); // Right eye
+        part(verts, -0.115 * swellXZ, hy + 0.055 * swellY, fzFace, 0.115 * swellXZ, 0.115 * swellY, 0.028, faceBlk); // Left eye
+        part(verts, 0, hy - 0.035 * swellY, fzFace, 0.12 * swellXZ, 0.14 * swellY, 0.028, faceBlk); // Nose/mouth bridge
+        part(verts, 0, hy - 0.095 * swellY, fzFace, 0.23 * swellXZ, 0.08 * swellY, 0.028, faceBlk); // Upper frown
+        part(verts, 0.085 * swellXZ, hy - 0.155 * swellY, fzFace, 0.075 * swellXZ, 0.09 * swellY, 0.028, faceBlk); // Frown corners
+        part(verts, -0.085 * swellXZ, hy - 0.155 * swellY, fzFace, 0.075 * swellXZ, 0.09 * swellY, 0.028, faceBlk);
+
+        // Four signature stubby Creeper feet (front pair + rear pair!)
+        const cLegs = [
+          [0.14 * swellXZ, 0.22 * swellXZ + legSwing, liftA],
+          [-0.14 * swellXZ, 0.22 * swellXZ - legSwing, liftB],
+          [0.14 * swellXZ, -0.22 * swellXZ - legSwing, liftB],
+          [-0.14 * swellXZ, -0.22 * swellXZ + legSwing, liftA],
+        ];
+        for (const [lx, lz, lf] of cLegs) {
+          part(targetArr, lx, 0.24 * swellY + lf, lz, 0.21 * swellXZ, 0.44 * swellY, 0.21 * swellXZ, cGreen);
+          part(targetArr, lx, 0.06 + lf, lz, 0.22 * swellXZ, 0.10, 0.22 * swellXZ, cDark);
+        }
       } else if (e.kind === 'sheep') {
         const legSwing = Math.sin(e.phase) * 0.15 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.045 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.045 * strideAmt;
-        const wool = tint([0.94, 0.92, 0.87]);
-        const woolAlt = tint([0.85, 0.82, 0.77]);
+        const isPink = e.woolColor === 'pink';
+        const wool = tint(isPink ? [0.97, 0.62, 0.78] : [0.94, 0.92, 0.87]);
+        const woolAlt = tint(isPink ? [0.87, 0.48, 0.67] : [0.85, 0.82, 0.77]);
+        const shornSkin = tint([0.86, 0.74, 0.64]);
         const face = tint([0.30, 0.26, 0.24]);
         const muzzle = tint([0.82, 0.67, 0.62]);
         const hoof = tint([0.16, 0.14, 0.14]);
         const by = 0.72 + walkBob;
-        const hy = 0.92 + walkBob * 1.15;
-        part(verts, 0, by, 0, 0.68, 0.56, 1.02, wool);
-        part(verts, 0, by + 0.28, 0.02, 0.54, 0.11, 0.82, woolAlt);
-        part(verts, 0, by + 0.12, 0.44, 0.46, 0.40, 0.22, wool);
-        part(verts, 0, by + 0.10, -0.54, 0.18, 0.18, 0.16, woolAlt);
-        part(verts, 0, hy, 0.64, 0.34, 0.34, 0.40, face);
-        part(verts, 0, hy + 0.16, 0.58, 0.36, 0.10, 0.32, wool);
-        part(verts, 0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face);
-        part(verts, -0.22, hy + 0.03, 0.56, 0.13, 0.075, 0.14, face);
-        part(verts, 0, hy - 0.08, 0.84, 0.22, 0.14, 0.07, muzzle);
-        part(verts, 0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil);
-        part(verts, -0.048, hy - 0.055, 0.88, 0.035, 0.03, 0.02, darkPupil);
-        part(verts, 0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye);
-        part(verts, -0.105, hy + 0.045, 0.845, 0.095, 0.072, 0.03, whiteEye);
-        part(verts, 0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil);
-        part(verts, -0.095, hy + 0.042, 0.858, 0.05, 0.054, 0.025, darkPupil);
+        const grazing = (e.grazeTimer || 0) > 0;
+        const nibble = grazing ? Math.sin(time * 16.0) * 0.045 : 0;
+        const hy = grazing ? (0.34 + nibble) : (0.92 + walkBob * 1.15);
+        const hFwd = grazing ? 0.72 : 0.64;
+
+        // Fluffy full wool coat vs visibly sheared slim body (shows pink/white tufts even when shorn!)
+        if (e.sheared) {
+          part(verts, 0, by, 0, 0.50, 0.42, 0.88, shornSkin);
+          part(verts, 0, by + 0.10, -0.46, 0.12, 0.12, 0.12, woolAlt);
+        } else {
+          part(verts, 0, by, 0, 0.68, 0.56, 1.02, wool);
+          part(verts, 0, by + 0.28, 0.02, 0.54, 0.11, 0.82, woolAlt);
+          part(verts, 0, by + 0.12, 0.44, 0.46, 0.40, 0.22, wool);
+          part(verts, 0, by + 0.10, -0.54, 0.18, 0.18, 0.16, woolAlt);
+        }
+        part(verts, 0, hy, hFwd, 0.34, 0.34, 0.40, face);
+        part(verts, 0, hy + 0.16, hFwd - 0.06, 0.36, 0.10, 0.32, e.sheared ? woolAlt : wool);
+        part(verts, 0.22, hy + 0.03, hFwd - 0.08, 0.13, 0.075, 0.14, face);
+        part(verts, -0.22, hy + 0.03, hFwd - 0.08, 0.13, 0.075, 0.14, face);
+        part(verts, 0, hy - 0.08, hFwd + 0.20, 0.22, 0.14, 0.07, muzzle);
+        part(verts, 0.048, hy - 0.055, hFwd + 0.24, 0.035, 0.03, 0.02, darkPupil);
+        part(verts, -0.048, hy - 0.055, hFwd + 0.24, 0.035, 0.03, 0.02, darkPupil);
+        part(verts, 0.105, hy + 0.045, hFwd + 0.205, 0.095, 0.072, 0.03, whiteEye);
+        part(verts, -0.105, hy + 0.045, hFwd + 0.205, 0.095, 0.072, 0.03, whiteEye);
+        part(verts, 0.095, hy + 0.042, hFwd + 0.218, 0.05, 0.054, 0.025, darkPupil);
+        part(verts, -0.095, hy + 0.042, hFwd + 0.218, 0.05, 0.054, 0.025, darkPupil);
         const legs = [[0.19, 0.28 + legSwing, liftA], [-0.19, 0.28 - legSwing, liftB], [0.19, -0.28 - legSwing, liftB], [-0.19, -0.28 + legSwing, liftA]];
         for (const [lx, lz, lf] of legs) {
-          part(verts, lx, 0.42 + lf, lz, 0.17, 0.16, 0.17, woolAlt);
+          part(verts, lx, 0.42 + lf, lz, e.sheared ? 0.14 : 0.17, 0.16, e.sheared ? 0.14 : 0.17, e.sheared ? shornSkin : woolAlt);
           part(verts, lx, 0.21 + lf, lz, 0.13, 0.28, 0.13, face);
           part(verts, lx, 0.045 + lf, lz, 0.14, 0.09, 0.14, hoof);
         }
@@ -2179,8 +2510,8 @@ export class Renderer {
       }
     }
 
-    // Authentic Minecraft Third-Person Character Model (viewed from behind!)
-    // Articulated walking limbs, punch/mine swing, layered hair, 3D Equipped Armor & 3D Held Tool/Block!
+    // Authentic Minecraft Third-Person Character Model (Back & Front modes!)
+    // Articulated walking limbs, punch/mine swing, layered hair, 3D Armor (w/ Emerald & Glint!), Off-Hand Shield & Held Weapon!
     if (thirdPerson) {
       const fy = playerPos[1] - 1.62;
       const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
@@ -2200,7 +2531,11 @@ export class Renderer {
         if (!piece) return null;
         const def = ITEMS[piece.id];
         if (!def) return null;
-        return { main: hexToRgb(def.color), trim: hexToRgb(def.accent) };
+        return {
+          main: hexToRgb(def.color),
+          trim: hexToRgb(def.accent),
+          glint: isItemEnchanted(piece) ? parseColorToRgb(getEnchantGlintColor(piece.id)) : null,
+        };
       };
       const helmCol = armorTierColor(armor?.helmet);
       const chestCol = armorTierColor(armor?.chestplate);
@@ -2219,12 +2554,11 @@ export class Renderer {
 
         // Head + Full Wrapped Back/Side Minecraft Hair + Expressive Face
         pPart(verts, 0, hy, 0, 0.46, 0.46, 0.46, skin);
-        pPart(verts, 0, hy + 0.185, -0.01, 0.48, 0.12, 0.48, hair);       // Hair crown
-        pPart(verts, 0, hy + 0.02, -0.22, 0.475, 0.34, 0.06, hair);        // Full back hair (seen from behind!)
-        pPart(verts, 0, hy - 0.10, -0.222, 0.36, 0.11, 0.055, hairHi);     // Hair nape layer
-        pPart(verts, 0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);    // Sideburns
+        pPart(verts, 0, hy + 0.185, -0.01, 0.48, 0.12, 0.48, hair);
+        pPart(verts, 0, hy + 0.02, -0.22, 0.475, 0.34, 0.06, hair);
+        pPart(verts, 0, hy - 0.10, -0.222, 0.36, 0.11, 0.055, hairHi);
+        pPart(verts, 0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
         pPart(verts, -0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
-        // Eyes + mouth (visible when looking from front/side)
         pPart(verts, 0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
         pPart(verts, -0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
         pPart(verts, 0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
@@ -2237,11 +2571,13 @@ export class Renderer {
         pPart(verts, 0, 0.72 + bodyBob, 0, 0.50, 0.08, 0.28, [0.24, 0.17, 0.12]);
         pPart(verts, 0, 0.72 + bodyBob, 0.145, 0.12, 0.075, 0.02, [0.92, 0.76, 0.26]);
 
-        // Left Arm (short teal sleeve + skin forearm swinging smoothly opposite right leg!)
-        pPart(verts, -0.34, 1.18 + bodyBob, -limbSwing * 0.7, 0.20, 0.26, 0.21, shirt);
-        pPart(verts, -0.34, 0.88 + bodyBob, -limbSwing * 1.15, 0.185, 0.36, 0.19, skin);
+        // Left Arm (raises forward when holding Off-Hand Shield up to block!)
+        const lArmFwd = shieldBlocking ? 0.26 : (-limbSwing * 1.15);
+        const lArmUp = shieldBlocking ? 0.14 : 0;
+        pPart(verts, -0.34, 1.18 + bodyBob + lArmUp * 0.4, shieldBlocking ? 0.12 : (-limbSwing * 0.7), 0.20, 0.26, 0.21, shirt);
+        pPart(verts, -0.34, 0.88 + bodyBob + lArmUp, lArmFwd, 0.185, 0.36, 0.19, skin);
 
-        // Right Arm (swings forward cleanly when walking OR punching/mining!)
+        // Right Arm
         const rArmFwd = limbSwing * 1.05 + punch * 0.38;
         const rArmUp = punch * 0.18;
         pPart(verts, 0.34, 1.18 + bodyBob + rArmUp * 0.3, rArmFwd * 0.6, 0.20, 0.26, 0.21, shirt);
@@ -2253,18 +2589,19 @@ export class Renderer {
         pPart(verts, -0.125, 0.10 + legLiftL, limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
         pPart(verts, 0.125, 0.10 + legLiftR, -limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
       } else {
-        // Subtle floating ghostly shimmer motes while Invisible!
         pPart(emVerts, Math.sin(time * 3) * 0.28, 1.2 + Math.cos(time * 2.5) * 0.2, Math.cos(time * 3) * 0.28, 0.07, 0.07, 0.07, [0.78, 0.88, 1.0]);
       }
 
-      // 3D Equipped Armor Plates rendered cleanly on the character (visible even when checking gear from behind!)
+      // 3D Equipped Armor Plates (+ Flowing Glint Highlights for Enchanted Armor!)
       const hy = 1.56 + bodyBob;
+      const gWave = Math.sin(time * 3.8) * 0.14;
       if (helmCol) {
         pPart(verts, 0, hy + 0.21, 0, 0.53, 0.13, 0.53, helmCol.main);
         pPart(verts, 0, hy + 0.04, -0.255, 0.53, 0.38, 0.06, helmCol.main);
         pPart(verts, 0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
         pPart(verts, -0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
         pPart(verts, 0, hy + 0.12, 0.255, 0.53, 0.14, 0.06, helmCol.trim);
+        if (helmCol.glint) pPart(emVerts, gWave * 0.5, hy + 0.24, 0, 0.56, 0.035, 0.56, helmCol.glint);
       }
       if (chestCol) {
         const rArmFwd = limbSwing * 1.05 + punch * 0.38;
@@ -2272,23 +2609,46 @@ export class Renderer {
         pPart(verts, 0, 1.03 + bodyBob, -0.165, 0.44, 0.48, 0.03, chestCol.trim);
         pPart(verts, -0.35, 1.21 + bodyBob, -limbSwing * 0.65, 0.25, 0.26, 0.26, chestCol.trim);
         pPart(verts, 0.35, 1.21 + bodyBob + punch * 0.08, rArmFwd * 0.6, 0.25, 0.26, 0.26, chestCol.trim);
+        if (chestCol.glint) pPart(emVerts, 0, 1.03 + bodyBob + gWave, 0, 0.58, 0.06, 0.36, chestCol.glint);
       }
       if (legsCol) {
         pPart(verts, 0, 0.70 + bodyBob, 0, 0.53, 0.14, 0.31, legsCol.trim);
         pPart(verts, -0.125, 0.45 + legLiftL, limbSwing, 0.25, 0.44, 0.26, legsCol.main);
         pPart(verts, 0.125, 0.45 + legLiftR, -limbSwing, 0.25, 0.44, 0.26, legsCol.main);
+        if (legsCol.glint) pPart(emVerts, 0, 0.70 + bodyBob, 0, 0.56, 0.035, 0.34, legsCol.glint);
       }
       if (bootsCol) {
         pPart(verts, -0.125, 0.11 + legLiftL, limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
         pPart(verts, 0.125, 0.11 + legLiftR, -limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
+        if (bootsCol.glint) {
+          pPart(emVerts, -0.125, 0.18 + legLiftL, limbSwing + 0.015, 0.275, 0.03, 0.30, bootsCol.glint);
+          pPart(emVerts, 0.125, 0.18 + legLiftR, -limbSwing + 0.015, 0.275, 0.03, 0.30, bootsCol.glint);
+        }
       }
 
-      // 3D Held Tool / Block / Potion visible in the character's right hand!
+      // 3D Off-Hand Shield rendered on the character's Left Arm (raises across chest when blocking!)
+      if (offhandItem && offhandItem.id === ITEM.SHIELD) {
+        const sx = shieldBlocking ? -0.18 : -0.45;
+        const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
+        const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
+        const syaw = shieldBlocking ? 0.18 : -1.18;
+        pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, [0.56, 0.38, 0.20], syaw);
+        pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, [0.68, 0.74, 0.80], syaw);
+        pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, [0.82, 0.88, 0.94], syaw);
+        if (isItemEnchanted(offhandItem)) {
+          pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)), syaw);
+        }
+      }
+
+      // 3D Held Tool / Weapon / Block / Potion visible in the character's right hand!
       if (heldItem) {
         const hDef = getDef(heldItem.id);
         const hx = 0.37;
         const hyH = 0.78 + bodyBob + punch * 0.22;
         const hzH = 0.22 + limbSwing * 1.1 + punch * 0.46;
+        const heldGlint = (isItemEnchanted(heldItem) || heldItem.id === ITEM.ENCHANTED_BOOK)
+          ? parseColorToRgb(getEnchantGlintColor(heldItem.id)) : null;
+
         if (hDef?.isBlock) {
           const bc = this._blockApproxColor(heldItem.id);
           if (hDef.id === B.TORCH) {
@@ -2297,6 +2657,31 @@ export class Renderer {
           } else {
             pPart(verts, hx, hyH + 0.05, hzH + 0.08, 0.22, 0.22, 0.22, bc, 0.4);
           }
+        } else if (hDef?.toolType === 'bow') {
+          pPart(verts, hx, hyH + 0.16, hzH + 0.18, 0.045, 0.44, 0.055, [0.56, 0.36, 0.16]);
+          pPart(verts, hx, hyH + 0.40, hzH + 0.12, 0.04, 0.16, 0.05, [0.56, 0.36, 0.16]);
+          pPart(verts, hx, hyH - 0.08, hzH + 0.12, 0.04, 0.16, 0.05, [0.56, 0.36, 0.16]);
+          pPart(verts, hx, hyH + 0.16, hzH + 0.06, 0.016, 0.62, 0.016, [0.92, 0.90, 0.86]);
+          if (heldGlint) pPart(emVerts, hx, hyH + 0.16 + gWave, hzH + 0.18, 0.065, 0.16, 0.075, heldGlint);
+        } else if (hDef?.toolType === 'crossbow') {
+          pPart(verts, hx, hyH + 0.14, hzH + 0.22, 0.07, 0.08, 0.44, [0.50, 0.32, 0.16]);
+          pPart(verts, hx, hyH + 0.16, hzH + 0.38, 0.44, 0.055, 0.065, [0.68, 0.74, 0.80]);
+          if (crossbowLoaded) pPart(emVerts, hx, hyH + 0.19, hzH + 0.32, 0.04, 0.04, 0.38, [0.55, 0.96, 1.0]);
+          if (heldGlint) pPart(emVerts, hx, hyH + 0.16, hzH + 0.38, 0.46, 0.075, 0.085, heldGlint);
+        } else if (hDef?.toolType === 'shield') {
+          pPart(verts, hx + 0.06, hyH + 0.12, hzH + 0.12, 0.42, 0.62, 0.06, [0.56, 0.38, 0.20]);
+          pPart(verts, hx + 0.06, hyH + 0.12, hzH + 0.15, 0.15, 0.16, 0.05, [0.78, 0.84, 0.90]);
+        } else if (hDef?.toolType === 'shears') {
+          pPart(verts, hx, hyH + 0.14, hzH + 0.16, 0.16, 0.06, 0.26, [0.80, 0.84, 0.88]);
+          pPart(verts, hx, hyH + 0.10, hzH + 0.06, 0.18, 0.07, 0.12, [0.46, 0.48, 0.52]);
+        } else if (hDef?.special === 'flint_steel') {
+          pPart(verts, hx, hyH + 0.12, hzH + 0.12, 0.14, 0.14, 0.08, [0.74, 0.78, 0.82]);
+          pPart(emVerts, hx, hyH + 0.18, hzH + 0.16, 0.06, 0.06, 0.06, [1.0, 0.62, 0.18]);
+        } else if (hDef?.special === 'xp_bottle' || hDef?.potionEffect) {
+          pPart(emVerts, hx, hyH + 0.08, hzH + 0.08, 0.15, 0.19, 0.15, hexToRgb(hDef.color));
+        } else if (heldItem.id === ITEM.ENCHANTED_BOOK) {
+          pPart(verts, hx, hyH + 0.10, hzH + 0.12, 0.20, 0.24, 0.08, [0.54, 0.22, 0.82]);
+          pPart(emVerts, hx, hyH + 0.10, hzH + 0.12, 0.22, 0.08, 0.10, [0.95, 0.78, 1.0]);
         } else if (hDef?.toolType) {
           const tc = hexToRgb(hDef.color);
           pPart(verts, hx, hyH + 0.12, hzH + 0.12, 0.055, 0.42, 0.055, [0.48, 0.30, 0.14]);
@@ -2304,11 +2689,14 @@ export class Renderer {
             pPart(verts, hx, hyH + 0.32, hzH + 0.12, 0.07, 0.08, 0.34, tc);
           } else if (hDef.toolType === 'sword') {
             pPart(verts, hx, hyH + 0.38, hzH + 0.16, 0.045, 0.50, 0.09, tc);
+          } else if (hDef.toolType === 'hoe') {
+            pPart(verts, hx, hyH + 0.32, hzH + 0.22, 0.055, 0.075, 0.24, tc);
           } else {
             pPart(verts, hx, hyH + 0.30, hzH + 0.15, 0.065, 0.18, 0.18, tc);
           }
-        } else if (hDef?.potionEffect) {
-          pPart(emVerts, hx, hyH + 0.06, hzH + 0.08, 0.14, 0.18, 0.14, hexToRgb(hDef.color));
+          if (heldGlint) {
+            pPart(emVerts, hx, hyH + 0.34 + gWave * 0.5, hzH + 0.14, 0.085, 0.14, 0.14, heldGlint);
+          }
         }
       }
     }
@@ -2331,6 +2719,9 @@ export class Renderer {
     gl.uniform1f(su.uFogEnd, fogEnd ?? 110.0);
     gl.uniform1f(su.uAlpha, 1.0);
     if (su.uNightVision) gl.uniform1f(su.uNightVision, nightVision);
+    if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, 0.0);
+    if (su.uGlintColor) gl.uniform3fv(su.uGlintColor, [0.75, 0.52, 0.99]);
+    if (su.uTime) gl.uniform1f(su.uTime, time);
     gl.bindVertexArray(this.dynVao);
 
     if (verts.len > 0) {
@@ -2368,26 +2759,36 @@ export class Renderer {
     gl.uniform1f(su.uRimPower, 0.0);
     gl.uniform1f(su.uEmissive, 0.25);
     gl.uniform1f(su.uAlpha, 0.72);
+    if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, 0.0);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(this.wireVao);
     gl.drawArrays(gl.LINES, 0, 24);
 
-    // Mining fracture pulse overlay
-    if (breakProgress > 0.02) {
-      const mCrack = M4.scale(M4.create(), model, 1.008, 1.008, 1.008);
-      gl.uniformMatrix4fv(su.uModel, false, mCrack);
-      gl.uniform3fv(su.uAmbient, [0.08, 0.06, 0.05]);
-      gl.uniform1f(su.uEmissive, 0.0);
-      gl.uniform1f(su.uAlpha, Math.min(0.62, breakProgress * 0.65));
-      gl.bindVertexArray(this.cubeVao);
+    // Authentic 10-Stage Progressive Minecraft Block-Cracking Fracture Overlay!
+    if (breakProgress > 0.01) {
+      const stage = Math.min(9, Math.max(0, Math.floor(breakProgress * 10)));
+      const mCrack = M4.scale(M4.create(), model, 1.006, 1.006, 1.006);
+      gl.useProgram(this.progCrack.program);
+      const cu = this.progCrack.u;
+      gl.uniformMatrix4fv(cu.uViewProj, false, viewProj);
+      gl.uniformMatrix4fv(cu.uModel, false, mCrack);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.albedoTex);
+      gl.uniform1i(cu.uAlbedoTex, 0);
+      gl.uniform1f(cu.uLayer, TEX.CRACK_0 + stage);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(this.crackVao);
       gl.drawArrays(gl.TRIANGLES, 0, 36);
+      gl.enable(gl.CULL_FACE);
+      gl.depthMask(true);
     }
     gl.bindVertexArray(null);
   }
 
-  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time) {
+  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0) {
     const gl = this.gl;
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -2400,9 +2801,57 @@ export class Renderer {
 
     const def = heldItem ? (BLOCKS[heldItem.id] || ITEMS[heldItem.id]) : null;
     const amb = 0.35 + 0.45 * sky.dayFactor;
+    const vmSunScale = Math.min(0.82, sky.sunIntensity * 0.54);
+    const vmAmbScale = 0.25 + 0.28 * sky.dayFactor;
 
+    const drawParts = (parts, baseMat, rimPow, glintRgb, glintStr) => {
+      gl.useProgram(this.progSolid.program);
+      const su = this.progSolid.u;
+      gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
+      gl.uniform3fv(su.uSunDir, [0.45, 0.72, 0.52]);
+      gl.uniform3fv(su.uCamPos, [0, 0, 0]);
+      gl.uniform1f(su.uFogStart, 9000.0);
+      gl.uniform1f(su.uFogEnd, 9999.0);
+      gl.uniform1f(su.uRimPower, rimPow);
+      gl.uniform1f(su.uAlpha, 1.0);
+      if (su.uNightVision) gl.uniform1f(su.uNightVision, 0.0);
+      if (su.uGlintColor) gl.uniform3fv(su.uGlintColor, glintRgb || [0.75, 0.52, 0.99]);
+      if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, glintStr || 0.0);
+      if (su.uTime) gl.uniform1f(su.uTime, time);
+      gl.bindVertexArray(this.cubeVao);
+
+      for (const part of parts) {
+        let m = M4.translate(M4.create(), baseMat, ...part.pos);
+        if (part.rotZ) m = M4.rotateZ(m, m, part.rotZ);
+        if (part.rotY) m = M4.rotateY(m, m, part.rotY);
+        if (part.rotX) m = M4.rotateX(m, m, part.rotX);
+        m = M4.scale(m, m, ...part.scale);
+        gl.uniformMatrix4fv(su.uModel, false, m);
+        gl.uniform1f(su.uEmissive, part.em || 0.0);
+        gl.uniform3fv(su.uSkyHorizon, [
+          sky.skyHorizon[0] * part.col[0],
+          sky.skyHorizon[1] * part.col[1],
+          sky.skyHorizon[2] * part.col[2],
+        ]);
+        gl.uniform3fv(su.uSunColor, [
+          sky.sunColor[0] * vmSunScale * part.col[0],
+          sky.sunColor[1] * vmSunScale * part.col[1],
+          sky.sunColor[2] * vmSunScale * part.col[2],
+        ]);
+        gl.uniform3fv(su.uAmbient, [vmAmbScale * part.col[0], vmAmbScale * part.col[1], vmAmbScale * part.col[2]]);
+        gl.drawArrays(gl.TRIANGLES, 0, 36);
+      }
+      if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, 0.0);
+      gl.bindVertexArray(null);
+    };
+
+    const hexToRgb = (hex) => {
+      const n = parseInt((hex || '#d8dee9').slice(1), 16);
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
+
+    // 1. Right-Hand Main Held Block OR Sculpted 3D Tool/Weapon
     if (def && def.isBlock) {
-      // Render crisp 3D textured held block!
       if (this._vmCachedBlock !== def.id) {
         this._vmCachedBlock = def.id;
         const verts = [];
@@ -2444,96 +2893,145 @@ export class Renderer {
       gl.bindVertexArray(this.vmVao);
       gl.drawArrays(gl.TRIANGLES, 0, 36);
       gl.bindVertexArray(null);
-      return;
-    }
-
-    // Render sculpted 3D Tool, Ore Sonar Detector, Quarry Charge, or Hand!
-    const hexToRgb = (hex) => {
-      const n = parseInt((hex || '#d8dee9').slice(1), 16);
-      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-    };
-
-    const parts = [];
-    if (def && def.special === 'scanner') {
-      // Sculpted handheld Ore Sonar Detector with vivid cyan radar display & glowing ruby antenna!
-      parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.30, 0.10], col: [0.14, 0.20, 0.28] });
-      parts.push({ pos: [0, 0.03, 0.05], scale: [0.16, 0.16, 0.025], col: [0.05, 0.78, 0.92], em: 0.55 });
-      parts.push({ pos: [0, 0.03, 0.065], scale: [0.04, 0.04, 0.015], col: [0.95, 0.82, 0.22], em: 0.65 });
-      parts.push({ pos: [0.09, 0.22, 0], scale: [0.03, 0.18, 0.03], col: [0.68, 0.74, 0.80] });
-      parts.push({ pos: [0.09, 0.32, 0], scale: [0.055, 0.055, 0.055], col: [0.96, 0.16, 0.14], em: 0.45 });
-    } else if (def && def.special === 'excavator') {
-      // Bundled Quarry Mining Charge with glowing spark fuse!
-      parts.push({ pos: [-0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
-      parts.push({ pos: [0.0, 0.02, 0], scale: [0.08, 0.34, 0.08], col: [0.88, 0.24, 0.20] });
-      parts.push({ pos: [0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
-      parts.push({ pos: [0.0, 0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
-      parts.push({ pos: [0.0, -0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
-      parts.push({ pos: [0.03, 0.22, 0], scale: [0.055, 0.055, 0.055], col: [1.0, 0.72, 0.16], em: 1.8 });
-    } else if (def && def.toolType) {
-      const headCol = hexToRgb(def.color).map((v) => v * 0.74);
-      const accentCol = hexToRgb(def.accent).map((v) => v * 0.68);
-      const woodCol = [0.44, 0.27, 0.14];
-      const gripCol = [0.28, 0.17, 0.09];
-      // Handle + dark leather grip wrap + collar
-      parts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: woodCol });
-      parts.push({ pos: [0, -0.18, 0], scale: [0.068, 0.14, 0.068], col: gripCol });
-      parts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
-      if (def.toolType === 'pickaxe') {
-        parts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
-        parts.push({ pos: [-0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
-        parts.push({ pos: [0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
-      } else if (def.toolType === 'axe') {
-        parts.push({ pos: [0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
-        parts.push({ pos: [0.20, 0.19, 0], scale: [0.04, 0.24, 0.045], col: accentCol });
-      } else if (def.toolType === 'shovel') {
-        parts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
-      } else if (def.toolType === 'sword') {
-        parts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
-        parts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
-      }
     } else {
-      // Bare explorer forearm + tunic cuff + fist
-      parts.push({ pos: [0.02, -0.18, 0.04], scale: [0.16, 0.22, 0.16], col: [0.22, 0.44, 0.56] }); // Sleeve cuff
-      parts.push({ pos: [0.02, 0.04, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45] }); // Forearm & hand
+      const parts = [];
+      let customBase = null;
+      if (def && def.special === 'scanner') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.30, 0.10], col: [0.14, 0.20, 0.28] });
+        parts.push({ pos: [0, 0.03, 0.05], scale: [0.16, 0.16, 0.025], col: [0.05, 0.78, 0.92], em: 0.55 });
+        parts.push({ pos: [0, 0.03, 0.065], scale: [0.04, 0.04, 0.015], col: [0.95, 0.82, 0.22], em: 0.65 });
+        parts.push({ pos: [0.09, 0.22, 0], scale: [0.03, 0.18, 0.03], col: [0.68, 0.74, 0.80] });
+        parts.push({ pos: [0.09, 0.32, 0], scale: [0.055, 0.055, 0.055], col: [0.96, 0.16, 0.14], em: 0.45 });
+      } else if (def && def.special === 'excavator') {
+        parts.push({ pos: [-0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+        parts.push({ pos: [0.0, 0.02, 0], scale: [0.08, 0.34, 0.08], col: [0.88, 0.24, 0.20] });
+        parts.push({ pos: [0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+        parts.push({ pos: [0.0, 0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+        parts.push({ pos: [0.0, -0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+        parts.push({ pos: [0.03, 0.22, 0], scale: [0.055, 0.055, 0.055], col: [1.0, 0.72, 0.16], em: 1.8 });
+      } else if (def && def.special === 'flint_steel') {
+        // Curved steel C-striker + dark razor flint stone + glowing ember glint!
+        parts.push({ pos: [-0.07, 0.08, 0], scale: [0.055, 0.26, 0.055], col: [0.76, 0.80, 0.85] });
+        parts.push({ pos: [0.02, 0.20, 0], scale: [0.20, 0.055, 0.055], col: [0.76, 0.80, 0.85] });
+        parts.push({ pos: [0.02, -0.04, 0], scale: [0.20, 0.055, 0.055], col: [0.64, 0.68, 0.74] });
+        parts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26], rotZ: -0.25 });
+        parts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
+      } else if (def && def.special === 'xp_bottle') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: [0.66, 0.98, 0.32], em: 0.78 });
+        parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.80, 0.92, 0.98] });
+        parts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.62, 0.42, 0.24] });
+      } else if (def && def.potionEffect) {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: hexToRgb(def.color), em: 0.65 });
+        parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.82, 0.90, 0.96] });
+        parts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.58, 0.38, 0.22] });
+      } else if (heldItem && heldItem.id === ITEM.ENCHANTED_BOOK) {
+        parts.push({ pos: [0, 0.04, 0], scale: [0.28, 0.34, 0.08], col: [0.52, 0.22, 0.78] });
+        parts.push({ pos: [0.02, 0.04, 0], scale: [0.25, 0.30, 0.06], col: [0.94, 0.90, 0.78] });
+        parts.push({ pos: [0, 0.04, 0.045], scale: [0.29, 0.06, 0.02], col: [0.96, 0.78, 0.24], em: 0.35 });
+      } else if (def && def.toolType === 'shears') {
+        parts.push({ pos: [-0.07, -0.06, 0], scale: [0.08, 0.18, 0.05], col: [0.45, 0.48, 0.54], rotZ: 0.28 });
+        parts.push({ pos: [0.07, -0.06, 0], scale: [0.08, 0.18, 0.05], col: [0.45, 0.48, 0.54], rotZ: -0.28 });
+        parts.push({ pos: [-0.04, 0.15, 0.015], scale: [0.065, 0.32, 0.032], col: [0.82, 0.86, 0.92], rotZ: -0.18 });
+        parts.push({ pos: [0.04, 0.15, -0.015], scale: [0.065, 0.32, 0.032], col: [0.76, 0.80, 0.86], rotZ: 0.18 });
+      } else if (def && def.toolType === 'bow') {
+        const wood = [0.54, 0.34, 0.16];
+        parts.push({ pos: [0, 0.04, -0.08], scale: [0.055, 0.36, 0.055], col: wood });
+        parts.push({ pos: [0, 0.28, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: 0.55 });
+        parts.push({ pos: [0, -0.20, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: -0.55 });
+        parts.push({ pos: [0, 0.04, 0.07], scale: [0.016, 0.64, 0.016], col: [0.92, 0.90, 0.86] });
+        parts.push({ pos: [0.03, 0.05, -0.08], scale: [0.025, 0.025, 0.48], col: [0.66, 0.48, 0.26] }); // Notched arrow
+        parts.push({ pos: [0.03, 0.05, -0.32], scale: [0.05, 0.05, 0.08], col: [0.42, 0.46, 0.52] });
+      } else if (def && def.toolType === 'crossbow') {
+        const wood = [0.52, 0.33, 0.16];
+        const steel = [0.66, 0.72, 0.78];
+        parts.push({ pos: [0, 0.0, 0.0], scale: [0.08, 0.08, 0.54], col: wood });
+        parts.push({ pos: [0, 0.02, -0.22], scale: [0.48, 0.05, 0.065], col: steel });
+        parts.push({ pos: [-0.24, 0.02, -0.17], scale: [0.05, 0.05, 0.14], col: wood });
+        parts.push({ pos: [0.24, 0.02, -0.17], scale: [0.05, 0.05, 0.14], col: wood });
+        const pullZ = crossbowLoaded ? 0.08 : (-0.18 + crossbowCharge * 0.26);
+        parts.push({ pos: [0, 0.03, pullZ], scale: [0.44, 0.016, 0.016], col: [0.92, 0.90, 0.86] });
+        if (crossbowLoaded || crossbowCharge > 0.2) {
+          parts.push({ pos: [0, 0.06, -0.10 + (1 - (crossbowLoaded ? 1 : crossbowCharge)) * 0.12], scale: [0.035, 0.035, 0.46], col: [0.64, 0.44, 0.24] });
+          parts.push({ pos: [0, 0.06, -0.34], scale: [0.06, 0.06, 0.09], col: [0.42, 0.94, 1.0], em: crossbowLoaded ? 0.9 : 0.1 });
+        }
+        customBase = M4.identity(M4.create());
+        customBase = M4.translate(customBase, customBase, 0.38 + bobX, -0.36 - bobY + sw * 0.08, -0.82 - sw * 0.14);
+        customBase = M4.rotateY(customBase, customBase, -0.12);
+      } else if (def && def.toolType === 'shield') {
+        parts.push({ pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] });
+        parts.push({ pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] });
+        parts.push({ pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] });
+        customBase = M4.identity(M4.create());
+        if (shieldBlocking) {
+          customBase = M4.translate(customBase, customBase, 0.24 + bobX * 0.4, -0.18 - bobY * 0.4, -0.78);
+          customBase = M4.rotateY(customBase, customBase, -0.22);
+        } else {
+          customBase = M4.translate(customBase, customBase, 0.56 + bobX, -0.36 - bobY, -0.92);
+          customBase = M4.rotateY(customBase, customBase, -0.52);
+        }
+      } else if (def && def.toolType) {
+        const headCol = hexToRgb(def.color).map((v) => v * 0.78);
+        const accentCol = hexToRgb(def.accent).map((v) => v * 0.72);
+        const woodCol = [0.44, 0.27, 0.14];
+        const gripCol = [0.28, 0.17, 0.09];
+        parts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: woodCol });
+        parts.push({ pos: [0, -0.18, 0], scale: [0.068, 0.14, 0.068], col: gripCol });
+        parts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
+        if (def.toolType === 'pickaxe') {
+          parts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
+          parts.push({ pos: [-0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
+          parts.push({ pos: [0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
+        } else if (def.toolType === 'axe') {
+          parts.push({ pos: [0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
+          parts.push({ pos: [0.20, 0.19, 0], scale: [0.04, 0.24, 0.045], col: accentCol });
+        } else if (def.toolType === 'shovel') {
+          parts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
+        } else if (def.toolType === 'hoe') {
+          parts.push({ pos: [0.12, 0.25, 0], scale: [0.28, 0.07, 0.062], col: headCol });
+          parts.push({ pos: [0.23, 0.19, 0], scale: [0.065, 0.13, 0.056], col: accentCol });
+        } else if (def.toolType === 'sword') {
+          parts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
+          parts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
+        }
+      } else {
+        parts.push({ pos: [0.02, -0.18, 0.04], scale: [0.16, 0.22, 0.16], col: [0.22, 0.44, 0.56] });
+        parts.push({ pos: [0.02, 0.04, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45] });
+      }
+
+      let base = customBase;
+      if (!base) {
+        base = M4.identity(M4.create());
+        base = M4.translate(base, base, 0.56 + bobX - sw * 0.28, -0.44 - bobY + sw * 0.14, -0.98 - sw * 0.25);
+        base = M4.rotateY(base, base, -0.42 - sw * 0.35);
+        base = M4.rotateZ(base, base, 0.24 + sw * 0.45);
+        base = M4.rotateX(base, base, -0.25 - sw * 0.85);
+      }
+
+      const isEnch = Boolean(heldItem && (isItemEnchanted(heldItem) || heldItem.id === ITEM.ENCHANTED_BOOK));
+      const glintRgb = isEnch ? parseColorToRgb(getEnchantGlintColor(heldItem.id)) : null;
+      drawParts(parts, base, def && def.toolType ? 0.16 : 0.06, glintRgb, isEnch ? 0.85 : 0.0);
     }
 
-    let base = M4.identity(M4.create());
-    base = M4.translate(base, base, 0.56 + bobX - sw * 0.28, -0.44 - bobY + sw * 0.14, -0.98 - sw * 0.25);
-    base = M4.rotateY(base, base, -0.42 - sw * 0.35);
-    base = M4.rotateZ(base, base, 0.24 + sw * 0.45);
-    base = M4.rotateX(base, base, -0.25 - sw * 0.85);
-
-    gl.useProgram(this.progSolid.program);
-    const su = this.progSolid.u;
-    gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
-    gl.uniform3fv(su.uSunDir, [0.45, 0.72, 0.52]);
-    gl.uniform3fv(su.uCamPos, [0, 0, 0]);
-    gl.uniform1f(su.uFogStart, 9000.0);
-    gl.uniform1f(su.uFogEnd, 9999.0);
-    gl.uniform1f(su.uRimPower, def && def.toolType ? 0.14 : 0.05);
-    gl.uniform1f(su.uAlpha, 1.0);
-    gl.bindVertexArray(this.cubeVao);
-
-    const vmSunScale = Math.min(0.82, sky.sunIntensity * 0.54);
-    const vmAmbScale = 0.25 + 0.28 * sky.dayFactor;
-    for (const part of parts) {
-      let m = M4.translate(M4.create(), base, ...part.pos);
-      m = M4.scale(m, m, ...part.scale);
-      gl.uniformMatrix4fv(su.uModel, false, m);
-      gl.uniform1f(su.uEmissive, part.em || 0.0);
-      gl.uniform3fv(su.uSkyHorizon, [
-        sky.skyHorizon[0] * part.col[0],
-        sky.skyHorizon[1] * part.col[1],
-        sky.skyHorizon[2] * part.col[2],
-      ]);
-      gl.uniform3fv(su.uSunColor, [
-        sky.sunColor[0] * vmSunScale * part.col[0],
-        sky.sunColor[1] * vmSunScale * part.col[1],
-        sky.sunColor[2] * vmSunScale * part.col[2],
-      ]);
-      gl.uniform3fv(su.uAmbient, [vmAmbScale * part.col[0], vmAmbScale * part.col[1], vmAmbScale * part.col[2]]);
-      gl.drawArrays(gl.TRIANGLES, 0, 36);
+    // 2. Dedicated Left-Hand Off-Hand Shield rendered in 1st-Person (raises cleanly to block!)
+    if (offhandItem && offhandItem.id === ITEM.SHIELD) {
+      const shieldParts = [
+        { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] },
+        { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] },
+        { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] },
+      ];
+      let offBase = M4.identity(M4.create());
+      if (shieldBlocking) {
+        offBase = M4.translate(offBase, offBase, -0.28 - bobX * 0.35, -0.20 - bobY * 0.35, -0.78);
+        offBase = M4.rotateY(offBase, offBase, 0.24);
+        offBase = M4.rotateZ(offBase, offBase, -0.06);
+      } else {
+        offBase = M4.translate(offBase, offBase, -0.60 - bobX * 0.75, -0.42 - bobY * 0.75, -0.96);
+        offBase = M4.rotateY(offBase, offBase, 0.56);
+        offBase = M4.rotateZ(offBase, offBase, -0.10);
+      }
+      const offEnch = isItemEnchanted(offhandItem);
+      const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)) : null;
+      drawParts(shieldParts, offBase, 0.16, offGlint, offEnch ? 0.85 : 0.0);
     }
-    gl.bindVertexArray(null);
   }
 }

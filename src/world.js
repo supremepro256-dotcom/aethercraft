@@ -4,7 +4,7 @@
 
 import {
   B, BLOCKS, RENDER, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
-  isOpaqueBlock, getBlockLight,
+  isOpaqueBlock, getBlockLight, isFlammableBlock, isTorchBlock,
 } from './constants.js';
 import { hashCoords } from './noise.js';
 import { BIOME, BIOME_INFO, TerrainSampler } from './biomes.js';
@@ -25,6 +25,7 @@ export class Chunk {
     this.cz = cz;
     this.key = chunkKey(cx, cz);
     this.blocks = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
+    this.meta = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // stairs(0..3), water flow(0..8), melon stem(0..7), bed(0..3)
     this.light = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // high nibble = sky(0..15), low = block(0..15)
     this.biomeMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
     this.heightMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
@@ -49,13 +50,24 @@ export class World {
     this.structures = new StructureManager(seed, this.sampler);
     this.chunks = new Map();
     this.modifications = new Map(); // "wx,wy,wz" -> blockId (persisted player edits)
+    this.metaMods = new Map();      // "wx,wy,wz" -> metaByte (persisted orientation/flow/growth)
     this.chests = new Map();        // "wx,wy,wz" -> Array(27)
     this.furnaces = new Map();      // "wx,wy,wz" -> { input, fuel, output, burnTime, burnMax, progress }
-    this.saplings = new Map();      // "wx,wy,wz" -> growTimer
+    this.saplings = new Map();      // "wx,wy,wz" -> { timer, cherry }
+    this.fireBlocks = new Map();    // "wx,wy,wz" -> { age, burnTimer }
+    this.melonStems = new Map();    // "wx,wy,wz" -> { timer }
+    this.fluidQueue = [];           // [wx, wy, wz] active flowing water cells
+    this._fluidPending = new Set();
+    this._fluidTimer = 0;
+    this._fireTimer = 0;
+    this._melonTimer = 0;
     this.discoveredStructures = new Set();
     this.droppedItems = [];         // physical 3D collectable item drops (death drops & loot)
+    this.xpOrbs = [];               // physical 3D collectable glowing XP orbs
+    this.projectiles = [];          // flying 3D arrows & thrown XP bottles
     this.deathPoint = null;         // last player death coordinates { x, y, z }
     this.onChunkModified = null;
+    this.onIgniteTNT = null;
   }
 
   getChunk(cx, cz) {
@@ -71,6 +83,52 @@ export class World {
     const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
     const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
     return ch.blocks[bIdx(lx, wy, lz)];
+  }
+
+  getMeta(wx, wy, wz) {
+    if (wy < 0 || wy >= CHUNK_HEIGHT) return 0;
+    const cx = Math.floor(wx / CHUNK_SIZE);
+    const cz = Math.floor(wz / CHUNK_SIZE);
+    const ch = this.chunks.get(chunkKey(cx, cz));
+    if (!ch) return 0;
+    const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    return ch.meta[bIdx(lx, wy, lz)];
+  }
+
+  setMeta(wx, wy, wz, val, recordMod = true) {
+    if (wy <= 0 || wy >= CHUNK_HEIGHT - 1) return false;
+    const cx = Math.floor(wx / CHUNK_SIZE);
+    const cz = Math.floor(wz / CHUNK_SIZE);
+    const ch = this.chunks.get(chunkKey(cx, cz));
+    if (!ch) return false;
+    const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const idx = bIdx(lx, wy, lz);
+    const nv = val & 255;
+    if (ch.meta[idx] === nv) return false;
+    ch.meta[idx] = nv;
+    if (recordMod) {
+      const k = `${wx},${wy},${wz}`;
+      if (nv !== 0) this.metaMods.set(k, nv);
+      else this.metaMods.delete(k);
+    }
+    this._markDirtyAround(cx, cz, lx, lz, false);
+    return true;
+  }
+
+  _enqueueFluid(wx, wy, wz) {
+    if (wy <= 0 || wy >= CHUNK_HEIGHT - 1) return;
+    const k = `${wx},${wy},${wz}`;
+    if (this._fluidPending.has(k)) return;
+    this._fluidPending.add(k);
+    this.fluidQueue.push([wx, wy, wz]);
+  }
+
+  _isWaterReplaceable(bid) {
+    return bid === B.AIR || bid === B.TALL_GRASS || bid === B.FLOWER_RED ||
+      bid === B.FLOWER_YELLOW || bid === B.FLOWER_BLUE || bid === B.DEAD_BUSH ||
+      bid === B.FIRE || bid === B.COBWEB || isTorchBlock(bid);
   }
 
   getLightPacked(wx, wy, wz) {
@@ -97,7 +155,7 @@ export class World {
     return this.sampler.sampleColumn(wx, wz).info;
   }
 
-  setBlock(wx, wy, wz, id, recordMod = true) {
+  setBlock(wx, wy, wz, id, recordMod = true, metaVal = 0) {
     if (wy <= 0 || wy >= CHUNK_HEIGHT - 1) return false;
     const cx = Math.floor(wx / CHUNK_SIZE);
     const cz = Math.floor(wz / CHUNK_SIZE);
@@ -105,14 +163,20 @@ export class World {
     if (!ch) return false;
     const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
     const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-    const old = ch.blocks[bIdx(lx, wy, lz)];
-    if (old === id) return false;
-    ch.blocks[bIdx(lx, wy, lz)] = id;
+    const idx = bIdx(lx, wy, lz);
+    const old = ch.blocks[idx];
+    const oldMeta = ch.meta[idx];
+    const nv = metaVal & 255;
+    if (old === id && oldMeta === nv) return false;
+    ch.blocks[idx] = id;
+    ch.meta[idx] = nv;
+    const posKey = `${wx},${wy},${wz}`;
     if (recordMod) {
-      this.modifications.set(`${wx},${wy},${wz}`, id);
+      this.modifications.set(posKey, id);
+      if (nv !== 0) this.metaMods.set(posKey, nv);
+      else this.metaMods.delete(posKey);
     }
 
-    const posKey = `${wx},${wy},${wz}`;
     if (id === B.CHEST && !this.chests.has(posKey)) {
       this.chests.set(posKey, new Array(27).fill(null));
     } else if (old === B.CHEST && id !== B.CHEST) {
@@ -123,10 +187,32 @@ export class World {
     } else if ((old === B.FURNACE || old === B.FURNACE_LIT) && id !== B.FURNACE && id !== B.FURNACE_LIT) {
       this.furnaces.delete(posKey);
     }
-    if (id === B.SAPLING) {
-      this.saplings.set(posKey, 18 + Math.random() * 14);
-    } else if (old === B.SAPLING) {
+    if (id === B.SAPLING || id === B.CHERRY_SAPLING) {
+      this.saplings.set(posKey, { timer: 16 + Math.random() * 14, cherry: id === B.CHERRY_SAPLING });
+    } else if (old === B.SAPLING || old === B.CHERRY_SAPLING) {
       this.saplings.delete(posKey);
+    }
+    if (id === B.FIRE) {
+      this.fireBlocks.set(posKey, { age: 0, burnTimer: 0 });
+    } else if (old === B.FIRE) {
+      this.fireBlocks.delete(posKey);
+    }
+    if (id === B.MELON_STEM) {
+      if (!this.melonStems.has(posKey)) this.melonStems.set(posKey, { timer: 0 });
+    } else if (old === B.MELON_STEM) {
+      this.melonStems.delete(posKey);
+    }
+
+    // Flowing water trigger whenever water is placed, removed, or an adjacent block is mined/opened!
+    if (id === B.WATER) {
+      this._enqueueFluid(wx, wy, wz);
+    }
+    if (old !== id) {
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.WATER) {
+          this._enqueueFluid(wx + dx, wy + dy, wz + dz);
+        }
+      }
     }
 
     // Mark this chunk and adjacent boundary chunks dirty for light + mesh rebuild
@@ -351,13 +437,25 @@ export class World {
       }
     });
 
-    // 4. Re-apply any saved player block modifications inside this chunk
+    // 4. Re-apply any saved player block modifications and metadata inside this chunk
     if (this.modifications.size > 0) {
       for (const [k, bid] of this.modifications) {
         const parts = k.split(',');
         const wx = parts[0] | 0, wy = parts[1] | 0, wz = parts[2] | 0;
         if (wx >= baseX && wx < baseX + CHUNK_SIZE && wz >= baseZ && wz < baseZ + CHUNK_SIZE && wy >= 0 && wy < CHUNK_HEIGHT) {
-          blocks[bIdx(wx - baseX, wy, wz - baseZ)] = bid;
+          const idx = bIdx(wx - baseX, wy, wz - baseZ);
+          blocks[idx] = bid;
+          if (bid === B.FIRE && !this.fireBlocks.has(k)) this.fireBlocks.set(k, { age: 0, burnTimer: 0 });
+          if (bid === B.MELON_STEM && !this.melonStems.has(k)) this.melonStems.set(k, { timer: 0 });
+        }
+      }
+    }
+    if (this.metaMods.size > 0) {
+      for (const [k, mv] of this.metaMods) {
+        const parts = k.split(',');
+        const wx = parts[0] | 0, wy = parts[1] | 0, wz = parts[2] | 0;
+        if (wx >= baseX && wx < baseX + CHUNK_SIZE && wz >= baseZ && wz < baseZ + CHUNK_SIZE && wy >= 0 && wy < CHUNK_HEIGHT) {
+          ch.meta[bIdx(wx - baseX, wy, wz - baseZ)] = mv;
         }
       }
     }
@@ -372,6 +470,47 @@ export class World {
       if (nb) nb.dirtyMesh = true;
     }
     return ch;
+  }
+
+  _stampCherryTree(setT, tx, baseY, tz, h, leanX, leanZ) {
+    // Authentic Minecraft Cherry Blossom Tree: forked angled boughs + lush multi-tiered pink petal clouds!
+    const splitY = Math.max(2, Math.floor(h * 0.52));
+    for (let y = 0; y <= splitY; y++) {
+      setT(tx, baseY + y, tz, B.SAKURA_LOG, true);
+    }
+    // Primary curved bough
+    const bx1 = tx + leanX * 2;
+    const bz1 = tz + leanZ;
+    for (let y = splitY; y < h; y++) {
+      const ox = y >= splitY + 1 ? leanX * Math.min(2, y - splitY) : 0;
+      const oz = y >= splitY + 2 ? leanZ : 0;
+      setT(tx + ox, baseY + y, tz + oz, B.SAKURA_LOG, true);
+    }
+    // Secondary counter-branch
+    const bx2 = tx - leanX;
+    const bz2 = tz - leanZ;
+    setT(bx2, baseY + splitY + 1, bz2, B.SAKURA_LOG, true);
+    setT(bx2 - leanX, baseY + splitY + 2, bz2, B.SAKURA_LOG, true);
+
+    const stampPetalCloud = (cxT, cyT, czT, maxRad) => {
+      for (let dy = -1; dy <= 2; dy++) {
+        const rad = dy === 2 ? Math.max(1, maxRad - 2) : (dy === -1 ? maxRad - 1 : maxRad);
+        for (let dx = -rad; dx <= rad; dx++) {
+          for (let dz = -rad; dz <= rad; dz++) {
+            const d2 = dx * dx + dz * dz;
+            if (d2 <= rad * rad + 1) {
+              setT(cxT + dx, cyT + dy, czT + dz, B.SAKURA_LEAVES);
+              // Hanging blossom fringes along canopy perimeter
+              if (dy === -1 && d2 >= (rad - 1) * (rad - 1) && ((cxT + dx + czT + dz) & 3) === 0) {
+                setT(cxT + dx, cyT - 2, czT + dz, B.SAKURA_LEAVES);
+              }
+            }
+          }
+        }
+      }
+    };
+    stampPetalCloud(bx1, baseY + h, bz1, 3);
+    stampPetalCloud(bx2 - leanX, baseY + splitY + 3, bz2, 2);
   }
 
   _stampTrees(cx, cz, blocks) {
@@ -390,6 +529,20 @@ export class World {
     };
 
     const nearbyStructs = this.structures.getNearbyStructures(minX + 8, minZ + 8, 1);
+
+    // Guarantee two picturesque Cherry Blossom trees right near the starting valley overlooking spawn!
+    const landmarkCherries = [
+      { tx: -16, tz: 13, h: 6, lx: 1, lz: 0 },
+      { tx: 16, tz: -17, h: 5, lx: -1, lz: 1 },
+    ];
+    for (const lc of landmarkCherries) {
+      if (lc.tx >= minX - 6 && lc.tx <= maxX + 6 && lc.tz >= minZ - 6 && lc.tz <= maxZ + 6) {
+        const col = this.sampler.sampleColumn(lc.tx, lc.tz);
+        if (col.height >= SEA_LEVEL + 1 && col.height < 74) {
+          this._stampCherryTree(setT, lc.tx, col.height + 1, lc.tz, lc.h, lc.lx, lc.lz);
+        }
+      }
+    }
 
     const cell = 5;
     const cMinX = Math.floor((minX - 6) / cell);
@@ -433,7 +586,11 @@ export class World {
 
         const baseY = col.height + 1;
         const varH = Math.floor(hashCoords(this.seed, gx, gz, 619) * 3);
-        const kind = isOasisPalm ? 'palm' : col.info.treeKind;
+        let kind = isOasisPalm ? 'palm' : col.info.treeKind;
+        // Scatter scenic Cherry Blossom trees through Meadows as well as dense Sakura Groves!
+        if (kind === 'oak' && col.biomeId === BIOME.MEADOW && hashCoords(this.seed, gx, gz, 647) > 0.84) {
+          kind = 'sakura';
+        }
 
         if (kind === 'palm') {
           // Graceful curving Desert Oasis Date Palm!
@@ -522,20 +679,8 @@ export class World {
         } else if (kind === 'sakura') {
           const h = 5 + varH;
           const leanX = hashCoords(this.seed, gx, gz, 631) > 0.5 ? 1 : -1;
-          for (let y = 0; y < h; y++) {
-            setT(tx + (y >= h - 2 ? leanX : 0), baseY + y, tz, B.SAKURA_LOG, true);
-          }
-          const cxT = tx + leanX;
-          for (let dy = -1; dy <= 2; dy++) {
-            const rad = dy === 2 ? 1 : dy === -1 ? 2 : 3;
-            for (let dx = -rad; dx <= rad; dx++) {
-              for (let dz = -rad; dz <= rad; dz++) {
-                if (dx * dx + dz * dz <= rad * rad + 1) {
-                  setT(cxT + dx, baseY + h + dy - 1, tz + dz, B.SAKURA_LEAVES);
-                }
-              }
-            }
-          }
+          const leanZ = hashCoords(this.seed, gx, gz, 637) > 0.5 ? 1 : -1;
+          this._stampCherryTree(setT, tx, baseY, tz, h, leanX, leanZ);
         } else if (kind === 'jungle') {
           const h = 7 + varH * 2;
           for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.JUNGLE_LOG, true);
@@ -569,13 +714,20 @@ export class World {
     }
   }
 
-  // Grow a planted sapling into a full oak/sakura/swamp tree
-  growSapling(wx, wy, wz) {
+  // Grow a planted sapling into a full oak, forked cherry blossom, or swamp cypress tree
+  growSapling(wx, wy, wz, forceCherry = false) {
     const bio = this.getBiomeAt(wx, wz);
-    const isSakura = bio.id === BIOME.SAKURA;
+    const isSakura = forceCherry || bio.id === BIOME.SAKURA;
+    if (isSakura) {
+      const setWorldBlock = (bx, by, bz, id, overwrite = false) => {
+        if (overwrite || this.getBlock(bx, by, bz) === B.AIR) this.setBlock(bx, by, bz, id);
+      };
+      this._stampCherryTree(setWorldBlock, wx, wy, wz, 6, Math.random() > 0.5 ? 1 : -1, Math.random() > 0.5 ? 1 : -1);
+      return;
+    }
     const isSwamp = bio.id === BIOME.SWAMP;
-    const logB = isSakura ? B.SAKURA_LOG : (isSwamp ? B.SWAMP_LOG : B.OAK_LOG);
-    const leafB = isSakura ? B.SAKURA_LEAVES : (isSwamp ? B.SWAMP_LEAVES : B.OAK_LEAVES);
+    const logB = isSwamp ? B.SWAMP_LOG : B.OAK_LOG;
+    const leafB = isSwamp ? B.SWAMP_LEAVES : B.OAK_LEAVES;
     const h = 5;
     for (let y = 0; y < h; y++) this.setBlock(wx, wy + y, wz, logB);
     for (let dy = -1; dy <= 2; dy++) {
@@ -586,6 +738,216 @@ export class World {
           if (this.getBlock(wx + dx, wy + h + dy - 1, wz + dz) === B.AIR) {
             this.setBlock(wx + dx, wy + h + dy - 1, wz + dz, leafB);
           }
+        }
+      }
+    }
+  }
+
+  // Live world simulation tick: flowing water, fire spread & burnout, and watermelon stem growth!
+  tickWorld(dt) {
+    this._tickFluids(dt);
+    this._tickFire(dt);
+    this._tickMelons(dt);
+  }
+
+  _tickFluids(dt) {
+    if (this.fluidQueue.length === 0) return;
+    this._fluidTimer += dt;
+    if (this._fluidTimer < 0.16) return;
+    this._fluidTimer = 0;
+
+    const batch = this.fluidQueue.splice(0, 64);
+    for (let i = 0; i < batch.length; i++) {
+      const [wx, wy, wz] = batch[i];
+      this._fluidPending.delete(`${wx},${wy},${wz}`);
+      if (this.getBlock(wx, wy, wz) !== B.WATER) continue;
+      const meta = this.getMeta(wx, wy, wz);
+
+      // 1. Validate flowing/falling water still has a supply; otherwise recede!
+      if (meta === 8) {
+        if (this.getBlock(wx, wy + 1, wz) !== B.WATER) {
+          this.setBlock(wx, wy, wz, B.AIR, true, 0);
+          continue;
+        }
+      } else if (meta >= 1 && meta <= 7) {
+        let minNb = 99;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (this.getBlock(wx + dx, wy, wz + dz) === B.WATER) {
+            const nm = this.getMeta(wx + dx, wy, wz + dz);
+            const eff = nm === 8 ? 0 : nm;
+            if (eff < minNb) minNb = eff;
+          }
+        }
+        const expected = minNb + 1;
+        if (expected > 7) {
+          this.setBlock(wx, wy, wz, B.AIR, true, 0);
+          continue;
+        }
+        if (expected > meta) {
+          this.setMeta(wx, wy, wz, expected, true);
+          this._enqueueFluid(wx, wy, wz);
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.WATER) {
+              this._enqueueFluid(wx + dx, wy + dy, wz + dz);
+            }
+          }
+          continue;
+        }
+      }
+
+      // 2. Cascade straight downward into open air/replaceable blocks as falling water (meta=8)
+      const below = wy > 1 ? this.getBlock(wx, wy - 1, wz) : B.BEDROCK;
+      let flowedDown = false;
+      if (wy > 1 && this._isWaterReplaceable(below)) {
+        this.setBlock(wx, wy - 1, wz, B.WATER, true, 8);
+        flowedDown = true;
+      } else if (wy > 1 && below === B.WATER && this.getMeta(wx, wy - 1, wz) !== 0 && this.getMeta(wx, wy - 1, wz) !== 8) {
+        this.setMeta(wx, wy - 1, wz, 8, true);
+        this._enqueueFluid(wx, wy - 1, wz);
+      }
+
+      // 3. Spill sideways! Source blocks (meta=0) ALWAYS spill sideways when a side wall is mined;
+      //    flowing/falling water spills horizontally once supported below!
+      const canSpreadHorizontal = (meta === 0) ||
+        (meta === 8 && below !== B.AIR && below !== B.WATER) ||
+        (meta >= 1 && meta < 7 && !flowedDown && below !== B.WATER);
+      if (canSpreadHorizontal) {
+        const nextMeta = (meta === 0 || meta === 8) ? 1 : (meta + 1);
+        if (nextMeta <= 7) {
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = wx + dx, nz = wz + dz;
+            const nb = this.getBlock(nx, wy, nz);
+            if (this._isWaterReplaceable(nb)) {
+              this.setBlock(nx, wy, nz, B.WATER, true, nextMeta);
+            } else if (nb === B.WATER) {
+              const nm = this.getMeta(nx, wy, nz);
+              if (nm > nextMeta && nm !== 8) {
+                this.setMeta(nx, wy, nz, nextMeta, true);
+                this._enqueueFluid(nx, wy, nz);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _tickFire(dt) {
+    if (this.fireBlocks.size === 0) return;
+    this._fireTimer += dt;
+    if (this._fireTimer < 0.45) return;
+    const stepDt = this._fireTimer;
+    this._fireTimer = 0;
+
+    const entries = Array.from(this.fireBlocks.entries());
+    for (let i = 0; i < entries.length; i++) {
+      const [key, state] = entries[i];
+      const [wx, wy, wz] = key.split(',').map(Number);
+      if (this.getBlock(wx, wy, wz) !== B.FIRE) {
+        this.fireBlocks.delete(key);
+        continue;
+      }
+
+      // Extinguish immediately if touching water
+      let nearWater = false;
+      let hasFlammableNeighbor = false;
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nb = this.getBlock(wx + dx, wy + dy, wz + dz);
+        if (nb === B.WATER) { nearWater = true; break; }
+        if (nb === B.TNT && this.onIgniteTNT) {
+          this.onIgniteTNT(wx + dx, wy + dy, wz + dz);
+        }
+        if (isFlammableBlock(nb)) hasFlammableNeighbor = true;
+      }
+      if (nearWater) {
+        this.setBlock(wx, wy, wz, B.AIR, true);
+        continue;
+      }
+
+      const below = this.getBlock(wx, wy - 1, wz);
+      const eternal = below === B.NETHERRACK;
+      state.age += stepDt;
+
+      // Spread fire realistically onto nearby flammable trees, planks, wool, and TNT
+      if (this.fireBlocks.size < 96 && Math.random() < (hasFlammableNeighbor ? 0.42 : 0.14)) {
+        const sx = wx + Math.floor(Math.random() * 3) - 1;
+        const sy = wy + Math.floor(Math.random() * 4) - 1; // spreads upward through canopies!
+        const sz = wz + Math.floor(Math.random() * 3) - 1;
+        const target = this.getBlock(sx, sy, sz);
+        if (target === B.TNT && this.onIgniteTNT) {
+          this.onIgniteTNT(sx, sy, sz);
+        } else if (target === B.AIR) {
+          let touchFuel = false;
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            if (isFlammableBlock(this.getBlock(sx + dx, sy + dy, sz + dz))) { touchFuel = true; break; }
+          }
+          if (touchFuel) this.setBlock(sx, sy, sz, B.FIRE, true);
+        }
+      }
+
+      // Consume adjacent flammable wood/leaves/wool over time just like Minecraft!
+      if (hasFlammableNeighbor && state.age > 2.2 && Math.random() < 0.24) {
+        const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+        const [dx, dy, dz] = dirs[Math.floor(Math.random() * dirs.length)];
+        const nb = this.getBlock(wx + dx, wy + dy, wz + dz);
+        if (nb === B.TNT && this.onIgniteTNT) {
+          this.onIgniteTNT(wx + dx, wy + dy, wz + dz);
+        } else if (isFlammableBlock(nb)) {
+          this.setBlock(wx + dx, wy + dy, wz + dz, Math.random() < 0.55 ? B.FIRE : B.AIR, true);
+        }
+      }
+
+      // Burn out naturally when fuel runs out (unless burning on Netherrack)
+      const maxLife = hasFlammableNeighbor ? 14.0 : 4.2;
+      if (!eternal && state.age > maxLife) {
+        this.setBlock(wx, wy, wz, B.AIR, true);
+      }
+    }
+  }
+
+  _tickMelons(dt) {
+    if (this.melonStems.size === 0) return;
+    this._melonTimer += dt;
+    if (this._melonTimer < 1.2) return;
+    const stepDt = this._melonTimer;
+    this._melonTimer = 0;
+
+    const entries = Array.from(this.melonStems.entries());
+    for (let i = 0; i < entries.length; i++) {
+      const [key, state] = entries[i];
+      const [wx, wy, wz] = key.split(',').map(Number);
+      if (this.getBlock(wx, wy, wz) !== B.MELON_STEM) {
+        this.melonStems.delete(key);
+        continue;
+      }
+      if (this.getBlock(wx, wy - 1, wz) !== B.FARMLAND) {
+        this.setBlock(wx, wy, wz, B.AIR, true);
+        continue;
+      }
+      state.timer += stepDt;
+      const stage = this.getMeta(wx, wy, wz);
+      if (stage < 7) {
+        if (state.timer >= 4.0) {
+          state.timer = 0;
+          this.setMeta(wx, wy, wz, stage + 1, true);
+        }
+      } else if (state.timer >= 5.5) {
+        // Mature stem (meta 7): check if an adjacent Melon already exists; if not, fruit onto adjacent Dirt/Grass/Farmland!
+        state.timer = 0;
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        let alreadyHasMelon = false;
+        const validSpots = [];
+        for (const [dx, dz] of dirs) {
+          const nb = this.getBlock(wx + dx, wy, wz + dz);
+          if (nb === B.MELON) { alreadyHasMelon = true; break; }
+          const soil = this.getBlock(wx + dx, wy - 1, wz + dz);
+          if (nb === B.AIR && (soil === B.DIRT || soil === B.GRASS || soil === B.FARMLAND)) {
+            validSpots.push([wx + dx, wy, wz + dz]);
+          }
+        }
+        if (!alreadyHasMelon && validSpots.length > 0) {
+          const pick = validSpots[Math.floor(Math.random() * validSpots.length)];
+          this.setBlock(pick[0], pick[1], pick[2], B.MELON, true);
         }
       }
     }
@@ -785,6 +1147,26 @@ export class World {
       return this.getLightPacked(wx, wy, wz);
     };
 
+    const getM = (wx, wy, wz) => {
+      if (wy < 0 || wy >= CHUNK_HEIGHT) return 0;
+      const lx = wx - baseX;
+      const lz = wz - baseZ;
+      if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) return ch.meta[bIdx(lx, wy, lz)];
+      if (lx === -1 && lz >= 0 && lz < 16) return nbNegX ? nbNegX.meta[bIdx(15, wy, lz)] : 0;
+      if (lx === 16 && lz >= 0 && lz < 16) return nbPosX ? nbPosX.meta[bIdx(0, wy, lz)] : 0;
+      if (lz === -1 && lx >= 0 && lx < 16) return nbNegZ ? nbNegZ.meta[bIdx(lx, wy, 15)] : 0;
+      if (lz === 16 && lx >= 0 && lx < 16) return nbPosZ ? nbPosZ.meta[bIdx(lx, wy, 0)] : 0;
+      return this.getMeta(wx, wy, wz);
+    };
+
+    const waterTopOffset = (wx, wy, wz) => {
+      if (getB(wx, wy + 1, wz) === B.WATER) return 0.0;
+      const m = getM(wx, wy, wz);
+      if (m === 8) return 0.0;
+      if (m >= 1 && m <= 7) return -(0.12 + m * 0.105);
+      return -0.12;
+    };
+
     const isOccluding = (wx, wy, wz) => {
       const id = getB(wx, wy, wz);
       const d = BLOCKS[id];
@@ -935,18 +1317,109 @@ export class World {
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const fl = def.wind ? 1.0 : 0.0;
+            const stemH = id === B.MELON_STEM ? (0.32 + Math.min(7, ch.meta[bIdx(lx, y, lz)]) * 0.095) : 1.0;
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.92, 0.78, 0.78, 0.92];
             const sk = [sky, sky, sky, sky];
             const bl = [blk, blk, blk, blk];
-            const a = [wx + 0.12, y + 1.0, wz + 0.12], b = [wx + 0.12, y, wz + 0.12];
-            const c = [wx + 0.88, y, wz + 0.88], d = [wx + 0.88, y + 1.0, wz + 0.88];
-            const e = [wx + 0.88, y + 1.0, wz + 0.12], f = [wx + 0.88, y, wz + 0.12];
-            const g = [wx + 0.12, y, wz + 0.88], h = [wx + 0.12, y + 1.0, wz + 0.88];
+            const a = [wx + 0.12, y + stemH, wz + 0.12], b = [wx + 0.12, y, wz + 0.12];
+            const c = [wx + 0.88, y, wz + 0.88], d = [wx + 0.88, y + stemH, wz + 0.88];
+            const e = [wx + 0.88, y + stemH, wz + 0.12], f = [wx + 0.88, y, wz + 0.12];
+            const g = [wx + 0.12, y, wz + 0.88], h = [wx + 0.12, y + stemH, wz + 0.88];
             pushQuad(opaque, a, b, c, d, [0.7, 0.4, -0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
             pushQuad(opaque, d, c, b, a, [-0.7, 0.4, 0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
             pushQuad(opaque, e, f, g, h, [-0.7, 0.4, -0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
             pushQuad(opaque, h, g, f, e, [0.7, 0.4, 0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
+            continue;
+          }
+
+          if (def.render === RENDER.STAIR) {
+            // Directional 3D Stepped Staircase — strictly locked to chunk.meta (0=N -Z, 1=E +X, 2=S +Z, 3=W -X) so orientation NEVER flips!
+            const lp = getL(wx, y + 1, wz);
+            const lpSelf = getL(wx, y, wz);
+            const sky = Math.max((lp >> 4) / 15, (lpSelf >> 4) / 15);
+            const blk = Math.max((lp & 15) / 15, (lpSelf & 15) / 15);
+            const facing = ch.meta[bIdx(lx, y, lz)] & 3;
+            const tex = def.texSide;
+            // Full lower half slab (y..y+0.5)
+            pushBox(opaque, wx, y, wz, wx + 1, y + 0.5, wz + 1, tex, sky, blk, 0, white);
+            // Upper ascending step (y+0.5..y+1.0) on the side matching facing direction!
+            if (facing === 0) {
+              pushBox(opaque, wx, y + 0.5, wz, wx + 1, y + 1.0, wz + 0.5, tex, sky, blk, 0, white);
+            } else if (facing === 1) {
+              pushBox(opaque, wx + 0.5, y + 0.5, wz, wx + 1, y + 1.0, wz + 1, tex, sky, blk, 0, white);
+            } else if (facing === 2) {
+              pushBox(opaque, wx, y + 0.5, wz + 0.5, wx + 1, y + 1.0, wz + 1, tex, sky, blk, 0, white);
+            } else {
+              pushBox(opaque, wx, y + 0.5, wz, wx + 0.5, y + 1.0, wz + 1, tex, sky, blk, 0, white);
+            }
+            continue;
+          }
+
+          if (def.render === RENDER.BED) {
+            // Cozy 2-Block-Long Minecraft Bed (oak corner legs + timber frame + crimson quilt & pillow top)
+            const lp = getL(wx, y + 1, wz);
+            const sky = Math.max((lp >> 4) / 15, (getL(wx, y, wz) >> 4) / 15);
+            const blk = Math.max((lp & 15) / 15, (getL(wx, y, wz) & 15) / 15);
+            const facing = ch.meta[bIdx(lx, y, lz)] & 3;
+            // 4 oak bed legs (0..0.18)
+            const legTex = BLOCKS[B.OAK_PLANKS].texSide;
+            pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.18, y + 0.18, wz + 0.18, legTex, sky, blk, 0, white);
+            pushBox(opaque, wx + 0.82, y, wz + 0.02, wx + 0.98, y + 0.18, wz + 0.18, legTex, sky, blk, 0, white);
+            pushBox(opaque, wx + 0.02, y, wz + 0.82, wx + 0.18, y + 0.18, wz + 0.98, legTex, sky, blk, 0, white);
+            pushBox(opaque, wx + 0.82, y, wz + 0.82, wx + 0.98, y + 0.18, wz + 0.98, legTex, sky, blk, 0, white);
+            // Mattress & quilt body (y+0.18..y+0.56) with rotated top quilt/pillow UV!
+            const ones = [1, 1, 1, 1], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
+            const rotUVs = [
+              [[0, 0], [0, 1], [1, 1], [1, 0]], // 0: North (-Z head)
+              [[0, 1], [1, 1], [1, 0], [0, 0]], // 1: East (+X head)
+              [[1, 1], [1, 0], [0, 0], [0, 1]], // 2: South (+Z head)
+              [[1, 0], [0, 0], [0, 1], [1, 1]], // 3: West (-X head)
+            ][facing];
+            const y0 = y + 0.18, y1 = y + 0.56;
+            pushQuad(opaque, [wx, y1, wz], [wx, y1, wz + 1], [wx + 1, y1, wz + 1], [wx + 1, y1, wz], [0, 1, 0], rotUVs, def.texTop, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx, y0, wz + 1], [wx, y0, wz], [wx + 1, y0, wz], [wx + 1, y0, wz + 1], [0, -1, 0], [[0, 0], [0, 1], [1, 1], [1, 0]], def.texBottom, ones, sk, bl, 0, white);
+            const sUV = [[0, 0], [0, 0.72], [1, 0.72], [1, 0]];
+            pushQuad(opaque, [wx + 1, y1, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, y0, wz], [wx + 1, y1, wz], [1, 0, 0], sUV, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx, y1, wz], [wx, y0, wz], [wx, y0, wz + 1], [wx, y1, wz + 1], [-1, 0, 0], sUV, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx, y1, wz + 1], [wx, y0, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, y1, wz + 1], [0, 0, 1], sUV, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx + 1, y1, wz], [wx + 1, y0, wz], [wx, y0, wz], [wx, y1, wz], [0, 0, -1], sUV, def.texSide, ones, sk, bl, 0, white);
+            continue;
+          }
+
+          if (def.render === RENDER.FIRE) {
+            // Luminous roaring Minecraft multi-plane fire!
+            const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+            const ones = [1, 1, 1, 1], sk = [1, 1, 1, 1], bl = [1, 1, 1, 1];
+            const fl = 2.0; // emissive flame glow
+            const x0 = wx + 0.08, x1 = wx + 0.92, z0 = wz + 0.08, z1 = wz + 0.92;
+            const y0 = y, y1 = y + 1.05;
+            // Diagonal inner cross flames
+            pushQuad(opaque, [x0, y1, z0], [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [0, 1, 0], uvs, def.texSide, ones, sk, bl, fl, white);
+            pushQuad(opaque, [x1, y1, z1], [x1, y0, z1], [x0, y0, z0], [x0, y1, z0], [0, 1, 0], uvs, def.texSide, ones, sk, bl, fl, white);
+            pushQuad(opaque, [x1, y1, z0], [x1, y0, z0], [x0, y0, z1], [x0, y1, z1], [0, 1, 0], uvs, def.texSide, ones, sk, bl, fl, white);
+            pushQuad(opaque, [x0, y1, z1], [x0, y0, z1], [x1, y0, z0], [x1, y1, z0], [0, 1, 0], uvs, def.texSide, ones, sk, bl, fl, white);
+            // Outer licking edge tongues tilted slightly inward
+            pushQuad(opaque, [wx + 0.14, y1, wz + 0.18], [wx + 0.05, y0, wz + 0.05], [wx + 0.95, y0, wz + 0.05], [wx + 0.86, y1, wz + 0.18], [0, 1, 0], uvs, def.texSide, ones, sk, bl, fl, white);
+            pushQuad(opaque, [wx + 0.86, y1, wz + 0.82], [wx + 0.95, y0, wz + 0.95], [wx + 0.05, y0, wz + 0.95], [wx + 0.14, y1, wz + 0.82], [0, 1, 0], uvs, def.texSide, ones, sk, bl, fl, white);
+            continue;
+          }
+
+          if (def.render === RENDER.ENCHANT_TABLE) {
+            // Authentic 0.75-block-tall Obsidian Enchanting Pedestal + Crimson Arcane Cloth (floating book rendered dynamically in renderer.js!)
+            const lp = getL(wx, y + 1, wz);
+            const sky = Math.max((lp >> 4) / 15, (getL(wx, y, wz) >> 4) / 15);
+            const blk = Math.max(0.75, (lp & 15) / 15);
+            const ones = [1, 1, 1, 1], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
+            const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+            const sUV = [[0, 0.25], [0, 1], [1, 1], [1, 0.25]];
+            const y0 = y, y1 = y + 0.75;
+            pushQuad(opaque, [wx, y1, wz], [wx, y1, wz + 1], [wx + 1, y1, wz + 1], [wx + 1, y1, wz], [0, 1, 0], uvs, def.texTop, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx, y0, wz + 1], [wx, y0, wz], [wx + 1, y0, wz], [wx + 1, y0, wz + 1], [0, -1, 0], uvs, def.texBottom, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx + 1, y1, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, y0, wz], [wx + 1, y1, wz], [1, 0, 0], sUV, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx, y1, wz], [wx, y0, wz], [wx, y0, wz + 1], [wx, y1, wz + 1], [-1, 0, 0], sUV, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx, y1, wz + 1], [wx, y0, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, y1, wz + 1], [0, 0, 1], sUV, def.texSide, ones, sk, bl, 0, white);
+            pushQuad(opaque, [wx + 1, y1, wz], [wx + 1, y0, wz], [wx, y0, wz], [wx, y1, wz], [0, 0, -1], sUV, def.texSide, ones, sk, bl, 0, white);
             continue;
           }
 
@@ -1130,12 +1603,12 @@ export class World {
             continue;
           }
 
-          // Standard Full-Cube Block (Solid, Cutout Leaves, Water, Glass, slightly recessed Farmland & Dirt Path)
+          // Standard Full-Cube Block (Solid, Cutout Leaves, Flowing Water, Glass, recessed Farmland & Dirt Path)
           const isWater = def.render === RENDER.WATER;
           const isGlass = def.render === RENDER.GLASS;
           const targetArr = (isWater || isGlass) ? water : opaque;
           let yTopOffset = 0.0;
-          if (isWater && getB(wx, y + 1, wz) !== B.WATER) yTopOffset = -0.12;
+          if (isWater) yTopOffset = waterTopOffset(wx, y, wz);
           else if (id === B.FARMLAND || id === B.PATH_BLOCK) yTopOffset = -0.06;
 
           for (let fi = 0; fi < 6; fi++) {
@@ -1147,8 +1620,13 @@ export class World {
             const nbDef = BLOCKS[nbId];
 
             if (isWater) {
-              const nbWaterlogged = nbId === B.WATER || (ny <= SEA_LEVEL && nbDef && nbDef.render === RENDER.CROSS);
-              if (nbWaterlogged || fi === 1) continue;
+              if (fi === 1) continue;
+              if (fi === 0 && nbId === B.WATER) continue;
+              if (fi >= 2) {
+                const nbWaterlogged = (ny <= SEA_LEVEL && nbDef && nbDef.render === RENDER.CROSS);
+                if (nbWaterlogged) continue;
+                if (nbId === B.WATER && waterTopOffset(nx, ny, nz) >= yTopOffset - 0.01) continue;
+              }
               if (nbDef && nbDef.opaque) continue;
             } else if (isGlass) {
               if (nbId === id || (nbDef && nbDef.opaque)) continue;
@@ -1231,10 +1709,12 @@ export class World {
     };
   }
 
-  // Serialize world deltas, containers, dropped items & death waypoint for saving
+  // Serialize world deltas, metadata, containers, dropped items & death waypoint for saving
   serialize() {
     const mods = [];
     for (const [k, v] of this.modifications) mods.push([k, v]);
+    const metaMods = [];
+    for (const [k, v] of this.metaMods) metaMods.push([k, v]);
     const chests = [];
     for (const [k, v] of this.chests) chests.push([k, v]);
     const furnaces = [];
@@ -1249,6 +1729,7 @@ export class World {
     return {
       seed: this.seed,
       mods,
+      metaMods,
       chests,
       furnaces,
       droppedItems,
@@ -1262,6 +1743,10 @@ export class World {
     this.modifications.clear();
     if (Array.isArray(data.mods)) {
       for (const [k, v] of data.mods) this.modifications.set(k, v);
+    }
+    this.metaMods.clear();
+    if (Array.isArray(data.metaMods)) {
+      for (const [k, v] of data.metaMods) this.metaMods.set(k, v);
     }
     this.chests.clear();
     if (Array.isArray(data.chests)) {

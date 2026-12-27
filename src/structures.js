@@ -2,7 +2,7 @@
 // AETHERCRAFT — Handcrafted Villages, Farms, Witch Huts, Mines & Landmarks
 // ============================================================================
 
-import { B, ITEM, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT } from './constants.js';
+import { B, ITEM, ENCHANT_LIST, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT } from './constants.js';
 import { hashCoords, mulberry32 } from './noise.js';
 import { BIOME } from './biomes.js';
 
@@ -14,6 +14,7 @@ export const STRUCT_TYPE = {
   CABIN: 'Woodland Outpost',
   WATCHTOWER: 'Ancient Watchtower',
   MINESHAFT: 'Abandoned Mineshaft',
+  MINESHAFT_LIBRARY: 'Mineshaft Library',
   PYRAMID: 'Sun Temple Pyramid',
   PAGODA: 'Sakura Shrine Pagoda',
   WAYSTONE: 'Aether Waystone Ruins',
@@ -25,20 +26,50 @@ export const STRUCT_TYPE = {
 const REGION_CHUNKS = 5; // 1 structure opportunity per 5x5 chunk region (80x80 blocks)
 
 // Generate curated exploration loot for structure chests
+// STRICT RULE: All 13 types of Enchanted Books drop EXCLUSIVELY in STRUCT_TYPE.MINESHAFT_LIBRARY chests!
 export function generateLootForStructure(seed, wx, wy, wz, type) {
   const rand = mulberry32((seed ^ (wx * 73856093) ^ (wy * 19349663) ^ (wz * 83492791)) >>> 0);
   const slots = new Array(27).fill(null);
 
   const pick = (arr) => arr[(rand() * arr.length) | 0];
-  const addItem = (id, count) => {
+  const addStack = (stack) => {
     for (let tries = 0; tries < 27; tries++) {
       const idx = (rand() * 27) | 0;
       if (!slots[idx]) {
-        slots[idx] = { id, count };
+        slots[idx] = stack;
         return;
       }
     }
+    for (let i = 0; i < 27; i++) {
+      if (!slots[i]) { slots[i] = stack; return; }
+    }
   };
+  const addItem = (id, count) => addStack({ id, count });
+
+  if (type === STRUCT_TYPE.MINESHAFT_LIBRARY) {
+    // EXCLUSIVE SOURCE OF ALL 13 ENCHANTMENT BOOKS!
+    // Spawn 3 distinct random Enchanted Books drawn across all 13 ENCHANT_LIST types
+    const pool = ENCHANT_LIST.slice();
+    const bookCount = 3;
+    for (let b = 0; b < bookCount && pool.length > 0; b++) {
+      const pickIdx = (rand() * pool.length) | 0;
+      const ench = pool.splice(pickIdx, 1)[0];
+      const lvl = ench.maxLevel === 1 ? 1 : (1 + ((rand() * ench.maxLevel) | 0));
+      addStack({
+        id: ITEM.ENCHANTED_BOOK,
+        count: 1,
+        enchants: { [ench.id]: lvl },
+      });
+    }
+    addItem(ITEM.XP_BOTTLE, 3 + ((rand() * 4) | 0));
+    addItem(ITEM.BOOK, 3 + ((rand() * 4) | 0));
+    addItem(ITEM.LAPIS, 6 + ((rand() * 8) | 0));
+    addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
+    addItem(B.TORCH, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+    if (rand() > 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    return slots;
+  }
 
   addItem(B.TORCH, 8 + ((rand() * 12) | 0));
   addItem(ITEM.APPLE, 3 + ((rand() * 5) | 0));
@@ -50,9 +81,10 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.BEETROOT, 3 + ((rand() * 5) | 0));
     addItem(ITEM.RICE, 4 + ((rand() * 6) | 0));
     addItem(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
     addItem(ITEM.EMERALD, 3 + ((rand() * 5) | 0));
     addItem(pick([ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
-    addItem(pick([ITEM.IRON_PICKAXE, ITEM.IRON_SWORD, ITEM.STONE_AXE]), 1);
+    addItem(pick([ITEM.IRON_PICKAXE, ITEM.IRON_SWORD, ITEM.STONE_AXE, ITEM.IRON_HOE]), 1);
     addItem(ITEM.IRON_INGOT, 4 + ((rand() * 5) | 0));
     addItem(ITEM.GLASS_BOTTLE, 3);
     addItem(B.DOOR_CLOSED, 2);
@@ -73,6 +105,10 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
   } else if (type === STRUCT_TYPE.MINESHAFT || type === STRUCT_TYPE.SURFACE_MINE) {
     addItem(ITEM.ORE_SCANNER, 1);
     addItem(ITEM.EXCAVATOR_CHARGE, 4 + ((rand() * 4) | 0));
+    addItem(ITEM.XP_BOTTLE, 2 + ((rand() * 4) | 0));
+    addItem(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.FLINT, 3 + ((rand() * 4) | 0));
+    addItem(ITEM.ARROW, 6 + ((rand() * 10) | 0));
     addItem(pick([ITEM.IRON_PICKAXE, ITEM.STONE_PICKAXE]), 1);
     addItem(pick([ITEM.IRON_HELMET, ITEM.IRON_LEGGINGS, ITEM.IRON_SWORD]), 1);
     addItem(B.RAIL, 16 + ((rand() * 16) | 0));
@@ -95,6 +131,7 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.IRON_PICKAXE, 1);
     addItem(ITEM.IRON_CHESTPLATE, 1);
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.ARROW, 10 + ((rand() * 8) | 0));
     addItem(ITEM.EXCAVATOR_CHARGE, 3);
     addItem(B.TNT, 3);
     addItem(B.LANTERN, 4);
@@ -544,6 +581,8 @@ export class StructureManager {
           setB(hx - halfW + 1, hy + 1, hz - halfD + 1, B.BOOKSHELF);
           setB(hx - halfW + 2, hy + 1, hz - halfD + 1, B.BOOKSHELF);
           setB(hx + halfW - 1, hy + 1, hz - halfD + 1, B.CRAFTING_TABLE);
+          setB(hx - halfW + 1, hy + 1, hz + halfD - 2, B.BED_HEAD);
+          setB(hx - halfW + 1, hy + 1, hz + halfD - 1, B.BED_FOOT);
           placeChest(hx + halfW - 1, hy + 1, hz + halfD - 1, type);
           setB(hx, hy + wallH, hz, B.LANTERN);
         } else if (role === 'blacksmith') {
@@ -564,9 +603,11 @@ export class StructureManager {
           placeChest(hx + halfW - 1, hy + 1, hz + halfD - 1, type);
           setB(hx, hy + wallH, hz, B.LANTERN);
         } else {
-          // Farmer's Homestead with exterior hay bales + crafting table
+          // Farmer's Homestead with exterior hay bales + crafting table + cozy bed
           setB(hx - halfW + 1, hy + 1, hz - halfD + 1, B.CRAFTING_TABLE);
           setB(hx + halfW - 1, hy + 1, hz - halfD + 1, B.FURNACE);
+          setB(hx + halfW - 1, hy + 1, hz + halfD - 2, B.BED_HEAD);
+          setB(hx + halfW - 1, hy + 1, hz + halfD - 1, B.BED_FOOT);
           placeChest(hx - halfW + 1, hy + 1, hz + halfD - 1, type);
           setB(hx + halfW + 2, hy + 1, hz - 1, B.HAY_BALE);
           setB(hx + halfW + 2, hy + 1, hz, B.HAY_BALE);
@@ -1099,7 +1140,7 @@ export class StructureManager {
       ];
       const dirs = [
         { dx: 1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault', sideWallTorch: B.TORCH_S },
-        { dx: -1, dz: 0, px: 0, pz: 1, len: 19, endKind: 'oreVault', sideWallTorch: B.TORCH_S },
+        { dx: -1, dz: 0, px: 0, pz: 1, len: 15, endKind: 'library', sideWallTorch: B.TORCH_S },
         { dx: 0, dz: 1, px: 1, pz: 0, len: 18, endKind: 'quarry', sideWallTorch: B.TORCH_E },
         { dx: 0, dz: -1, px: 1, pz: 0, len: 19, endKind: 'spawner', sideWallTorch: B.TORCH_E },
       ];
@@ -1162,7 +1203,90 @@ export class StructureManager {
 
         const ex = sx + dir.dx * dir.len;
         const ez = sz + dir.dz * dir.len;
-        if (dir.endKind === 'spawner') {
+        if (dir.endKind === 'library') {
+          // =====================================================================
+          // AUTHENTIC MINESHAFT LIBRARY (Cobwebs, Double-Tier Bookshelves &
+          // Exclusive Treasure Chests holding all 13 Enchantment Books!)
+          // =====================================================================
+          // Room spans ox = -7..0 (from ex-7 to ex), oz = -4..4, y = baseY..baseY+5
+          for (let ox = -7; ox <= 0; ox++) {
+            for (let oz = -4; oz <= 4; oz++) {
+              const bx = ex + ox, bz = ez + oz;
+              const isShellX = ox === -7 || ox === 0;
+              const isShellZ = Math.abs(oz) === 4;
+              const isDoor = ox === 0 && Math.abs(oz) <= 1;
+              // Oak plank floor + stone-brick foundation rim
+              setB(bx, baseY - 1, bz, (isShellX || isShellZ) ? B.STONE_BRICKS : B.OAK_PLANKS);
+              // Vaulted stone-brick ceiling with oak beams
+              setB(bx, baseY + 5, bz, (ox === -4 || oz === 0) ? B.OAK_LOG : B.STONE_BRICKS);
+              for (let y = baseY; y <= baseY + 4; y++) {
+                if (isDoor && y <= baseY + 2) {
+                  setB(bx, y, bz, B.AIR);
+                } else if (isShellX || isShellZ) {
+                  const corner = isShellX && isShellZ;
+                  setB(bx, y, bz, corner ? B.OAK_LOG : ((ox + oz + y) % 5 === 0 ? B.MOSSY_BRICKS : B.STONE_BRICKS));
+                } else {
+                  setB(bx, y, bz, B.AIR);
+                }
+              }
+            }
+          }
+          // Floor-to-ceiling Bookshelves lining North, South, and West walls + freestanding reading aisles!
+          for (let ox = -6; ox <= -1; ox++) {
+            for (let y = baseY; y <= baseY + 3; y++) {
+              if (y === baseY + 2 && ox === -3) continue; // subtle gap for wall lantern/cobweb
+              setB(ex + ox, y, ez - 3, B.BOOKSHELF);
+              setB(ex + ox, y, ez + 3, B.BOOKSHELF);
+            }
+          }
+          for (let oz = -3; oz <= 3; oz++) {
+            if (Math.abs(oz) <= 1) {
+              setB(ex - 6, baseY, ez + oz, B.BOOKSHELF);
+              setB(ex - 6, baseY + 1, ez + oz, B.BOOKSHELF);
+              setB(ex - 6, baseY + 2, ez + oz, B.BOOKSHELF);
+              setB(ex - 6, baseY + 3, ez + oz, B.BOOKSHELF);
+            }
+          }
+          // Central freestanding bookshelf columns
+          for (let y = baseY; y <= baseY + 2; y++) {
+            setB(ex - 3, y, ez - 1, B.BOOKSHELF);
+            setB(ex - 3, y, ez + 1, B.BOOKSHELF);
+          }
+          // Upper wooden mezzanine gallery (y = baseY + 3) + oak fence railing + climbable ladder!
+          for (let ox = -5; ox <= -1; ox++) {
+            setB(ex + ox, baseY + 2, ez - 2, B.OAK_PLANKS);
+            setB(ex + ox, baseY + 2, ez + 2, B.OAK_PLANKS);
+            if (ox !== -1) {
+              setB(ex + ox, baseY + 3, ez - 2, B.OAK_FENCE);
+              setB(ex + ox, baseY + 3, ez + 2, B.OAK_FENCE);
+            }
+          }
+          for (let y = baseY; y <= baseY + 2; y++) {
+            setB(ex - 1, y, ez - 2, B.LADDER);
+          }
+          // Hanging iron chandelier lanterns + oak beams + wall-mounted torches
+          setB(ex - 4, baseY + 4, ez, B.OAK_FENCE);
+          setB(ex - 4, baseY + 3, ez, B.LANTERN);
+          setB(ex - 2, baseY + 4, ez, B.LANTERN);
+          setB(ex - 5, baseY + 2, ez - 2, B.TORCH_N);
+          setB(ex - 5, baseY + 2, ez + 2, B.TORCH_S);
+          // Atmospheric ancient Cobwebs draped across ceiling corners, rafters & bookshelves!
+          setB(ex - 6, baseY + 4, ez - 3, B.COBWEB);
+          setB(ex - 6, baseY + 4, ez + 3, B.COBWEB);
+          setB(ex - 1, baseY + 4, ez - 3, B.COBWEB);
+          setB(ex - 1, baseY + 4, ez + 3, B.COBWEB);
+          setB(ex - 5, baseY + 4, ez - 2, B.COBWEB);
+          setB(ex - 5, baseY + 4, ez + 2, B.COBWEB);
+          setB(ex - 3, baseY + 3, ez - 1, B.COBWEB);
+          setB(ex - 3, baseY + 3, ez + 1, B.COBWEB);
+          setB(ex - 5, baseY + 1, ez - 2, B.COBWEB);
+          setB(ex - 2, baseY + 4, ez - 2, B.COBWEB);
+          setB(ex - 2, baseY + 4, ez + 2, B.COBWEB);
+          setB(ex - 4, baseY + 4, ez + 3, B.COBWEB);
+          // TWO Exclusive Mineshaft Library Treasure Chests (the ONLY source of all 13 Enchanted Books!)
+          placeChest(ex - 5, baseY, ez, STRUCT_TYPE.MINESHAFT_LIBRARY);
+          placeChest(ex - 4, baseY + 3, ez + 2, STRUCT_TYPE.MINESHAFT_LIBRARY);
+        } else if (dir.endKind === 'spawner') {
           for (let ox = -2; ox <= 2; ox++) {
             for (let oz = -2; oz <= 2; oz++) {
               const bx = ex + ox, bz = ez + oz;

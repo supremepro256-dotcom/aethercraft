@@ -485,11 +485,64 @@ html, body {
 
 #held-label {
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: rgba(255, 255, 255, 0.92);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
   min-height: 16px;
+  text-align: center;
+}
+#held-label .held-ench {
+  color: #d8b4fe;
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 6px;
+}
+#held-label .held-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  margin-left: 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(96, 165, 250, 0.24);
+  border: 1px solid rgba(147, 197, 253, 0.55);
+  color: #dbeafe;
+}
+
+/* XP Level & Progress Bar — Positioned cleanly ABOVE Health, Armor & Stamina (zero overlap!) */
+#xp-bar-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+.xp-lvl-pill {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #a7f96e;
+  text-shadow: 0 0 8px rgba(114, 245, 76, 0.65), 0 1px 4px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+.xp-bar-outer {
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(8, 13, 18, 0.82);
+  border: 1px solid rgba(140, 242, 92, 0.32);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+.xp-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #42b83a 0%, #86ef4c 60%, #c6ff70 100%);
+  box-shadow: 0 0 10px rgba(134, 239, 76, 0.65);
+  transition: width 0.22s ease;
 }
 
 #vitals-bar {
@@ -634,6 +687,28 @@ html, body {
 .bar-fill.food { background: linear-gradient(90deg, #cf8c32, #efb752); }
 .bar-fill.oxy { background: linear-gradient(90deg, #2d9cdb, #6de2f5); }
 
+#hotbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#offhand-wrap {
+  padding: 6px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#offhand-wrap .slot.offhand-slot {
+  border-color: rgba(147, 197, 253, 0.36);
+  background: rgba(14, 22, 34, 0.72);
+}
+#offhand-wrap .slot.offhand-slot.blocking {
+  border-color: #7dd3fc;
+  box-shadow: 0 0 14px rgba(125, 211, 252, 0.55), inset 0 0 10px rgba(125, 211, 252, 0.25);
+}
+
 #hotbar {
   display: flex;
   gap: 5px;
@@ -652,6 +727,7 @@ html, body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  overflow: hidden;
   transition: border-color 0.12s, background 0.12s, transform 0.12s;
 }
 .slot:hover {
@@ -664,11 +740,50 @@ html, body {
   box-shadow: 0 0 0 1px rgba(232, 184, 92, 0.55), inset 0 0 14px rgba(232, 184, 92, 0.14);
   transform: translateY(-2px);
 }
+
+/* Flowing Complementary Iridescent Glint for Enchanted Items & Library Books! */
+@keyframes glint-flow {
+  0%   { transform: translate(-120%, -120%) rotate(25deg); }
+  100% { transform: translate(120%, 120%) rotate(25deg); }
+}
+.slot.slot-enchanted {
+  border-color: var(--glint-col, #c084fc);
+  box-shadow: inset 0 0 12px color-mix(in srgb, var(--glint-col, #c084fc) 36%, transparent), 0 0 10px color-mix(in srgb, var(--glint-col, #c084fc) 32%, transparent);
+}
+.slot.slot-enchanted::after {
+  content: '';
+  position: absolute;
+  inset: -60%;
+  background: linear-gradient(
+    90deg,
+    transparent 26%,
+    color-mix(in srgb, var(--glint-col, #c084fc) 55%, transparent) 44%,
+    rgba(255, 255, 255, 0.68) 50%,
+    color-mix(in srgb, var(--glint-col, #c084fc) 55%, transparent) 56%,
+    transparent 74%
+  );
+  mix-blend-mode: screen;
+  pointer-events: none;
+  animation: glint-flow 2.6s linear infinite;
+}
+.slot-ench-star {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--glint-col, #e9d5ff);
+  text-shadow: 0 0 6px var(--glint-col, #c084fc);
+  pointer-events: none;
+  z-index: 2;
+}
 .slot img {
   width: 38px;
   height: 38px;
   image-rendering: pixelated;
   pointer-events: none;
+  position: relative;
+  z-index: 1;
 }
 .slot-key {
   position: absolute;
@@ -678,6 +793,7 @@ html, body {
   font-weight: 700;
   color: rgba(255, 255, 255, 0.42);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
+  z-index: 2;
 }
 .slot-count {
   position: absolute;
@@ -688,6 +804,7 @@ html, body {
   color: #ffffff;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
+  z-index: 2;
 }
 .slot-dur {
   position: absolute;
@@ -698,6 +815,7 @@ html, body {
   border-radius: 2px;
   background: rgba(0, 0, 0, 0.65);
   overflow: hidden;
+  z-index: 2;
 }
 .slot-dur > div {
   height: 100%;
@@ -1451,8 +1569,8 @@ html, body {
   .inv-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; width: 100%; }
   .inv-grid .slot { width: 100%; height: auto; aspect-ratio: 1; }
   .inv-grid .slot img { width: 76%; height: 76%; }
-  #hotbar .slot { width: 40px; height: 40px; }
-  #hotbar .slot img { width: 28px; height: 28px; }
+  #hotbar .slot, #offhand-wrap .slot { width: 40px; height: 40px; }
+  #hotbar .slot img, #offhand-wrap .slot img { width: 28px; height: 28px; }
   .bar-outer { width: 92px; }
   .armor-dur-outer { width: 92px; }
   .armor-pip { width: 8px; height: 8px; }
@@ -1467,9 +1585,12 @@ html, body {
 /* Portrait Phone Layout: Hotbar at bottom edge, Joystick & Action Pad cleanly ABOVE hotbar! */
 @media (max-width: 600px) {
   #hud-bottom { bottom: max(8px, env(safe-area-inset-bottom)); gap: 4px; }
-  #hotbar { gap: 2px; padding: 4px; }
-  #hotbar .slot { width: 35px; height: 35px; }
-  #hotbar .slot img { width: 25px; height: 25px; }
+  #hotbar-row { gap: 4px; }
+  #hotbar, #offhand-wrap { gap: 2px; padding: 4px; }
+  #hotbar .slot, #offhand-wrap .slot { width: 32px; height: 32px; }
+  #hotbar .slot img, #offhand-wrap .slot img { width: 22px; height: 22px; }
+  .xp-lvl-pill { font-size: 9.5px; }
+  .xp-bar-outer { height: 6px; }
   .bar-outer { width: 78px; }
   .armor-dur-outer { width: 78px; }
   #hud-top-right { padding: 5px 8px; font-size: 10px; }
@@ -1478,10 +1599,10 @@ html, body {
   #compass-wrap { display: none; }
   #mob-hp-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); width: 196px; }
   #toast { bottom: 224px; font-size: 12px; max-width: 90vw; white-space: normal; text-align: center; }
-  #touch-joy-zone { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 86px); left: 10px; width: 118px; height: 118px; }
+  #touch-joy-zone { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px); left: 10px; width: 118px; height: 118px; }
   #touch-joy-base { width: 104px; height: 104px; }
   #touch-joy-knob { width: 42px; height: 42px; }
-  #touch-action-pad { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 88px); right: 10px; grid-template-columns: 54px 54px; grid-template-rows: 54px 54px; gap: 8px; }
+  #touch-action-pad { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 98px); right: 10px; grid-template-columns: 54px 54px; grid-template-rows: 54px 54px; gap: 8px; }
 }
 
 /* Landscape Phone Layout: 2-column zero-scroll Title Screen + Handheld Console HUD! */
@@ -1530,10 +1651,13 @@ html, body {
   #potion-effects-bar { top: calc(max(8px, env(safe-area-inset-top)) + 44px); right: max(12px, env(safe-area-inset-right)); }
   .qa-btn { padding: 5px 8px; font-size: 10.5px; }
   #hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
-  #hotbar { gap: 2px; padding: 3px; }
-  #hotbar .slot { width: 36px; height: 36px; }
-  #hotbar .slot img { width: 25px; height: 25px; }
+  #hotbar-row { gap: 4px; }
+  #hotbar, #offhand-wrap { gap: 2px; padding: 3px; }
+  #hotbar .slot, #offhand-wrap .slot { width: 34px; height: 34px; }
+  #hotbar .slot img, #offhand-wrap .slot img { width: 23px; height: 23px; }
   #held-label { font-size: 10px; min-height: 12px; }
+  .xp-lvl-pill { font-size: 9.5px; }
+  .xp-bar-outer { height: 5px; }
   #vitals-bar { font-size: 10px; gap: 10px; }
   .bar-outer { width: 78px; }
   .armor-dur-outer { width: 78px; }
@@ -1545,7 +1669,7 @@ html, body {
   }
   #mob-hp-bar { top: calc(max(8px, env(safe-area-inset-top)) + 66px); width: 196px; padding: 4px 10px; }
   #discovery-banner { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
-  #toast { bottom: 104px; font-size: 12px; }
+  #toast { bottom: 112px; font-size: 12px; }
   #touch-joy-zone {
     bottom: max(10px, env(safe-area-inset-bottom));
     left: max(14px, env(safe-area-inset-left));
@@ -1573,4 +1697,84 @@ html, body {
   .map-layout { grid-template-columns: 220px 1fr; gap: 14px; }
   #atlas-canvas { width: 220px; height: 220px; }
   .tp-list { max-height: 210px; }
+}
+
+/* ==================== ARCANE ENCHANTING TABLE MODAL ==================== */
+.enchant-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.enchant-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(10, 13, 22, 0.56);
+  border: 1px solid rgba(192, 132, 252, 0.24);
+  border-radius: 12px;
+  padding: 12px;
+}
+.enchant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.enchant-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f4f6fb;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.14s;
+}
+.enchant-pick:hover { background: rgba(192, 132, 252, 0.14); border-color: rgba(192, 132, 252, 0.45); }
+.enchant-pick.active {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: #d8b4fe;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.32);
+}
+.enchant-pick img { width: 30px; height: 30px; image-rendering: pixelated; flex-shrink: 0; }
+.enchant-pick-meta { font-size: 10.5px; color: #d8b4fe; }
+.enchant-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.28), rgba(20, 26, 44, 0.72));
+  border: 1px solid rgba(216, 180, 254, 0.36);
+}
+.enchant-preview.ready {
+  border-color: rgba(134, 239, 76, 0.65);
+  box-shadow: 0 0 18px rgba(134, 239, 76, 0.16);
+}
+.codex-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 7px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.codex-card {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.codex-card strong { color: #e9d5ff; }
+.codex-card .codex-meta { font-size: 10px; color: #94a3b8; margin-top: 2px; }
+@media (max-width: 720px) {
+  .enchant-layout { grid-template-columns: 1fr; }
 }
