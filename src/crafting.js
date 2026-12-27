@@ -884,16 +884,26 @@ export class Inventory {
 
   deserialize(data) {
     if (!data || !Array.isArray(data.slots)) return;
+    const norm = (it) => {
+      if (!it) return null;
+      const def = getDef(it.id);
+      if (def?.maxDurability) {
+        if (it.durability == null || it.durability > def.maxDurability) {
+          it.durability = def.maxDurability;
+        }
+      }
+      return it;
+    };
     this.selected = data.selected | 0;
-    this.slots = data.slots.slice(0, 36);
+    this.slots = data.slots.slice(0, 36).map(norm);
     while (this.slots.length < 36) this.slots.push(null);
     this.armor = {
-      helmet: data.armor?.helmet || null,
-      chestplate: data.armor?.chestplate || null,
-      leggings: data.armor?.leggings || null,
-      boots: data.armor?.boots || null,
+      helmet: norm(data.armor?.helmet || null),
+      chestplate: norm(data.armor?.chestplate || null),
+      leggings: norm(data.armor?.leggings || null),
+      boots: norm(data.armor?.boots || null),
     };
-    this.offhand = data.offhand || null;
+    this.offhand = norm(data.offhand || null);
   }
 }
 

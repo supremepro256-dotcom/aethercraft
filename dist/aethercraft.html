@@ -469,10 +469,10 @@ html, body {
   font-weight: 700;
 }
 
-/* Toast Notification */
+/* Toast Notification (world entry, monster drops, death coordinates — cleanly ABOVE XP bar & status stack!) */
 #toast {
   position: absolute;
-  bottom: 128px;
+  bottom: 222px;
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 16px;
@@ -483,20 +483,27 @@ html, body {
   opacity: 0;
   transition: opacity 0.25s ease;
   white-space: nowrap;
+  max-width: min(680px, 90vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  z-index: 26;
+  pointer-events: none;
 }
 #toast.show { opacity: 1; }
 
-/* Bottom Hotbar & Survival Vitals */
+/* Bottom Hotbar & Survival Vitals (shifted upward for crisp readability & zero overlap) */
 #hud-bottom {
   position: absolute;
-  bottom: 18px;
+  bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   pointer-events: auto;
+  z-index: 20;
 }
 
 #held-label {
@@ -506,6 +513,7 @@ html, body {
   color: rgba(255, 255, 255, 0.94);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
   min-height: 16px;
+  margin-bottom: 2px;
   text-align: center;
 }
 #held-label .held-ench {
@@ -527,13 +535,14 @@ html, body {
   color: #dbeafe;
 }
 
-/* XP Level & Progress Bar — Positioned cleanly ABOVE Health, Armor & Stamina (zero overlap!) */
+/* XP Level & Progress Bar — Shifted upward cleanly ABOVE Health, Armor & Stamina (zero overlap!) */
 #xp-bar-wrap {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 4px;
+  margin-bottom: 2px;
 }
 .xp-lvl-pill {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -567,6 +576,7 @@ html, body {
   justify-content: space-between;
   align-items: flex-end;
   padding: 0 4px;
+  margin-bottom: 4px;
   gap: 16px;
 }
 
@@ -794,8 +804,9 @@ html, body {
   z-index: 2;
 }
 .slot img {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 3px;
   image-rendering: pixelated;
   pointer-events: none;
   position: relative;
@@ -813,7 +824,7 @@ html, body {
 }
 .slot-count {
   position: absolute;
-  bottom: 3px;
+  bottom: 4px;
   right: 5px;
   font-size: 11px;
   font-weight: 800;
@@ -825,17 +836,21 @@ html, body {
 .slot-dur {
   position: absolute;
   bottom: 3px;
-  left: 6px;
-  right: 6px;
-  height: 3px;
+  left: 5px;
+  right: 5px;
+  height: 4px;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(6, 10, 15, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   overflow: hidden;
-  z-index: 2;
+  z-index: 3;
+  pointer-events: none;
 }
 .slot-dur > div {
   height: 100%;
+  border-radius: 1px;
   background: #62d68a;
+  transition: width 0.16s ease, background 0.16s ease;
 }
 
 /* Collapsible Controls Card (Top-Left, never touches bottom hotbar or compass!) */
@@ -1614,7 +1629,7 @@ html, body {
   .qa-btn { padding: 5px 7px; font-size: 10px; }
   #compass-wrap { display: none; }
   #mob-hp-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); width: 196px; }
-  #toast { bottom: 224px; font-size: 12px; max-width: 90vw; white-space: normal; text-align: center; }
+  #toast { bottom: 256px; font-size: 12px; max-width: 90vw; white-space: normal; text-align: center; }
   #touch-joy-zone { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px); left: 10px; width: 118px; height: 118px; }
   #touch-joy-base { width: 104px; height: 104px; }
   #touch-joy-knob { width: 42px; height: 42px; }
@@ -1666,15 +1681,15 @@ html, body {
   }
   #potion-effects-bar { top: calc(max(8px, env(safe-area-inset-top)) + 44px); right: max(12px, env(safe-area-inset-right)); }
   .qa-btn { padding: 5px 8px; font-size: 10.5px; }
-  #hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
+  #hud-bottom { bottom: max(10px, env(safe-area-inset-bottom)); gap: 4px; }
   #hotbar-row { gap: 4px; }
   #hotbar, #offhand-wrap { gap: 2px; padding: 3px; }
   #hotbar .slot, #offhand-wrap .slot { width: 34px; height: 34px; }
-  #hotbar .slot img, #offhand-wrap .slot img { width: 23px; height: 23px; }
+  #hotbar .slot img, #offhand-wrap .slot img { width: 22px; height: 22px; margin-bottom: 2px; }
   #held-label { font-size: 10px; min-height: 12px; }
   .xp-lvl-pill { font-size: 9.5px; }
   .xp-bar-outer { height: 5px; }
-  #vitals-bar { font-size: 10px; gap: 10px; }
+  #vitals-bar { font-size: 10px; gap: 10px; margin-bottom: 2px; }
   .bar-outer { width: 78px; }
   .armor-dur-outer { width: 78px; }
   #compass-wrap {
@@ -1685,7 +1700,7 @@ html, body {
   }
   #mob-hp-bar { top: calc(max(8px, env(safe-area-inset-top)) + 66px); width: 196px; padding: 4px 10px; }
   #discovery-banner { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
-  #toast { bottom: 112px; font-size: 12px; }
+  #toast { bottom: 158px; font-size: 12px; }
   #touch-joy-zone {
     bottom: max(10px, env(safe-area-inset-bottom));
     left: max(14px, env(safe-area-inset-left));
@@ -2624,24 +2639,24 @@ defItem(ITEM.POTION_WATER_BREATH, 'Potion of Water Breathing', {
 // Combat, Utility, Ranged Weapons, Shield & Enchanting Items
 defItem(ITEM.FLINT, 'Flint', { icon: 'flint', color: '#4c525e', accent: '#232730', category: 'materials' });
 defItem(ITEM.FLINT_AND_STEEL, 'Flint and Steel', {
-  toolType: 'flint_steel', special: 'flint_steel', durability: 64,
+  toolType: 'flint_steel', special: 'flint_steel', durability: 16,
   icon: 'flint_steel', color: '#dfe6ee', accent: '#ff8a2b', category: 'tools',
 });
 defItem(ITEM.SHEARS, 'Iron Shears', {
-  toolType: 'shears', tier: 3, speed: 6.0, durability: 238,
+  toolType: 'shears', tier: 3, speed: 6.0, durability: 24,
   icon: 'shears', color: '#e4ebf2', accent: '#b83c32', category: 'tools',
 });
 defItem(ITEM.BOW, 'Recurve Bow', {
-  toolType: 'bow', durability: 384, damage: 7,
+  toolType: 'bow', durability: 45, damage: 7,
   icon: 'bow', color: '#9c6838', accent: '#eef2f6', category: 'tools',
 });
 defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
-  toolType: 'crossbow', durability: 465, damage: 9,
+  toolType: 'crossbow', durability: 55, damage: 9,
   icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
 });
 defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
 defItem(ITEM.SHIELD, 'Aegis Shield', {
-  toolType: 'shield', special: 'shield', durability: 336,
+  toolType: 'shield', special: 'shield', durability: 40,
   icon: 'shield', color: '#b5844e', accent: '#cdd8e6', category: 'armor',
 });
 defItem(ITEM.FEATHER, 'Feather', { icon: 'feather', color: '#f4f7fa', accent: '#b8c4d4', category: 'materials' });
@@ -2656,14 +2671,15 @@ defItem(ITEM.ENCHANTED_BOOK, 'Enchanted Book', {
   icon: 'enchanted_book', stackSize: 1, color: '#a855f7', accent: '#ffd859', category: 'alchemy',
 });
 
-// Authentic Minecraft 6-Tier Tools + Hoes (Emerald Tier 5 is stronger & faster than Diamond!)
+// Calibrated 6-Tier Tools & Weapons (Pickaxe, Axe, Shovel, Sword, Hoe):
+// ~10 uses Wood, ~15 Stone, ~14 Gold, ~20 Iron, ~50 Diamond, ~100 Emerald (Gemstone)!
 const toolTiers = [
-  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, speed: 2.0, dur: 59, dmg: [3, 4, 2, 5, 2], color: '#b5844e', accent: '#7a5229' },
-  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, speed: 4.0, dur: 131, dmg: [4, 5, 3, 6, 3], color: '#9aa0a8', accent: '#62676f' },
-  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, speed: 6.0, dur: 250, dmg: [5, 6, 4, 7, 4], color: '#e4ebf2', accent: '#8d99a6' },
-  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, speed: 12.0, dur: 32, dmg: [3, 4, 2, 5, 2], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, speed: 8.0, dur: 1561, dmg: [6, 8, 5, 9, 5], color: '#5ff5f0', accent: '#1ba3b8' },
-  { prefix: 'Emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, speed: 10.5, dur: 2350, dmg: [7, 10, 6, 11, 6], color: '#39f279', accent: '#0f9442' },
+  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, speed: 2.0, dur: [12, 11, 10, 10, 10], dmg: [3, 4, 2, 5, 2], color: '#b5844e', accent: '#7a5229' },
+  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, speed: 4.0, dur: [16, 15, 14, 14, 14], dmg: [4, 5, 3, 6, 3], color: '#9aa0a8', accent: '#62676f' },
+  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, speed: 6.0, dur: [22, 21, 20, 20, 20], dmg: [5, 6, 4, 7, 4], color: '#e4ebf2', accent: '#8d99a6' },
+  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, speed: 12.0, dur: [14, 13, 12, 12, 12], dmg: [3, 4, 2, 5, 2], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, speed: 8.0, dur: [54, 52, 50, 50, 48], dmg: [6, 8, 5, 9, 5], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, speed: 10.5, dur: [108, 104, 100, 100, 96], dmg: [7, 10, 6, 11, 6], color: '#39f279', accent: '#0f9442' },
 ];
 const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword', 'hoe'];
 const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword', 'Hoe'];
@@ -2675,7 +2691,7 @@ for (const t of toolTiers) {
       tier: t.tier,
       speed: t.speed,
       damage: t.dmg[i],
-      durability: t.dur,
+      durability: t.dur[i],
       icon: toolKinds[i],
       color: t.color,
       accent: t.accent,
@@ -2684,13 +2700,13 @@ for (const t of toolTiers) {
   }
 }
 
-// 5-Tier Armor Sets (Leather 7, Gold 11, Iron 15, Diamond 20, Emerald 20 + Toughness & Superior Durability!)
+// 5-Tier Armor Sets (Helmet, Chestplate, Leggings, Boots) scaled proportionally to the tool durability curve!
 const armorTiers = [
-  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [55, 80, 75, 65], color: '#a86438', accent: '#6b3b1c' },
-  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [165, 240, 225, 195], color: '#e2e8f0', accent: '#8e9aa8' },
-  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [77, 112, 105, 91], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [363, 528, 495, 429], color: '#5ff5f0', accent: '#1ba3b8' },
-  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], def: [4, 9, 7, 4], dur: [520, 740, 680, 580], color: '#18c958', accent: '#096e2f' },
+  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [10, 14, 12, 10], color: '#a86438', accent: '#6b3b1c' },
+  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [20, 28, 24, 22], color: '#e2e8f0', accent: '#8e9aa8' },
+  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [14, 20, 18, 15], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [48, 64, 58, 52], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], def: [4, 9, 7, 4], dur: [95, 120, 110, 100], color: '#18c958', accent: '#096e2f' },
 ];
 const armorSlots = ['helmet', 'chestplate', 'leggings', 'boots'];
 const armorLabels = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
@@ -13398,17 +13414,77 @@ class Renderer {
         }
       }
 
-      // 3D Off-Hand Shield rendered on the character's Left Arm (raises across chest when blocking!)
-      if (offhandItem && offhandItem.id === ITEM.SHIELD) {
-        const sx = shieldBlocking ? -0.18 : -0.45;
-        const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
-        const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
-        const syaw = shieldBlocking ? 0.18 : -1.18;
-        pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, [0.56, 0.38, 0.20], syaw);
-        pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, [0.68, 0.74, 0.80], syaw);
-        pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, [0.82, 0.88, 0.94], syaw);
-        if (isItemEnchanted(offhandItem)) {
-          pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)), syaw);
+      // 3D Dedicated Left-Hand (Off-Hand) Item: Shield raises across chest when blocking, or ANY item renders in Left Hand independently of Right Hand!
+      if (offhandItem) {
+        if (offhandItem.id === ITEM.SHIELD) {
+          const sx = shieldBlocking ? -0.18 : -0.45;
+          const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
+          const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
+          const syaw = shieldBlocking ? 0.18 : -1.18;
+          pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, [0.56, 0.38, 0.20], syaw);
+          pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, [0.68, 0.74, 0.80], syaw);
+          pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, [0.82, 0.88, 0.94], syaw);
+          if (isItemEnchanted(offhandItem)) {
+            pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)), syaw);
+          }
+        } else {
+          const oDef = getDef(offhandItem.id);
+          const lx = -0.37;
+          const lyH = 0.78 + bodyBob;
+          const lzH = 0.22 - limbSwing * 1.1;
+          const offGlint = (isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK)
+            ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
+
+          if (oDef?.isBlock) {
+            const bc = this._blockApproxColor(offhandItem.id);
+            if (oDef.id === B.TORCH) {
+              pPart(verts, lx, lyH + 0.12, lzH + 0.06, 0.07, 0.36, 0.07, [0.55, 0.36, 0.18]);
+              pPart(emVerts, lx, lyH + 0.32, lzH + 0.06, 0.11, 0.11, 0.11, [1.0, 0.78, 0.24]);
+            } else {
+              pPart(verts, lx, lyH + 0.05, lzH + 0.08, 0.22, 0.22, 0.22, bc, -0.4);
+            }
+          } else if (oDef?.toolType === 'bow') {
+            pPart(verts, lx, lyH + 0.16, lzH + 0.18, 0.045, 0.44, 0.055, [0.56, 0.36, 0.16]);
+            pPart(verts, lx, lyH + 0.40, lzH + 0.12, 0.04, 0.16, 0.05, [0.56, 0.36, 0.16]);
+            pPart(verts, lx, lyH - 0.08, lzH + 0.12, 0.04, 0.16, 0.05, [0.56, 0.36, 0.16]);
+            pPart(verts, lx, lyH + 0.16, lzH + 0.06, 0.016, 0.62, 0.016, [0.92, 0.90, 0.86]);
+            if (offGlint) pPart(emVerts, lx, lyH + 0.16 + gWave, lzH + 0.18, 0.065, 0.16, 0.075, offGlint);
+          } else if (oDef?.toolType === 'crossbow') {
+            pPart(verts, lx, lyH + 0.14, lzH + 0.22, 0.07, 0.08, 0.44, [0.50, 0.32, 0.16]);
+            pPart(verts, lx, lyH + 0.16, lzH + 0.38, 0.44, 0.055, 0.065, [0.68, 0.74, 0.80]);
+            if (offGlint) pPart(emVerts, lx, lyH + 0.16, lzH + 0.38, 0.46, 0.075, 0.085, offGlint);
+          } else if (oDef?.toolType === 'shears') {
+            pPart(verts, lx, lyH + 0.14, lzH + 0.16, 0.16, 0.06, 0.26, [0.80, 0.84, 0.88]);
+            pPart(verts, lx, lyH + 0.10, lzH + 0.06, 0.18, 0.07, 0.12, [0.46, 0.48, 0.52]);
+          } else if (oDef?.special === 'flint_steel') {
+            pPart(verts, lx, lyH + 0.12, lzH + 0.12, 0.14, 0.14, 0.08, [0.74, 0.78, 0.82]);
+            pPart(emVerts, lx, lyH + 0.18, lzH + 0.16, 0.06, 0.06, 0.06, [1.0, 0.62, 0.18]);
+          } else if (oDef?.special === 'xp_bottle' || oDef?.potionEffect) {
+            pPart(emVerts, lx, lyH + 0.08, lzH + 0.08, 0.15, 0.19, 0.15, hexToRgb(oDef.color));
+          } else if (offhandItem.id === ITEM.ENCHANTED_BOOK) {
+            pPart(verts, lx, lyH + 0.10, lzH + 0.12, 0.20, 0.24, 0.08, [0.54, 0.22, 0.82]);
+            pPart(emVerts, lx, lyH + 0.10, lzH + 0.12, 0.22, 0.08, 0.10, [0.95, 0.78, 1.0]);
+          } else if (oDef?.toolType) {
+            const tc = hexToRgb(oDef.color);
+            pPart(verts, lx, lyH + 0.12, lzH + 0.12, 0.055, 0.42, 0.055, [0.48, 0.30, 0.14]);
+            if (oDef.toolType === 'pickaxe') {
+              pPart(verts, lx, lyH + 0.32, lzH + 0.12, 0.07, 0.08, 0.34, tc);
+            } else if (oDef.toolType === 'sword') {
+              pPart(verts, lx, lyH + 0.38, lzH + 0.16, 0.045, 0.50, 0.09, tc);
+            } else if (oDef.toolType === 'hoe') {
+              pPart(verts, lx, lyH + 0.32, lzH + 0.22, 0.055, 0.075, 0.24, tc);
+            } else {
+              pPart(verts, lx, lyH + 0.30, lzH + 0.15, 0.065, 0.18, 0.18, tc);
+            }
+            if (offGlint) {
+              pPart(emVerts, lx, lyH + 0.34 + gWave * 0.5, lzH + 0.14, 0.085, 0.14, 0.14, offGlint);
+            }
+          } else if (oDef) {
+            // Generic item (food, ingot, gem, arrow, seeds, etc.) held cleanly in Left Hand
+            const ic = oDef.color ? hexToRgb(oDef.color) : [0.85, 0.82, 0.72];
+            pPart(verts, lx, lyH + 0.08, lzH + 0.12, 0.16, 0.16, 0.08, ic, -0.3);
+            if (offGlint) pPart(emVerts, lx, lyH + 0.08, lzH + 0.12, 0.18, 0.05, 0.10, offGlint, -0.3);
+          }
         }
       }
 
@@ -13784,26 +13860,95 @@ class Renderer {
       drawParts(parts, base, def && def.toolType ? 0.16 : 0.06, glintRgb, isEnch ? 0.85 : 0.0);
     }
 
-    // 2. Dedicated Left-Hand Off-Hand Shield rendered in 1st-Person (raises cleanly to block!)
-    if (offhandItem && offhandItem.id === ITEM.SHIELD) {
-      const shieldParts = [
-        { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] },
-        { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] },
-        { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] },
-      ];
-      let offBase = M4.identity(M4.create());
-      if (shieldBlocking) {
-        offBase = M4.translate(offBase, offBase, -0.28 - bobX * 0.35, -0.20 - bobY * 0.35, -0.78);
-        offBase = M4.rotateY(offBase, offBase, 0.24);
-        offBase = M4.rotateZ(offBase, offBase, -0.06);
-      } else {
-        offBase = M4.translate(offBase, offBase, -0.60 - bobX * 0.75, -0.42 - bobY * 0.75, -0.96);
-        offBase = M4.rotateY(offBase, offBase, 0.56);
-        offBase = M4.rotateZ(offBase, offBase, -0.10);
+    // 2. Dedicated Left-Hand (Off-Hand) Item rendered in 1st-Person (Shield raises to block, or ANY item held in Left Hand!)
+    if (offhandItem) {
+      const oDef = getDef(offhandItem.id);
+      const offEnch = Boolean(isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK);
+      const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
+
+      if (offhandItem.id === ITEM.SHIELD) {
+        const shieldParts = [
+          { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] },
+          { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] },
+          { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] },
+        ];
+        let offBase = M4.identity(M4.create());
+        if (shieldBlocking) {
+          offBase = M4.translate(offBase, offBase, -0.28 - bobX * 0.35, -0.20 - bobY * 0.35, -0.78);
+          offBase = M4.rotateY(offBase, offBase, 0.24);
+          offBase = M4.rotateZ(offBase, offBase, -0.06);
+        } else {
+          offBase = M4.translate(offBase, offBase, -0.60 - bobX * 0.75, -0.42 - bobY * 0.75, -0.96);
+          offBase = M4.rotateY(offBase, offBase, 0.56);
+          offBase = M4.rotateZ(offBase, offBase, -0.10);
+        }
+        drawParts(shieldParts, offBase, 0.16, offGlint, offEnch ? 0.85 : 0.0);
+      } else if (oDef) {
+        const offParts = [];
+        if (oDef.isBlock) {
+          if (oDef.id === B.TORCH) {
+            offParts.push({ pos: [0, -0.04, 0], scale: [0.08, 0.42, 0.08], col: [0.52, 0.34, 0.16] });
+            offParts.push({ pos: [0, 0.21, 0], scale: [0.12, 0.12, 0.12], col: [1.0, 0.78, 0.24], em: 1.5 });
+          } else {
+            const bc = this._blockApproxColor(offhandItem.id);
+            offParts.push({ pos: [0, 0, 0], scale: [0.32, 0.32, 0.32], col: bc });
+          }
+        } else if (oDef.special === 'flint_steel') {
+          offParts.push({ pos: [-0.07, 0.08, 0], scale: [0.055, 0.26, 0.055], col: [0.76, 0.80, 0.85] });
+          offParts.push({ pos: [0.02, 0.20, 0], scale: [0.20, 0.055, 0.055], col: [0.76, 0.80, 0.85] });
+          offParts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26] });
+          offParts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
+        } else if (oDef.special === 'xp_bottle' || oDef.potionEffect) {
+          offParts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: hexToRgb(oDef.color), em: 0.7 });
+          offParts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.82, 0.90, 0.96] });
+          offParts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.58, 0.38, 0.22] });
+        } else if (offhandItem.id === ITEM.ENCHANTED_BOOK) {
+          offParts.push({ pos: [0, 0.04, 0], scale: [0.28, 0.34, 0.08], col: [0.52, 0.22, 0.78] });
+          offParts.push({ pos: [0, 0.04, 0.045], scale: [0.29, 0.06, 0.02], col: [0.96, 0.78, 0.24], em: 0.35 });
+        } else if (oDef.toolType === 'bow') {
+          const wood = [0.54, 0.34, 0.16];
+          offParts.push({ pos: [0, 0.04, -0.08], scale: [0.055, 0.36, 0.055], col: wood });
+          offParts.push({ pos: [0, 0.28, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: 0.55 });
+          offParts.push({ pos: [0, -0.20, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: -0.55 });
+          offParts.push({ pos: [0, 0.04, 0.07], scale: [0.016, 0.64, 0.016], col: [0.92, 0.90, 0.86] });
+        } else if (oDef.toolType === 'crossbow') {
+          offParts.push({ pos: [0, 0.0, 0.0], scale: [0.08, 0.08, 0.54], col: [0.52, 0.33, 0.16] });
+          offParts.push({ pos: [0, 0.02, -0.22], scale: [0.48, 0.05, 0.065], col: [0.66, 0.72, 0.78] });
+        } else if (oDef.toolType === 'shears') {
+          offParts.push({ pos: [-0.04, 0.15, 0.015], scale: [0.065, 0.32, 0.032], col: [0.82, 0.86, 0.92], rotZ: -0.18 });
+          offParts.push({ pos: [0.04, 0.15, -0.015], scale: [0.065, 0.32, 0.032], col: [0.76, 0.80, 0.86], rotZ: 0.18 });
+        } else if (oDef.toolType) {
+          const headCol = hexToRgb(oDef.color).map((v) => v * 0.78);
+          const accentCol = hexToRgb(oDef.accent).map((v) => v * 0.72);
+          offParts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: [0.44, 0.27, 0.14] });
+          offParts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
+          if (oDef.toolType === 'pickaxe') {
+            offParts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
+          } else if (oDef.toolType === 'axe') {
+            offParts.push({ pos: [-0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
+          } else if (oDef.toolType === 'shovel') {
+            offParts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
+          } else if (oDef.toolType === 'hoe') {
+            offParts.push({ pos: [-0.12, 0.25, 0], scale: [0.28, 0.07, 0.062], col: headCol });
+          } else if (oDef.toolType === 'sword') {
+            offParts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
+            offParts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
+          }
+        } else {
+          // Any food, gem, ingot, material, or armor piece held cleanly in Left Hand
+          const ic = oDef.color ? hexToRgb(oDef.color) : [0.82, 0.80, 0.72];
+          const ac = oDef.accent ? hexToRgb(oDef.accent) : [0.55, 0.52, 0.48];
+          offParts.push({ pos: [0, 0.02, 0], scale: [0.22, 0.22, 0.08], col: ic });
+          offParts.push({ pos: [0, -0.08, 0.01], scale: [0.12, 0.10, 0.06], col: ac });
+        }
+
+        let offBase = M4.identity(M4.create());
+        offBase = M4.translate(offBase, offBase, -0.58 - bobX * 0.75, -0.44 - bobY * 0.75, -0.98);
+        offBase = M4.rotateY(offBase, offBase, 0.44);
+        offBase = M4.rotateZ(offBase, offBase, -0.22);
+        offBase = M4.rotateX(offBase, offBase, -0.20);
+        drawParts(offParts, offBase, oDef.toolType ? 0.16 : 0.08, offGlint, offEnch ? 0.85 : 0.0);
       }
-      const offEnch = isItemEnchanted(offhandItem);
-      const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)) : null;
-      drawParts(shieldParts, offBase, 0.16, offGlint, offEnch ? 0.85 : 0.0);
     }
   }
 }
@@ -14686,16 +14831,26 @@ class Inventory {
 
   deserialize(data) {
     if (!data || !Array.isArray(data.slots)) return;
+    const norm = (it) => {
+      if (!it) return null;
+      const def = getDef(it.id);
+      if (def?.maxDurability) {
+        if (it.durability == null || it.durability > def.maxDurability) {
+          it.durability = def.maxDurability;
+        }
+      }
+      return it;
+    };
     this.selected = data.selected | 0;
-    this.slots = data.slots.slice(0, 36);
+    this.slots = data.slots.slice(0, 36).map(norm);
     while (this.slots.length < 36) this.slots.push(null);
     this.armor = {
-      helmet: data.armor?.helmet || null,
-      chestplate: data.armor?.chestplate || null,
-      leggings: data.armor?.leggings || null,
-      boots: data.armor?.boots || null,
+      helmet: norm(data.armor?.helmet || null),
+      chestplate: norm(data.armor?.chestplate || null),
+      leggings: norm(data.armor?.leggings || null),
+      boots: norm(data.armor?.boots || null),
     };
-    this.offhand = data.offhand || null;
+    this.offhand = norm(data.offhand || null);
   }
 }
 
@@ -17275,7 +17430,7 @@ class UIManager {
             </div>
           </div>
           <div id="hotbar-row">
-            <div id="offhand-wrap" class="glass" title="Dedicated Off-Hand Slot (Press X or Click to Swap Shield)"></div>
+            <div id="offhand-wrap" class="glass" title="Dedicated Left-Hand (Off-Hand) Slot — Holds Shield or Any Item (Press X or Click to Swap)"></div>
             <div id="hotbar" class="glass"></div>
           </div>
         </div>
@@ -17672,7 +17827,7 @@ class UIManager {
 
     if (this.elOffhand) {
       const offCls = `offhand-slot${p?.shieldBlocking ? ' blocking' : ''}`;
-      this.elOffhand.innerHTML = this._slotHTML(inv.offhand, offCls, 'data-offhand-hud="1"', inv.offhand ? 'X' : 'OFF');
+      this.elOffhand.innerHTML = this._slotHTML(inv.offhand, offCls, 'data-offhand-hud="1"', inv.offhand ? 'L' : 'L-HAND');
     }
 
     let html = '';
@@ -17731,12 +17886,14 @@ class UIManager {
         }
         inner += `<span class="slot-ench-star">✦</span>`;
       }
-      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}" />`;
+      const curDur = def?.maxDurability ? Math.max(0, Math.min(def.maxDurability, item.durability ?? def.maxDurability)) : null;
+      const durTip = curDur != null ? ` [${curDur}/${def.maxDurability}]` : '';
+      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}${durTip}" />`;
       if (item.count > 1) inner += `<span class="slot-count">${item.count}</span>`;
-      if (def?.maxDurability && item.durability != null && item.durability < def.maxDurability) {
-        const pct = Math.max(0, Math.min(100, (item.durability / def.maxDurability) * 100));
+      if (def?.maxDurability) {
+        const pct = Math.max(0, Math.min(100, (curDur / def.maxDurability) * 100));
         const col = pct > 50 ? '#62d68a' : pct > 22 ? '#efb752' : '#f26457';
-        inner += `<div class="slot-dur"><div style="width:${pct}%;background:${col}"></div></div>`;
+        inner += `<div class="slot-dur" title="Durability ${curDur}/${def.maxDurability}"><div style="width:${pct}%;background:${col}"></div></div>`;
       }
     }
     return `<div class="slot ${extraClass}${enchClass}"${styleAttr} ${attrs}>${inner}</div>`;
@@ -18320,8 +18477,8 @@ class UIManager {
     const offhandSlotHtml = this._slotHTML(
       inv.offhand,
       'armor-slot offhand-slot',
-      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Off-Hand · Click to unequip/swap)` : 'Dedicated Off-Hand Slot (Equip Shield here!)'}"`,
-      inv.offhand ? '' : 'OFF'
+      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Left Hand · Click to swap/unequip)` : 'Dedicated Left-Hand Slot — Holds Shield or ANY item!'}"`,
+      inv.offhand ? 'L' : 'L-HAND'
     );
     const armorPts = inv.getArmorPoints();
     const rawArmor = inv.getRawArmorPoints();

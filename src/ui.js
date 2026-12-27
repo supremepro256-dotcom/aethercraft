@@ -233,7 +233,7 @@ export class UIManager {
             </div>
           </div>
           <div id="hotbar-row">
-            <div id="offhand-wrap" class="glass" title="Dedicated Off-Hand Slot (Press X or Click to Swap Shield)"></div>
+            <div id="offhand-wrap" class="glass" title="Dedicated Left-Hand (Off-Hand) Slot — Holds Shield or Any Item (Press X or Click to Swap)"></div>
             <div id="hotbar" class="glass"></div>
           </div>
         </div>
@@ -630,7 +630,7 @@ export class UIManager {
 
     if (this.elOffhand) {
       const offCls = `offhand-slot${p?.shieldBlocking ? ' blocking' : ''}`;
-      this.elOffhand.innerHTML = this._slotHTML(inv.offhand, offCls, 'data-offhand-hud="1"', inv.offhand ? 'X' : 'OFF');
+      this.elOffhand.innerHTML = this._slotHTML(inv.offhand, offCls, 'data-offhand-hud="1"', inv.offhand ? 'L' : 'L-HAND');
     }
 
     let html = '';
@@ -689,12 +689,14 @@ export class UIManager {
         }
         inner += `<span class="slot-ench-star">✦</span>`;
       }
-      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}" />`;
+      const curDur = def?.maxDurability ? Math.max(0, Math.min(def.maxDurability, item.durability ?? def.maxDurability)) : null;
+      const durTip = curDur != null ? ` [${curDur}/${def.maxDurability}]` : '';
+      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}${durTip}" />`;
       if (item.count > 1) inner += `<span class="slot-count">${item.count}</span>`;
-      if (def?.maxDurability && item.durability != null && item.durability < def.maxDurability) {
-        const pct = Math.max(0, Math.min(100, (item.durability / def.maxDurability) * 100));
+      if (def?.maxDurability) {
+        const pct = Math.max(0, Math.min(100, (curDur / def.maxDurability) * 100));
         const col = pct > 50 ? '#62d68a' : pct > 22 ? '#efb752' : '#f26457';
-        inner += `<div class="slot-dur"><div style="width:${pct}%;background:${col}"></div></div>`;
+        inner += `<div class="slot-dur" title="Durability ${curDur}/${def.maxDurability}"><div style="width:${pct}%;background:${col}"></div></div>`;
       }
     }
     return `<div class="slot ${extraClass}${enchClass}"${styleAttr} ${attrs}>${inner}</div>`;
@@ -1278,8 +1280,8 @@ export class UIManager {
     const offhandSlotHtml = this._slotHTML(
       inv.offhand,
       'armor-slot offhand-slot',
-      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Off-Hand · Click to unequip/swap)` : 'Dedicated Off-Hand Slot (Equip Shield here!)'}"`,
-      inv.offhand ? '' : 'OFF'
+      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Left Hand · Click to swap/unequip)` : 'Dedicated Left-Hand Slot — Holds Shield or ANY item!'}"`,
+      inv.offhand ? 'L' : 'L-HAND'
     );
     const armorPts = inv.getArmorPoints();
     const rawArmor = inv.getRawArmorPoints();

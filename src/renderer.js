@@ -2626,17 +2626,77 @@ export class Renderer {
         }
       }
 
-      // 3D Off-Hand Shield rendered on the character's Left Arm (raises across chest when blocking!)
-      if (offhandItem && offhandItem.id === ITEM.SHIELD) {
-        const sx = shieldBlocking ? -0.18 : -0.45;
-        const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
-        const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
-        const syaw = shieldBlocking ? 0.18 : -1.18;
-        pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, [0.56, 0.38, 0.20], syaw);
-        pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, [0.68, 0.74, 0.80], syaw);
-        pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, [0.82, 0.88, 0.94], syaw);
-        if (isItemEnchanted(offhandItem)) {
-          pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)), syaw);
+      // 3D Dedicated Left-Hand (Off-Hand) Item: Shield raises across chest when blocking, or ANY item renders in Left Hand independently of Right Hand!
+      if (offhandItem) {
+        if (offhandItem.id === ITEM.SHIELD) {
+          const sx = shieldBlocking ? -0.18 : -0.45;
+          const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
+          const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
+          const syaw = shieldBlocking ? 0.18 : -1.18;
+          pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, [0.56, 0.38, 0.20], syaw);
+          pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, [0.68, 0.74, 0.80], syaw);
+          pPart(verts, sx, sy, sz + (shieldBlocking ? 0.04 : 0), 0.16, 0.18, 0.075, [0.82, 0.88, 0.94], syaw);
+          if (isItemEnchanted(offhandItem)) {
+            pPart(emVerts, sx, sy + gWave, sz, 0.50, 0.06, 0.08, parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)), syaw);
+          }
+        } else {
+          const oDef = getDef(offhandItem.id);
+          const lx = -0.37;
+          const lyH = 0.78 + bodyBob;
+          const lzH = 0.22 - limbSwing * 1.1;
+          const offGlint = (isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK)
+            ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
+
+          if (oDef?.isBlock) {
+            const bc = this._blockApproxColor(offhandItem.id);
+            if (oDef.id === B.TORCH) {
+              pPart(verts, lx, lyH + 0.12, lzH + 0.06, 0.07, 0.36, 0.07, [0.55, 0.36, 0.18]);
+              pPart(emVerts, lx, lyH + 0.32, lzH + 0.06, 0.11, 0.11, 0.11, [1.0, 0.78, 0.24]);
+            } else {
+              pPart(verts, lx, lyH + 0.05, lzH + 0.08, 0.22, 0.22, 0.22, bc, -0.4);
+            }
+          } else if (oDef?.toolType === 'bow') {
+            pPart(verts, lx, lyH + 0.16, lzH + 0.18, 0.045, 0.44, 0.055, [0.56, 0.36, 0.16]);
+            pPart(verts, lx, lyH + 0.40, lzH + 0.12, 0.04, 0.16, 0.05, [0.56, 0.36, 0.16]);
+            pPart(verts, lx, lyH - 0.08, lzH + 0.12, 0.04, 0.16, 0.05, [0.56, 0.36, 0.16]);
+            pPart(verts, lx, lyH + 0.16, lzH + 0.06, 0.016, 0.62, 0.016, [0.92, 0.90, 0.86]);
+            if (offGlint) pPart(emVerts, lx, lyH + 0.16 + gWave, lzH + 0.18, 0.065, 0.16, 0.075, offGlint);
+          } else if (oDef?.toolType === 'crossbow') {
+            pPart(verts, lx, lyH + 0.14, lzH + 0.22, 0.07, 0.08, 0.44, [0.50, 0.32, 0.16]);
+            pPart(verts, lx, lyH + 0.16, lzH + 0.38, 0.44, 0.055, 0.065, [0.68, 0.74, 0.80]);
+            if (offGlint) pPart(emVerts, lx, lyH + 0.16, lzH + 0.38, 0.46, 0.075, 0.085, offGlint);
+          } else if (oDef?.toolType === 'shears') {
+            pPart(verts, lx, lyH + 0.14, lzH + 0.16, 0.16, 0.06, 0.26, [0.80, 0.84, 0.88]);
+            pPart(verts, lx, lyH + 0.10, lzH + 0.06, 0.18, 0.07, 0.12, [0.46, 0.48, 0.52]);
+          } else if (oDef?.special === 'flint_steel') {
+            pPart(verts, lx, lyH + 0.12, lzH + 0.12, 0.14, 0.14, 0.08, [0.74, 0.78, 0.82]);
+            pPart(emVerts, lx, lyH + 0.18, lzH + 0.16, 0.06, 0.06, 0.06, [1.0, 0.62, 0.18]);
+          } else if (oDef?.special === 'xp_bottle' || oDef?.potionEffect) {
+            pPart(emVerts, lx, lyH + 0.08, lzH + 0.08, 0.15, 0.19, 0.15, hexToRgb(oDef.color));
+          } else if (offhandItem.id === ITEM.ENCHANTED_BOOK) {
+            pPart(verts, lx, lyH + 0.10, lzH + 0.12, 0.20, 0.24, 0.08, [0.54, 0.22, 0.82]);
+            pPart(emVerts, lx, lyH + 0.10, lzH + 0.12, 0.22, 0.08, 0.10, [0.95, 0.78, 1.0]);
+          } else if (oDef?.toolType) {
+            const tc = hexToRgb(oDef.color);
+            pPart(verts, lx, lyH + 0.12, lzH + 0.12, 0.055, 0.42, 0.055, [0.48, 0.30, 0.14]);
+            if (oDef.toolType === 'pickaxe') {
+              pPart(verts, lx, lyH + 0.32, lzH + 0.12, 0.07, 0.08, 0.34, tc);
+            } else if (oDef.toolType === 'sword') {
+              pPart(verts, lx, lyH + 0.38, lzH + 0.16, 0.045, 0.50, 0.09, tc);
+            } else if (oDef.toolType === 'hoe') {
+              pPart(verts, lx, lyH + 0.32, lzH + 0.22, 0.055, 0.075, 0.24, tc);
+            } else {
+              pPart(verts, lx, lyH + 0.30, lzH + 0.15, 0.065, 0.18, 0.18, tc);
+            }
+            if (offGlint) {
+              pPart(emVerts, lx, lyH + 0.34 + gWave * 0.5, lzH + 0.14, 0.085, 0.14, 0.14, offGlint);
+            }
+          } else if (oDef) {
+            // Generic item (food, ingot, gem, arrow, seeds, etc.) held cleanly in Left Hand
+            const ic = oDef.color ? hexToRgb(oDef.color) : [0.85, 0.82, 0.72];
+            pPart(verts, lx, lyH + 0.08, lzH + 0.12, 0.16, 0.16, 0.08, ic, -0.3);
+            if (offGlint) pPart(emVerts, lx, lyH + 0.08, lzH + 0.12, 0.18, 0.05, 0.10, offGlint, -0.3);
+          }
         }
       }
 
@@ -3012,26 +3072,95 @@ export class Renderer {
       drawParts(parts, base, def && def.toolType ? 0.16 : 0.06, glintRgb, isEnch ? 0.85 : 0.0);
     }
 
-    // 2. Dedicated Left-Hand Off-Hand Shield rendered in 1st-Person (raises cleanly to block!)
-    if (offhandItem && offhandItem.id === ITEM.SHIELD) {
-      const shieldParts = [
-        { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] },
-        { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] },
-        { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] },
-      ];
-      let offBase = M4.identity(M4.create());
-      if (shieldBlocking) {
-        offBase = M4.translate(offBase, offBase, -0.28 - bobX * 0.35, -0.20 - bobY * 0.35, -0.78);
-        offBase = M4.rotateY(offBase, offBase, 0.24);
-        offBase = M4.rotateZ(offBase, offBase, -0.06);
-      } else {
-        offBase = M4.translate(offBase, offBase, -0.60 - bobX * 0.75, -0.42 - bobY * 0.75, -0.96);
-        offBase = M4.rotateY(offBase, offBase, 0.56);
-        offBase = M4.rotateZ(offBase, offBase, -0.10);
+    // 2. Dedicated Left-Hand (Off-Hand) Item rendered in 1st-Person (Shield raises to block, or ANY item held in Left Hand!)
+    if (offhandItem) {
+      const oDef = getDef(offhandItem.id);
+      const offEnch = Boolean(isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK);
+      const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
+
+      if (offhandItem.id === ITEM.SHIELD) {
+        const shieldParts = [
+          { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: [0.56, 0.38, 0.20] },
+          { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: [0.68, 0.74, 0.80] },
+          { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: [0.84, 0.88, 0.94] },
+        ];
+        let offBase = M4.identity(M4.create());
+        if (shieldBlocking) {
+          offBase = M4.translate(offBase, offBase, -0.28 - bobX * 0.35, -0.20 - bobY * 0.35, -0.78);
+          offBase = M4.rotateY(offBase, offBase, 0.24);
+          offBase = M4.rotateZ(offBase, offBase, -0.06);
+        } else {
+          offBase = M4.translate(offBase, offBase, -0.60 - bobX * 0.75, -0.42 - bobY * 0.75, -0.96);
+          offBase = M4.rotateY(offBase, offBase, 0.56);
+          offBase = M4.rotateZ(offBase, offBase, -0.10);
+        }
+        drawParts(shieldParts, offBase, 0.16, offGlint, offEnch ? 0.85 : 0.0);
+      } else if (oDef) {
+        const offParts = [];
+        if (oDef.isBlock) {
+          if (oDef.id === B.TORCH) {
+            offParts.push({ pos: [0, -0.04, 0], scale: [0.08, 0.42, 0.08], col: [0.52, 0.34, 0.16] });
+            offParts.push({ pos: [0, 0.21, 0], scale: [0.12, 0.12, 0.12], col: [1.0, 0.78, 0.24], em: 1.5 });
+          } else {
+            const bc = this._blockApproxColor(offhandItem.id);
+            offParts.push({ pos: [0, 0, 0], scale: [0.32, 0.32, 0.32], col: bc });
+          }
+        } else if (oDef.special === 'flint_steel') {
+          offParts.push({ pos: [-0.07, 0.08, 0], scale: [0.055, 0.26, 0.055], col: [0.76, 0.80, 0.85] });
+          offParts.push({ pos: [0.02, 0.20, 0], scale: [0.20, 0.055, 0.055], col: [0.76, 0.80, 0.85] });
+          offParts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26] });
+          offParts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
+        } else if (oDef.special === 'xp_bottle' || oDef.potionEffect) {
+          offParts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: hexToRgb(oDef.color), em: 0.7 });
+          offParts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.82, 0.90, 0.96] });
+          offParts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.58, 0.38, 0.22] });
+        } else if (offhandItem.id === ITEM.ENCHANTED_BOOK) {
+          offParts.push({ pos: [0, 0.04, 0], scale: [0.28, 0.34, 0.08], col: [0.52, 0.22, 0.78] });
+          offParts.push({ pos: [0, 0.04, 0.045], scale: [0.29, 0.06, 0.02], col: [0.96, 0.78, 0.24], em: 0.35 });
+        } else if (oDef.toolType === 'bow') {
+          const wood = [0.54, 0.34, 0.16];
+          offParts.push({ pos: [0, 0.04, -0.08], scale: [0.055, 0.36, 0.055], col: wood });
+          offParts.push({ pos: [0, 0.28, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: 0.55 });
+          offParts.push({ pos: [0, -0.20, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: -0.55 });
+          offParts.push({ pos: [0, 0.04, 0.07], scale: [0.016, 0.64, 0.016], col: [0.92, 0.90, 0.86] });
+        } else if (oDef.toolType === 'crossbow') {
+          offParts.push({ pos: [0, 0.0, 0.0], scale: [0.08, 0.08, 0.54], col: [0.52, 0.33, 0.16] });
+          offParts.push({ pos: [0, 0.02, -0.22], scale: [0.48, 0.05, 0.065], col: [0.66, 0.72, 0.78] });
+        } else if (oDef.toolType === 'shears') {
+          offParts.push({ pos: [-0.04, 0.15, 0.015], scale: [0.065, 0.32, 0.032], col: [0.82, 0.86, 0.92], rotZ: -0.18 });
+          offParts.push({ pos: [0.04, 0.15, -0.015], scale: [0.065, 0.32, 0.032], col: [0.76, 0.80, 0.86], rotZ: 0.18 });
+        } else if (oDef.toolType) {
+          const headCol = hexToRgb(oDef.color).map((v) => v * 0.78);
+          const accentCol = hexToRgb(oDef.accent).map((v) => v * 0.72);
+          offParts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: [0.44, 0.27, 0.14] });
+          offParts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
+          if (oDef.toolType === 'pickaxe') {
+            offParts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
+          } else if (oDef.toolType === 'axe') {
+            offParts.push({ pos: [-0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
+          } else if (oDef.toolType === 'shovel') {
+            offParts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
+          } else if (oDef.toolType === 'hoe') {
+            offParts.push({ pos: [-0.12, 0.25, 0], scale: [0.28, 0.07, 0.062], col: headCol });
+          } else if (oDef.toolType === 'sword') {
+            offParts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
+            offParts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
+          }
+        } else {
+          // Any food, gem, ingot, material, or armor piece held cleanly in Left Hand
+          const ic = oDef.color ? hexToRgb(oDef.color) : [0.82, 0.80, 0.72];
+          const ac = oDef.accent ? hexToRgb(oDef.accent) : [0.55, 0.52, 0.48];
+          offParts.push({ pos: [0, 0.02, 0], scale: [0.22, 0.22, 0.08], col: ic });
+          offParts.push({ pos: [0, -0.08, 0.01], scale: [0.12, 0.10, 0.06], col: ac });
+        }
+
+        let offBase = M4.identity(M4.create());
+        offBase = M4.translate(offBase, offBase, -0.58 - bobX * 0.75, -0.44 - bobY * 0.75, -0.98);
+        offBase = M4.rotateY(offBase, offBase, 0.44);
+        offBase = M4.rotateZ(offBase, offBase, -0.22);
+        offBase = M4.rotateX(offBase, offBase, -0.20);
+        drawParts(offParts, offBase, oDef.toolType ? 0.16 : 0.08, offGlint, offEnch ? 0.85 : 0.0);
       }
-      const offEnch = isItemEnchanted(offhandItem);
-      const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(ITEM.SHIELD)) : null;
-      drawParts(shieldParts, offBase, 0.16, offGlint, offEnch ? 0.85 : 0.0);
     }
   }
 }

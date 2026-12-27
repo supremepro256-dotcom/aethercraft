@@ -821,24 +821,24 @@ defItem(ITEM.POTION_WATER_BREATH, 'Potion of Water Breathing', {
 // Combat, Utility, Ranged Weapons, Shield & Enchanting Items
 defItem(ITEM.FLINT, 'Flint', { icon: 'flint', color: '#4c525e', accent: '#232730', category: 'materials' });
 defItem(ITEM.FLINT_AND_STEEL, 'Flint and Steel', {
-  toolType: 'flint_steel', special: 'flint_steel', durability: 64,
+  toolType: 'flint_steel', special: 'flint_steel', durability: 16,
   icon: 'flint_steel', color: '#dfe6ee', accent: '#ff8a2b', category: 'tools',
 });
 defItem(ITEM.SHEARS, 'Iron Shears', {
-  toolType: 'shears', tier: 3, speed: 6.0, durability: 238,
+  toolType: 'shears', tier: 3, speed: 6.0, durability: 24,
   icon: 'shears', color: '#e4ebf2', accent: '#b83c32', category: 'tools',
 });
 defItem(ITEM.BOW, 'Recurve Bow', {
-  toolType: 'bow', durability: 384, damage: 7,
+  toolType: 'bow', durability: 45, damage: 7,
   icon: 'bow', color: '#9c6838', accent: '#eef2f6', category: 'tools',
 });
 defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
-  toolType: 'crossbow', durability: 465, damage: 9,
+  toolType: 'crossbow', durability: 55, damage: 9,
   icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
 });
 defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
 defItem(ITEM.SHIELD, 'Aegis Shield', {
-  toolType: 'shield', special: 'shield', durability: 336,
+  toolType: 'shield', special: 'shield', durability: 40,
   icon: 'shield', color: '#b5844e', accent: '#cdd8e6', category: 'armor',
 });
 defItem(ITEM.FEATHER, 'Feather', { icon: 'feather', color: '#f4f7fa', accent: '#b8c4d4', category: 'materials' });
@@ -853,14 +853,15 @@ defItem(ITEM.ENCHANTED_BOOK, 'Enchanted Book', {
   icon: 'enchanted_book', stackSize: 1, color: '#a855f7', accent: '#ffd859', category: 'alchemy',
 });
 
-// Authentic Minecraft 6-Tier Tools + Hoes (Emerald Tier 5 is stronger & faster than Diamond!)
+// Calibrated 6-Tier Tools & Weapons (Pickaxe, Axe, Shovel, Sword, Hoe):
+// ~10 uses Wood, ~15 Stone, ~14 Gold, ~20 Iron, ~50 Diamond, ~100 Emerald (Gemstone)!
 const toolTiers = [
-  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, speed: 2.0, dur: 59, dmg: [3, 4, 2, 5, 2], color: '#b5844e', accent: '#7a5229' },
-  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, speed: 4.0, dur: 131, dmg: [4, 5, 3, 6, 3], color: '#9aa0a8', accent: '#62676f' },
-  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, speed: 6.0, dur: 250, dmg: [5, 6, 4, 7, 4], color: '#e4ebf2', accent: '#8d99a6' },
-  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, speed: 12.0, dur: 32, dmg: [3, 4, 2, 5, 2], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, speed: 8.0, dur: 1561, dmg: [6, 8, 5, 9, 5], color: '#5ff5f0', accent: '#1ba3b8' },
-  { prefix: 'Emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, speed: 10.5, dur: 2350, dmg: [7, 10, 6, 11, 6], color: '#39f279', accent: '#0f9442' },
+  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, speed: 2.0, dur: [12, 11, 10, 10, 10], dmg: [3, 4, 2, 5, 2], color: '#b5844e', accent: '#7a5229' },
+  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, speed: 4.0, dur: [16, 15, 14, 14, 14], dmg: [4, 5, 3, 6, 3], color: '#9aa0a8', accent: '#62676f' },
+  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, speed: 6.0, dur: [22, 21, 20, 20, 20], dmg: [5, 6, 4, 7, 4], color: '#e4ebf2', accent: '#8d99a6' },
+  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, speed: 12.0, dur: [14, 13, 12, 12, 12], dmg: [3, 4, 2, 5, 2], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, speed: 8.0, dur: [54, 52, 50, 50, 48], dmg: [6, 8, 5, 9, 5], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, speed: 10.5, dur: [108, 104, 100, 100, 96], dmg: [7, 10, 6, 11, 6], color: '#39f279', accent: '#0f9442' },
 ];
 const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword', 'hoe'];
 const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword', 'Hoe'];
@@ -872,7 +873,7 @@ for (const t of toolTiers) {
       tier: t.tier,
       speed: t.speed,
       damage: t.dmg[i],
-      durability: t.dur,
+      durability: t.dur[i],
       icon: toolKinds[i],
       color: t.color,
       accent: t.accent,
@@ -881,13 +882,13 @@ for (const t of toolTiers) {
   }
 }
 
-// 5-Tier Armor Sets (Leather 7, Gold 11, Iron 15, Diamond 20, Emerald 20 + Toughness & Superior Durability!)
+// 5-Tier Armor Sets (Helmet, Chestplate, Leggings, Boots) scaled proportionally to the tool durability curve!
 const armorTiers = [
-  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [55, 80, 75, 65], color: '#a86438', accent: '#6b3b1c' },
-  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [165, 240, 225, 195], color: '#e2e8f0', accent: '#8e9aa8' },
-  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [77, 112, 105, 91], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [363, 528, 495, 429], color: '#5ff5f0', accent: '#1ba3b8' },
-  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], def: [4, 9, 7, 4], dur: [520, 740, 680, 580], color: '#18c958', accent: '#096e2f' },
+  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [10, 14, 12, 10], color: '#a86438', accent: '#6b3b1c' },
+  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [20, 28, 24, 22], color: '#e2e8f0', accent: '#8e9aa8' },
+  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [14, 20, 18, 15], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [48, 64, 58, 52], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], def: [4, 9, 7, 4], dur: [95, 120, 110, 100], color: '#18c958', accent: '#096e2f' },
 ];
 const armorSlots = ['helmet', 'chestplate', 'leggings', 'boots'];
 const armorLabels = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];

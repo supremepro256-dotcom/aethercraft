@@ -453,10 +453,10 @@ html, body {
   font-weight: 700;
 }
 
-/* Toast Notification */
+/* Toast Notification (world entry, monster drops, death coordinates — cleanly ABOVE XP bar & status stack!) */
 #toast {
   position: absolute;
-  bottom: 128px;
+  bottom: 222px;
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 16px;
@@ -467,20 +467,27 @@ html, body {
   opacity: 0;
   transition: opacity 0.25s ease;
   white-space: nowrap;
+  max-width: min(680px, 90vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  z-index: 26;
+  pointer-events: none;
 }
 #toast.show { opacity: 1; }
 
-/* Bottom Hotbar & Survival Vitals */
+/* Bottom Hotbar & Survival Vitals (shifted upward for crisp readability & zero overlap) */
 #hud-bottom {
   position: absolute;
-  bottom: 18px;
+  bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   pointer-events: auto;
+  z-index: 20;
 }
 
 #held-label {
@@ -490,6 +497,7 @@ html, body {
   color: rgba(255, 255, 255, 0.94);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
   min-height: 16px;
+  margin-bottom: 2px;
   text-align: center;
 }
 #held-label .held-ench {
@@ -511,13 +519,14 @@ html, body {
   color: #dbeafe;
 }
 
-/* XP Level & Progress Bar — Positioned cleanly ABOVE Health, Armor & Stamina (zero overlap!) */
+/* XP Level & Progress Bar — Shifted upward cleanly ABOVE Health, Armor & Stamina (zero overlap!) */
 #xp-bar-wrap {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 4px;
+  margin-bottom: 2px;
 }
 .xp-lvl-pill {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -551,6 +560,7 @@ html, body {
   justify-content: space-between;
   align-items: flex-end;
   padding: 0 4px;
+  margin-bottom: 4px;
   gap: 16px;
 }
 
@@ -778,8 +788,9 @@ html, body {
   z-index: 2;
 }
 .slot img {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 3px;
   image-rendering: pixelated;
   pointer-events: none;
   position: relative;
@@ -797,7 +808,7 @@ html, body {
 }
 .slot-count {
   position: absolute;
-  bottom: 3px;
+  bottom: 4px;
   right: 5px;
   font-size: 11px;
   font-weight: 800;
@@ -809,17 +820,21 @@ html, body {
 .slot-dur {
   position: absolute;
   bottom: 3px;
-  left: 6px;
-  right: 6px;
-  height: 3px;
+  left: 5px;
+  right: 5px;
+  height: 4px;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(6, 10, 15, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   overflow: hidden;
-  z-index: 2;
+  z-index: 3;
+  pointer-events: none;
 }
 .slot-dur > div {
   height: 100%;
+  border-radius: 1px;
   background: #62d68a;
+  transition: width 0.16s ease, background 0.16s ease;
 }
 
 /* Collapsible Controls Card (Top-Left, never touches bottom hotbar or compass!) */
@@ -1598,7 +1613,7 @@ html, body {
   .qa-btn { padding: 5px 7px; font-size: 10px; }
   #compass-wrap { display: none; }
   #mob-hp-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); width: 196px; }
-  #toast { bottom: 224px; font-size: 12px; max-width: 90vw; white-space: normal; text-align: center; }
+  #toast { bottom: 256px; font-size: 12px; max-width: 90vw; white-space: normal; text-align: center; }
   #touch-joy-zone { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px); left: 10px; width: 118px; height: 118px; }
   #touch-joy-base { width: 104px; height: 104px; }
   #touch-joy-knob { width: 42px; height: 42px; }
@@ -1650,15 +1665,15 @@ html, body {
   }
   #potion-effects-bar { top: calc(max(8px, env(safe-area-inset-top)) + 44px); right: max(12px, env(safe-area-inset-right)); }
   .qa-btn { padding: 5px 8px; font-size: 10.5px; }
-  #hud-bottom { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
+  #hud-bottom { bottom: max(10px, env(safe-area-inset-bottom)); gap: 4px; }
   #hotbar-row { gap: 4px; }
   #hotbar, #offhand-wrap { gap: 2px; padding: 3px; }
   #hotbar .slot, #offhand-wrap .slot { width: 34px; height: 34px; }
-  #hotbar .slot img, #offhand-wrap .slot img { width: 23px; height: 23px; }
+  #hotbar .slot img, #offhand-wrap .slot img { width: 22px; height: 22px; margin-bottom: 2px; }
   #held-label { font-size: 10px; min-height: 12px; }
   .xp-lvl-pill { font-size: 9.5px; }
   .xp-bar-outer { height: 5px; }
-  #vitals-bar { font-size: 10px; gap: 10px; }
+  #vitals-bar { font-size: 10px; gap: 10px; margin-bottom: 2px; }
   .bar-outer { width: 78px; }
   .armor-dur-outer { width: 78px; }
   #compass-wrap {
@@ -1669,7 +1684,7 @@ html, body {
   }
   #mob-hp-bar { top: calc(max(8px, env(safe-area-inset-top)) + 66px); width: 196px; padding: 4px 10px; }
   #discovery-banner { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
-  #toast { bottom: 112px; font-size: 12px; }
+  #toast { bottom: 158px; font-size: 12px; }
   #touch-joy-zone {
     bottom: max(10px, env(safe-area-inset-bottom));
     left: max(14px, env(safe-area-inset-left));
