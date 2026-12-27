@@ -10,7 +10,9 @@ import {
 } from './constants.js';
 
 const EYE_HEIGHT = 1.62;
+const CROUCH_EYE_DROP = 0.35;
 const PLAYER_H = 1.80;
+const PLAYER_CROUCH_H = 1.48;
 const PLAYER_R = 0.30;
 
 const ORE_PRIORITY = {
@@ -62,6 +64,9 @@ export class Player {
     this.flying = false;
     this.sprinting = false;
     this.crouching = false;
+    this.crouchOffset = 0;
+    this.ridingEntity = null;
+    this._dismountCooldown = 0;
     this.cameraMode = 0; // 0 = 1st Person, 1 = 3rd Person (Back), 2 = 3rd Person (Front)
     this.thirdPerson = false;
 
@@ -133,8 +138,44 @@ export class Player {
     return this.creative ? 4.5 : (isTouchTap ? 3.5 : 3.2);
   }
 
+  getPlayerHeight() {
+    if (this.ridingEntity) return 2.25;
+    return this.crouching ? PLAYER_CROUCH_H : PLAYER_H;
+  }
+
   getEyePos() {
-    return [this.x, this.y + EYE_HEIGHT, this.z];
+    if (this.ridingEntity) {
+      return [this.x, this.y + EYE_HEIGHT + 0.42, this.z];
+    }
+    return [this.x, this.y + EYE_HEIGHT - this.crouchOffset, this.z];
+  }
+
+  dismountHorse(onToast = null) {
+    if (!this.ridingEntity) return false;
+    const horse = this.ridingEntity;
+    horse.rider = null;
+    this.ridingEntity = null;
+    this._dismountCooldown = 0.35;
+    // Try placing player slightly to the side of the horse so they don't overlap
+    const sideOffsets = [
+      [Math.cos(this.yaw) * 1.15, -Math.sin(this.yaw) * 1.15],
+      [-Math.cos(this.yaw) * 1.15, Math.sin(this.yaw) * 1.15],
+      [0, 0],
+    ];
+    for (const [ox, oz] of sideOffsets) {
+      if (!this._collidesAt(horse.x + ox, horse.y + 0.05, horse.z + oz, PLAYER_H)) {
+        this.x = horse.x + ox;
+        this.y = horse.y + 0.05;
+        this.z = horse.z + oz;
+        break;
+      }
+    }
+    this.vx = 0;
+    this.vz = 0;
+    this.vy = 0;
+    this.fallStartY = this.y;
+    if (onToast) onToast('Dismounted Horse');
+    return true;
   }
 
   getForward() {
@@ -362,7 +403,7 @@ export class Player {
   }
 
   // Fast 3D Amanatides-Woo DDA Voxel Raycast (exact block + hit face normal)
-  raycast(maxDist = this.getBlockReach()) {
+  raycast(maxDist = this.getBlockReach(), includeFluids = false) {
     const [ox, oy, oz] = this.getEyePos();
     const [dx, dy, dz] = this.getForward();
 
@@ -387,7 +428,7 @@ export class Player {
 
     while (dist <= maxDist) {
       const id = this.world.getBlock(bx, by, bz);
-      if (id !== B.AIR && id !== B.WATER && id !== B.LAVA) {
+      if (id !== B.AIR && (includeFluids || (id !== B.WATER && id !== B.LAVA))) {
         return { x: bx, y: by, z: bz, nx, ny, nz, id, dist };
       }
       if (tMaxX < tMaxY) {
@@ -455,7 +496,7 @@ export class Player {
 
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
-      if (!e || e.hp <= 0) continue;
+      if (!e || e.hp <= 0 || e === this.ridingEntity) continue;
       const h = e.height || 1.1;
       const r = (e.radius || 0.62) + 0.14;
       const minX = e.x - r, maxX = e.x + r;
@@ -542,6 +583,7 @@ export class Player {
     this.lastHitEntityTimer = 3.8;
 
     if (entity.hp <= 0) {
+      if (this.ridingEntity === entity) this.dismountHorse();
       const idx = this.renderer?.entities?.indexOf(entity) ?? -1;
       if (idx >= 0) this.renderer.entities.splice(idx, 1);
       this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], 18);
@@ -555,6 +597,9 @@ export class Player {
           drops.push([entity.woolColor === 'pink' ? B.WOOL_PINK : B.WOOL_WHITE, 1 + bonus()]);
         }
         drops.push([ITEM.RAW_MEAT, 1 + bonus()]);
+      } else if (entity.kind === 'horse') {
+        drops.push([ITEM.LEATHER, 1 + Math.floor(Math.random() * 2) + bonus()]);
+        if (entity.saddled) drops.push([ITEM.SADDLE, 1]);
       } else if (entity.kind === 'cow' || entity.kind === 'deer') {
         drops.push([ITEM.RAW_MEAT, 2 + bonus()], [ITEM.LEATHER, 1 + (Math.random() < 0.5 * rareBoost ? 1 : 0) + bonus()]);
       } else if (entity.kind === 'pig') {
@@ -634,13 +679,14 @@ export class Player {
     return true;
   }
 
-  _collidesAt(px, py, pz) {
-    const minX = Math.floor(px - PLAYER_R);
-    const maxX = Math.floor(px + PLAYER_R);
+  _collidesAt(px, py, pz, height = this.getPlayerHeight()) {
+    const rad = this.ridingEntity ? 0.42 : PLAYER_R;
+    const minX = Math.floor(px - rad);
+    const maxX = Math.floor(px + rad);
     const minY = Math.floor(py);
-    const maxY = Math.floor(py + PLAYER_H - 0.02);
-    const minZ = Math.floor(pz - PLAYER_R);
-    const maxZ = Math.floor(pz + PLAYER_R);
+    const maxY = Math.floor(py + height - 0.02);
+    const minZ = Math.floor(pz - rad);
+    const maxZ = Math.floor(pz + rad);
 
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
@@ -658,6 +704,7 @@ export class Player {
   }
 
   teleportTo(wx, wy, wz) {
+    if (this.ridingEntity) this.dismountHorse();
     this.x = wx + 0.5;
     this.y = wy;
     this.z = wz + 0.5;
@@ -1028,9 +1075,18 @@ export class Player {
       }
     }
 
-    // Environment checks
+    if (this._dismountCooldown > 0) this._dismountCooldown = Math.max(0, this._dismountCooldown - clampedDt);
+    if (this.ridingEntity) {
+      const alive = this.ridingEntity.hp > 0 && (!this.renderer?.entities || this.renderer.entities.includes(this.ridingEntity));
+      if (!alive) {
+        this.ridingEntity.rider = null;
+        this.ridingEntity = null;
+      }
+    }
+
+    // Environment checks (using actual eye position so crouch underwater works accurately!)
     const fy = Math.floor(this.y + 0.1);
-    const hy = Math.floor(this.y + EYE_HEIGHT);
+    const hy = Math.floor(this.getEyePos()[1]);
     const feetBlock = this.world.getBlock(Math.floor(this.x), fy, Math.floor(this.z));
     const headBlock = this.world.getBlock(Math.floor(this.x), hy, Math.floor(this.z));
     const underBlock = this.world.getBlock(Math.floor(this.x), Math.floor(this.y - 0.12), Math.floor(this.z));
@@ -1060,22 +1116,40 @@ export class Player {
     }
 
     const wantJump = !uiOpen && (input.keys.Space || input.touchJump);
-    // Holding Shift (or C / mobile Block) crouches AND raises an actively held Shield!
-    const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight);
-    const wantCrouch = !uiOpen && (holdShift || input.keys.KeyC || input.touchCrouch);
-    const activeShield = this.inv.getActiveShield();
-    const wantBlock = !uiOpen && Boolean(activeShield) && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
-    this.shieldBlocking = wantBlock;
-    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking or low hunger!)
-    const wantSprint = !uiOpen && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
-    this.sprinting = wantSprint;
-    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || (!this.creative && this.hunger <= 4))) {
-      input.sprintActive = false;
+    // Holding Shift (or C / mobile Crouch) ALWAYS crouches (camera + hitbox + 3rd-person pose) regardless of Shield!
+    const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight || input.shiftHeld);
+    const wantCrouchRaw = !uiOpen && Boolean(holdShift || input.keys.KeyC || input.touchCrouch);
+
+    // Pressing Shift / C while mounted dismounts the Horse cleanly!
+    if (this.ridingEntity && wantCrouchRaw && this._dismountCooldown <= 0) {
+      this.dismountHorse(this.onToast);
+    }
+
+    const mounted = Boolean(this.ridingEntity);
+    // Prevent standing up into a low ceiling if already crouched
+    let wantCrouch = !mounted && wantCrouchRaw;
+    if (!mounted && !wantCrouch && this.crouching && !this.flying && this._collidesAt(this.x, this.y, this.z, PLAYER_H)) {
+      wantCrouch = true;
     }
     this.crouching = wantCrouch;
 
+    // Smoothly lower eye height & shrink avatar when crouching (independent of Shield!)
+    const targetCrouchDrop = (this.crouching && !this.flying && !mounted) ? CROUCH_EYE_DROP : 0;
+    this.crouchOffset += (targetCrouchDrop - this.crouchOffset) * Math.min(1, clampedDt * 15);
+    if (Math.abs(this.crouchOffset - targetCrouchDrop) < 0.002) this.crouchOffset = targetCrouchDrop;
+
+    const activeShield = this.inv.getActiveShield();
+    const wantBlock = !uiOpen && Boolean(activeShield) && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
+    this.shieldBlocking = wantBlock;
+    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking/mounted or low hunger!)
+    const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
+    this.sprinting = wantSprint;
+    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || mounted || (!this.creative && this.hunger <= 4))) {
+      input.sprintActive = false;
+    }
+
     const speedPotionBoost = this.hasEffect('speed') ? 1.42 : 1.0;
-    const targetFovOff = (this.sprinting ? 7.5 : (this.flying ? 4.0 : 0.0)) + (this.hasEffect('speed') ? 5.5 : 0.0);
+    const targetFovOff = (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0)))) + (this.hasEffect('speed') ? 5.5 : 0.0);
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
 
     const sinY = Math.sin(this.yaw);
@@ -1090,7 +1164,7 @@ export class Player {
     this.descendingStairs = false;
     const stairAtUnder = isStairBlock(underBlock);
     const stairAtFeet = isStairBlock(feetBlock);
-    if (!this.flying && (stairAtUnder || stairAtFeet) && wishLen > 0.05) {
+    if (!this.flying && !mounted && (stairAtUnder || stairAtFeet) && wishLen > 0.05) {
       const syBlock = stairAtFeet ? fy : Math.floor(this.y - 0.12);
       const sm = this.world.getMeta(Math.floor(this.x), syBlock, Math.floor(this.z)) & 3;
       // Stair facing vector points UP the staircase: 0=-Z, 1=+X, 2=+Z, 3=-X
@@ -1105,7 +1179,7 @@ export class Player {
       }
     }
 
-    const baseSpeed = (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9))) * speedPotionBoost;
+    const baseSpeed = (mounted ? 10.8 : (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9)))) * speedPotionBoost;
     let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
     if (!this.flying && inCobweb) speed *= 0.34;
     else if (!this.flying && onSoulSand) speed *= 0.66;
@@ -1116,14 +1190,14 @@ export class Player {
     this.vx += (wishX * speed - this.vx) * Math.min(1, accel * clampedDt);
     this.vz += (wishZ * speed - this.vz) * Math.min(1, accel * clampedDt);
 
-    if (this.flying) {
+    if (this.flying && !mounted) {
       let wy = 0;
       if (wantJump) wy += 1;
-      if (!uiOpen && wantCrouch) wy -= 1;
+      if (!uiOpen && wantCrouchRaw) wy -= 1;
       this.vy += (wy * 9.5 - this.vy) * Math.min(1, 12 * clampedDt);
       this.fallStartY = this.y;
-    } else if (this.onLadder) {
-      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && wantCrouch ? -3.5 : -0.6);
+    } else if (this.onLadder && !mounted) {
+      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && wantCrouchRaw ? -3.5 : -0.6);
       this.fallStartY = this.y;
     } else if (inCobweb) {
       this.vy = wantJump ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
@@ -1137,14 +1211,14 @@ export class Player {
       this.vy -= 25.0 * clampedDt;
       if (this.vy < -36) this.vy = -36;
       if (wantJump && this.onGround) {
-        this.vy = this.hasEffect('jump') ? 11.6 : 8.9;
+        this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (this.sprinting && !this.creative) this.hungerTimer += 2.6; // Sprint-jumping consumes extra hunger!
+        if (this.sprinting && !this.creative && !mounted) this.hungerTimer += 2.6; // Sprint-jumping consumes extra hunger!
       }
     }
 
     // Authentic Minecraft Safe-Edge Crouching: never walk off a block edge while holding Shift!
-    const safeEdgeLock = this.crouching && this.onGround && !this.flying && !this.inWater;
+    const safeEdgeLock = this.crouching && this.onGround && !this.flying && !this.inWater && !mounted;
     const hasSupportAt = (tx, tz) => {
       const checkY = Math.floor(this.y - 0.14);
       const edgeR = PLAYER_R * 0.92;
@@ -1158,13 +1232,13 @@ export class Player {
       return false;
     };
 
-    // Horizontal motion + safe-edge crouch clamp + smooth auto-step-up onto stair blocks!
+    // Horizontal motion + safe-edge crouch clamp + smooth auto-step-up (stairs on foot, ANY 1-block ledge on Horse!)
     const nx = this.x + this.vx * clampedDt;
     if (safeEdgeLock && !hasSupportAt(nx, this.z)) {
       this.vx = 0;
     } else if (!this._collidesAt(nx, this.y, this.z)) {
       this.x = nx;
-    } else if (this.onGround && !this.flying && isStairBlock(this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z))) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
+    } else if (this.onGround && !this.flying && (mounted || isStairBlock(this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z)))) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
       this.x = nx;
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
@@ -1177,7 +1251,7 @@ export class Player {
       this.vz = 0;
     } else if (!this._collidesAt(this.x, this.y, nz)) {
       this.z = nz;
-    } else if (this.onGround && !this.flying && isStairBlock(this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R))) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
+    } else if (this.onGround && !this.flying && (mounted || isStairBlock(this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R)))) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
       this.z = nz;
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
@@ -1203,10 +1277,10 @@ export class Player {
           this.audio.playBounce();
         } else {
           if (!wasGround && !this.creative && !this.inWater && landedId !== B.SLIME_BLOCK) {
-            const safeDrop = this.hasEffect('jump') ? 7.2 : 4.2;
+            const safeDrop = mounted ? 6.5 : (this.hasEffect('jump') ? 7.2 : 4.2);
             const fallDist = this.fallStartY - this.y;
             if (fallDist > safeDrop) {
-              const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * 1.6);
+              const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * (mounted ? 0.9 : 1.6));
               this.takeDamage(dmg, 'fall');
             } else if (fallDist > 1.2) {
               this.audio.playStep(BLOCKS[landedId]?.mat || MAT.GRASS);
@@ -1219,6 +1293,26 @@ export class Player {
       } else {
         this.vy = 0;
       }
+    }
+
+    // Keep mounted Horse locked cleanly underneath the rider with lively gallop animation!
+    if (this.ridingEntity) {
+      const h = this.ridingEntity;
+      h.x = this.x;
+      h.y = this.y;
+      h.z = this.z;
+      h.visualY = this.y;
+      h.renderX = this.x;
+      h.renderY = this.y;
+      h.renderZ = this.z;
+      h.yaw = this.yaw;
+      h.targetYaw = this.yaw;
+      h.renderYaw = this.yaw;
+      h.onGround = this.onGround;
+      const gSpeed = Math.hypot(this.vx, this.vz);
+      h.speedSmooth = gSpeed;
+      h.moving = gSpeed > 0.25;
+      if (gSpeed > 0.2) h.phase += clampedDt * Math.min(18, gSpeed * 1.45);
     }
 
     if (this.y < 1.1) { this.y = 2.0; this.vy = 0; this.onGround = true; }
@@ -1635,10 +1729,120 @@ export class Player {
       if (onToast) onToast(`Sheared ${entityTarget.name} gently: +${qty}× ${BLOCKS[woolId].name}!`);
       return;
     }
+    // Horse Saddling & Mounting!
+    if (entityTarget && entityTarget.kind === 'horse' && entityTarget !== this.ridingEntity) {
+      if (!entityTarget.saddled) {
+        if (held?.id === ITEM.SADDLE) {
+          entityTarget.saddled = true;
+          entityTarget.name = 'Saddled Horse';
+          if (!this.creative) this.inv.consumeHeld(1);
+          this.triggerSwing();
+          this.audio?.playPlace?.(MAT.WOOD);
+          this.renderer?.spawnHitParticles?.(entityTarget.x, entityTarget.y + 1.2, entityTarget.z, [0.95, 0.78, 0.28], 14);
+          if (this.onInventoryChanged) this.onInventoryChanged();
+          if (onToast) onToast('Leather Saddle equipped on Horse! Right-click again to ride.');
+          return;
+        }
+        if (onToast) onToast('This Horse needs a Saddle (found in rare Mineshaft chests) before you can ride it!');
+        return;
+      }
+      if (!this.ridingEntity && this._dismountCooldown <= 0) {
+        this.ridingEntity = entityTarget;
+        entityTarget.rider = this;
+        this.x = entityTarget.x;
+        this.y = entityTarget.y;
+        this.z = entityTarget.z;
+        this.vx = this.vy = this.vz = 0;
+        this.flying = false;
+        this.crouching = false;
+        this.crouchOffset = 0;
+        this.fallStartY = this.y;
+        this.audio?.playStep?.(MAT.GRASS);
+        if (onToast) onToast('Mounted Saddled Horse! WASD to gallop · Space to jump · Shift to dismount');
+        return;
+      }
+    }
 
     const hit = this.targetHit;
 
-    // 0b. Special Tools, Ranged Weapons & Throwables!
+    // 0b. Iron Bucket / Water Bucket / Lava Bucket (Scoop Water or Lava, Pour to Flow, Mix for Obsidian/Stone!)
+    if (heldDef?.special === 'bucket') {
+      const fHit = this.raycast(this.getBlockReach(), true);
+      if (fHit && (fHit.id === B.WATER || fHit.id === B.LAVA)) {
+        const fMeta = this.world.getMeta(fHit.x, fHit.y, fHit.z);
+        if (fMeta !== 0) {
+          if (onToast) onToast(`Aim at the ${fHit.id === B.LAVA ? 'Lava' : 'Water'} source block to fill your Bucket!`);
+          return;
+        }
+        const filledId = fHit.id === B.LAVA ? ITEM.LAVA_BUCKET : ITEM.WATER_BUCKET;
+        this.world.setBlock(fHit.x, fHit.y, fHit.z, B.AIR, true, 0);
+        if (!this.creative) {
+          if (held.count <= 1) {
+            this.inv.slots[this.inv.selected] = { id: filledId, count: 1 };
+          } else {
+            held.count -= 1;
+            this.inv.add(filledId, 1);
+          }
+        }
+        this.triggerSwing();
+        this.audio?.playStep?.(MAT.WATER);
+        const pCol = fHit.id === B.LAVA ? [1.0, 0.45, 0.12] : [0.35, 0.78, 1.0];
+        this.renderer?.spawnHitParticles?.(fHit.x + 0.5, fHit.y + 0.6, fHit.z + 0.5, pCol, 12);
+        if (this.onInventoryChanged) this.onInventoryChanged();
+        if (onToast) onToast(`Filled ${ITEMS[filledId].name}!`);
+        return;
+      }
+      if (onToast) onToast('Aim at a Water or Lava source block to scoop it with your Bucket.');
+      return;
+    }
+
+    if (heldDef?.special === 'water_bucket' || heldDef?.special === 'lava_bucket') {
+      const isLava = heldDef.special === 'lava_bucket';
+      const fluidId = isLava ? B.LAVA : B.WATER;
+      const oppFluid = isLava ? B.WATER : B.LAVA;
+      const fHit = this.raycast(this.getBlockReach(), true);
+
+      // Direct pour right onto the opposite fluid -> instantly forges Obsidian!
+      if (fHit && fHit.id === oppFluid) {
+        this.world._triggerFluidReaction(fHit.x, fHit.y, fHit.z, B.OBSIDIAN);
+        if (!this.creative) this.inv.slots[this.inv.selected] = { id: ITEM.BUCKET, count: 1 };
+        this.triggerSwing();
+        this.audio?.playHit?.(MAT.STONE);
+        if (this.onInventoryChanged) this.onInventoryChanged();
+        if (onToast) onToast('Water & Lava direct contact forged Obsidian!');
+        return;
+      }
+
+      if (hit) {
+        const px = hit.x + hit.nx;
+        const py = hit.y + hit.ny;
+        const pz = hit.z + hit.nz;
+        if (py > 0 && py < CHUNK_HEIGHT - 1) {
+          const cur = this.world.getBlock(px, py, pz);
+          if (cur === oppFluid) {
+            this.world._triggerFluidReaction(px, py, pz, B.OBSIDIAN);
+            if (!this.creative) this.inv.slots[this.inv.selected] = { id: ITEM.BUCKET, count: 1 };
+            this.triggerSwing();
+            if (this.onInventoryChanged) this.onInventoryChanged();
+            if (onToast) onToast('Water & Lava direct contact forged Obsidian!');
+            return;
+          }
+          if (cur === B.AIR || cur === B.WATER || cur === B.LAVA || this.world._isWaterReplaceable(cur)) {
+            this.world.setBlock(px, py, pz, fluidId, true, 0);
+            const reacted = this.world.checkDirectFluidContact(px, py, pz, fluidId);
+            if (!this.creative) this.inv.slots[this.inv.selected] = { id: ITEM.BUCKET, count: 1 };
+            this.triggerSwing();
+            this.audio?.playStep?.(MAT.WATER);
+            if (this.onInventoryChanged) this.onInventoryChanged();
+            if (reacted && onToast) onToast('Water & Lava reacted!');
+            return;
+          }
+        }
+      }
+      return;
+    }
+
+    // 0c. Special Tools, Ranged Weapons & Throwables!
     if (heldDef?.special === 'scanner') {
       this._runOreSonar(onToast);
       return;

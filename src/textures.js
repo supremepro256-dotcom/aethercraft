@@ -3205,6 +3205,70 @@ export class TextureAtlas {
         ctx.beginPath(); ctx.arc(32, 35, 5, 0, Math.PI * 2); ctx.stroke();
         break;
       }
+      case 'bucket':
+      case 'water_bucket':
+      case 'lava_bucket': {
+        // Tapered forged iron bucket body + specular rim + liquid contents (Water / Molten Lava)
+        ctx.fillStyle = '#5c6675';
+        ctx.beginPath();
+        ctx.moveTo(10, 14); ctx.lineTo(38, 14); ctx.lineTo(33, 39); ctx.lineTo(15, 39);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#cfd8e3';
+        ctx.beginPath();
+        ctx.moveTo(12, 16); ctx.lineTo(36, 16); ctx.lineTo(31.5, 37); ctx.lineTo(16.5, 37);
+        ctx.closePath(); ctx.fill();
+        // Metallic sheen stripe
+        ctx.fillStyle = '#edf3f8';
+        ctx.beginPath();
+        ctx.moveTo(15, 17); ctx.lineTo(20, 17); ctx.lineTo(19, 36); ctx.lineTo(17, 36);
+        ctx.closePath(); ctx.fill();
+        // Rim ellipse
+        ctx.fillStyle = '#8b96a6';
+        ctx.beginPath(); ctx.ellipse(24, 15, 14, 4.8, 0, 0, Math.PI * 2); ctx.fill();
+        if (it.icon === 'water_bucket') {
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11.2, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#7dd3fc';
+          ctx.beginPath(); ctx.ellipse(22, 14.5, 6.2, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (it.icon === 'lava_bucket') {
+          ctx.fillStyle = '#ea580c';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11.2, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath(); ctx.ellipse(23, 14.8, 6.5, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = '#47515e';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        // Wire handle arc
+        ctx.strokeStyle = '#9aa6b5'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(24, 14, 12, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+        break;
+      }
+      case 'saddle': {
+        // Curved equestrian leather saddle with pommel, cantle, golden trim & iron stirrups!
+        ctx.fillStyle = '#5a2e14';
+        ctx.beginPath();
+        ctx.moveTo(9, 25); ctx.quadraticCurveTo(14, 12, 24, 16);
+        ctx.quadraticCurveTo(34, 11, 39, 24);
+        ctx.lineTo(36, 33); ctx.lineTo(12, 33);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(11, 24); ctx.quadraticCurveTo(15, 14, 24, 18);
+        ctx.quadraticCurveTo(33, 13, 37, 23);
+        ctx.lineTo(34, 30); ctx.lineTo(14, 30);
+        ctx.closePath(); ctx.fill();
+        // Girth strap & gold buckle
+        ctx.fillStyle = '#3b1c0b';
+        ctx.fillRect(21, 22, 6, 15);
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(20, 27, 8, 5);
+        // Iron stirrup loops
+        ctx.strokeStyle = '#cfd8e3'; ctx.lineWidth = 2.6;
+        ctx.strokeRect(12, 33, 6, 7);
+        ctx.strokeRect(30, 33, 6, 7);
+        break;
+      }
       case 'bow': {
         // Curved wooden recurve bow with taut bowstring
         ctx.strokeStyle = it.accent; ctx.lineWidth = 2.2;

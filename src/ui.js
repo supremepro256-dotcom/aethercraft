@@ -651,6 +651,10 @@ export class UIManager {
     const held = inv.getHeld();
     const labelEl = document.getElementById('held-label');
     if (labelEl) {
+      let statusBadges = '';
+      if (p?.ridingEntity) statusBadges += `<span class="held-badge">RIDING HORSE</span>`;
+      else if (p?.crouching && !p?.flying) statusBadges += `<span class="held-badge">CROUCH</span>`;
+      if (p?.shieldBlocking) statusBadges += `<span class="held-badge">SHIELD UP</span>`;
       if (held) {
         const name = formatItemDisplayName(held);
         let extra = '';
@@ -663,10 +667,9 @@ export class UIManager {
             ? `<span class="held-badge">LOADED</span>`
             : (p?.crossbowLoading ? `<span class="held-badge">LOADING ${Math.round((p.crossbowCharge || 0) * 100)}%</span>` : '');
         }
-        if (p?.shieldBlocking) extra += `<span class="held-badge">SHIELD UP</span>`;
-        labelEl.innerHTML = `${name}${extra}`;
+        labelEl.innerHTML = `${name}${extra}${statusBadges}`;
       } else {
-        labelEl.innerHTML = p?.shieldBlocking ? `<span class="held-badge">SHIELD UP</span>` : '';
+        labelEl.innerHTML = statusBadges;
       }
     }
   }
@@ -780,10 +783,12 @@ export class UIManager {
       el.qaCam.textContent = camMode === 0 ? 'Cam' : (camMode === 1 ? '3rd-B' : '3rd-F');
     }
 
-    // Live Shield Block & Crossbow Load badge refresh
+    // Live Crouch, Horse Riding, Shield Block & Crossbow Load badge refresh
     const cbKey = `${p.crossbowLoaded}|${p.crossbowLoading ? Math.round(p.crossbowCharge * 20) : 0}`;
-    if (c.blockState !== Boolean(p.shieldBlocking) || c.cbKey !== cbKey) {
+    if (c.blockState !== Boolean(p.shieldBlocking) || c.crouchState !== Boolean(p.crouching) || c.rideState !== Boolean(p.ridingEntity) || c.cbKey !== cbKey) {
       c.blockState = Boolean(p.shieldBlocking);
+      c.crouchState = Boolean(p.crouching);
+      c.rideState = Boolean(p.ridingEntity);
       c.cbKey = cbKey;
       this.refreshHotbar();
     }
@@ -972,10 +977,24 @@ export class UIManager {
       }
     } else if (p.targetEntity && p.targetEntity.kind === 'villager') {
       promptHtml = `<span class="key-cap">${capUse}</span>Trade with ${p.targetEntity.name}`;
+    } else if (p.targetEntity && p.targetEntity.kind === 'horse') {
+      if (!p.targetEntity.saddled) {
+        promptHtml = held?.id === ITEM.SADDLE
+          ? `<span class="key-cap">${capUse}</span>Equip Leather Saddle on ${p.targetEntity.name}`
+          : `<span class="key-cap">SADDLE</span>Needs Leather Saddle (Rare Mineshaft Chests) to Ride`;
+      } else {
+        promptHtml = `<span class="key-cap">${capUse}</span>Ride ${p.targetEntity.name}`;
+      }
     } else if (p.targetEntity && p.targetEntity.kind === 'sheep' && heldDef?.toolType === 'shears') {
       promptHtml = `<span class="key-cap">${capUse}</span>Shear ${p.targetEntity.name} (Non-Lethal Wool)`;
     } else if (p.targetEntity) {
       promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
+    } else if (heldDef?.special === 'bucket') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Scoop Water or Lava Source Block`;
+    } else if (heldDef?.special === 'water_bucket') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Pour Water (Direct on Lava = Obsidian · Sideways = Stone)`;
+    } else if (heldDef?.special === 'lava_bucket') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Pour Lava (Direct on Water = Obsidian · Sideways = Stone)`;
     } else if (heldDef?.special === 'scanner') {
       promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
     } else if (heldDef?.special === 'excavator' && hit) {
@@ -1003,7 +1022,9 @@ export class UIManager {
       else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
       else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
-    if (!promptHtml && heldDef?.toolType === 'bow') {
+    if (!promptHtml && p.ridingEntity) {
+      promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
+    } else if (!promptHtml && heldDef?.toolType === 'bow') {
       promptHtml = `<span class="key-cap">${capUse}</span>Fire Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
     } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
       promptHtml = p.crossbowLoaded

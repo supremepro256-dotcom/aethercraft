@@ -795,6 +795,7 @@ export class Renderer {
   _makeMob(kind, x, y, z, extra = {}) {
     const specs = {
       deer:     { name: 'Forest Deer',        hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
+      horse:    { name: 'Wild Horse',         hp: 22, hostile: false, radius: 0.78, height: 1.68, color: [0.58, 0.36, 0.20] },
       sheep:    { name: 'Highland Sheep',     hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
       cow:      { name: 'Meadow Cow',         hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
       pig:      { name: 'Wild Pig',           hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
@@ -818,6 +819,25 @@ export class Renderer {
         regrowTimer: 0,
         grazeTimer: 0,
         grazeCooldown: 4 + Math.random() * 7,
+      };
+    })() : {};
+    const horseDefaults = kind === 'horse' ? (() => {
+      const coats = [
+        { coat: [0.58, 0.34, 0.18], mane: [0.20, 0.11, 0.06], spots: null },       // Chestnut
+        { coat: [0.78, 0.62, 0.36], mane: [0.92, 0.88, 0.78], spots: null },       // Palomino
+        { coat: [0.76, 0.76, 0.79], mane: [0.36, 0.37, 0.42], spots: [0.92, 0.92, 0.94] }, // Dapple Gray
+        { coat: [0.22, 0.20, 0.22], mane: [0.09, 0.08, 0.10], spots: null },       // Midnight Black
+        { coat: [0.50, 0.29, 0.16], mane: [0.22, 0.12, 0.07], spots: [0.94, 0.92, 0.88] }, // Pinto
+      ];
+      const pick = coats[(Math.random() * coats.length) | 0];
+      const saddled = Boolean(extra.saddled);
+      return {
+        coat: extra.coat || pick.coat,
+        mane: extra.mane || pick.mane,
+        spots: extra.spots !== undefined ? extra.spots : pick.spots,
+        saddled,
+        rider: null,
+        name: extra.name || (saddled ? 'Saddled Horse' : sp.name),
       };
     })() : {};
     const creeperDefaults = kind === 'creeper' ? { fuseTimer: 0 } : {};
@@ -852,6 +872,7 @@ export class Renderer {
       attackCooldown: 0,
       color: sp.color,
       ...sheepDefaults,
+      ...horseDefaults,
       ...creeperDefaults,
       ...extra,
     };
@@ -1057,7 +1078,7 @@ export class Renderer {
           }));
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
           const r = Math.random();
-          const kind = r < 0.24 ? 'deer' : r < 0.60 ? 'sheep' : r < 0.82 ? 'cow' : 'pig';
+          const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
           this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
         }
       }
@@ -1094,11 +1115,13 @@ export class Renderer {
       for (let i = this.entities.length - 1; i >= 0; i--) {
         const e = this.entities[i];
         const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
-        if (distPlayer > 84 || e.hp <= 0) {
+        const despawnDist = e.saddled ? 260 : 84;
+        if ((!e.rider && distPlayer > despawnDist) || e.hp <= 0) {
           this.entities.splice(i, 1);
           continue;
         }
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+        if (e.rider) continue;
         if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
         if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
         if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - mdt);
@@ -1615,6 +1638,7 @@ export class Renderer {
       offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0,
       swingProg, walkBob, targetHit, breakProgress, thirdPerson, cameraMode, hideHand,
       armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
+      crouchOffset = 0, crouching = false, ridingHorse = null,
     } = state;
     const camMode = cameraMode != null ? cameraMode : (thirdPerson ? 1 : 0);
     const isThirdPerson = camMode !== 0;
@@ -1804,11 +1828,11 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
     }
 
-    // 2C. Living Wildlife, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
+    // 2C. Living Wildlife, Horses, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
       viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
       world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible,
-      offhandItem, shieldBlocking, crossbowLoaded
+      offhandItem, shieldBlocking, crossbowLoaded, crouchOffset, crouching, ridingHorse
     );
 
     // 2D. 3D Volumetric-Look Drifting Clouds
@@ -1850,7 +1874,7 @@ export class Renderer {
 
     // 2G. First-Person 3D Held Block / Sculpted Tool Viewmodel + Off-Hand Shield!
     if (!isThirdPerson && !hideHand) {
-      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem, shieldBlocking, crossbowLoaded, crossbowCharge);
+      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem, shieldBlocking, crossbowLoaded, crossbowCharge, crouchOffset);
     }
 
     gl.disable(gl.BLEND);
@@ -1925,7 +1949,7 @@ export class Renderer {
   _renderDynamicObjects(
     viewProj, sky, playerPos, playerYaw, playerPitch, thirdPerson, time, camPos, fogStart, fogEnd,
     world = null, heldItem = null, armor = null, walkBob = 0, swingProg = 0, moveSpeed = 0, nightVision = 0, isInvisible = false,
-    offhandItem = null, shieldBlocking = false, crossbowLoaded = false
+    offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crouchOffset = 0, crouching = false, ridingHorse = null
   ) {
     const gl = this.gl;
     const verts = { buf: this._dynBuf, len: 0 };
@@ -2463,6 +2487,97 @@ export class Renderer {
           part(verts, lx, 0.20 + lf, lz, 0.15, 0.28, 0.15, pink);
           part(verts, lx, 0.04 + lf, lz, 0.155, 0.08, 0.155, hoof);
         }
+      } else if (e.kind === 'horse') {
+        const gallopAmp = e.rider ? 0.30 : 0.20;
+        const legSwing = Math.sin(e.phase) * gallopAmp * Math.max(strideAmt, e.rider && e.moving ? 1.0 : 0);
+        const liftA = Math.max(0, Math.sin(e.phase)) * (e.rider ? 0.10 : 0.06) * Math.max(strideAmt, e.rider && e.moving ? 1.0 : 0);
+        const liftB = Math.max(0, -Math.sin(e.phase)) * (e.rider ? 0.10 : 0.06) * Math.max(strideAmt, e.rider && e.moving ? 1.0 : 0);
+        const coat = tint(e.coat || [0.58, 0.34, 0.18]);
+        const coatDark = tint((e.coat || [0.58, 0.34, 0.18]).map((c) => c * 0.78));
+        const mane = tint(e.mane || [0.20, 0.11, 0.06]);
+        const hoof = tint([0.14, 0.13, 0.13]);
+        const by = 0.96 + walkBob * 1.1;
+        const ny = 1.42 + walkBob * 1.25;
+        const hy = 1.72 + walkBob * 1.3;
+
+        // Muscular Horse Barrel Body + Rump + Chest
+        part(verts, 0, by, 0, 0.66, 0.60, 1.38, coat);
+        part(verts, 0, by + 0.02, 0.62, 0.60, 0.52, 0.22, coatDark);
+        if (e.spots) {
+          const sp = tint(e.spots);
+          part(verts, 0.34, by + 0.06, -0.18, 0.03, 0.26, 0.36, sp);
+          part(verts, -0.34, by - 0.04, 0.20, 0.03, 0.28, 0.34, sp);
+          part(verts, 0, by + 0.31, -0.26, 0.38, 0.03, 0.32, sp);
+        }
+        // Flowing Tail at Rump (swishes smoothly!)
+        const tailSway = Math.sin(time * 2.6 + e.phase) * 0.08;
+        part(verts, tailSway * 0.5, by + 0.14, -0.76, 0.14, 0.24, 0.16, mane);
+        part(verts, tailSway, by - 0.14, -0.82, 0.16, 0.44, 0.15, mane);
+
+        // Tall Arched Neck + Mane Crest
+        part(verts, 0, ny, 0.68, 0.34, 0.66, 0.38, coat);
+        part(verts, 0, ny + 0.05, 0.48, 0.12, 0.62, 0.12, mane);
+
+        // Sculpted Horse Head + Elongated Snout + Expressive Eyes + Twin Pointed Ears
+        part(verts, 0, hy, 0.86, 0.36, 0.34, 0.46, coat);
+        part(verts, 0, hy - 0.06, 1.18, 0.28, 0.24, 0.32, coatDark);
+        part(verts, 0.075, hy - 0.04, 1.35, 0.04, 0.045, 0.02, hoof);
+        part(verts, -0.075, hy - 0.04, 1.35, 0.04, 0.045, 0.02, hoof);
+        part(verts, 0.185, hy + 0.04, 0.94, 0.028, 0.085, 0.10, whiteEye);
+        part(verts, -0.185, hy + 0.04, 0.94, 0.028, 0.085, 0.10, whiteEye);
+        part(verts, 0.194, hy + 0.04, 0.96, 0.02, 0.062, 0.058, darkPupil);
+        part(verts, -0.194, hy + 0.04, 0.96, 0.02, 0.062, 0.058, darkPupil);
+        part(verts, 0.13, hy + 0.25, 0.76, 0.09, 0.20, 0.10, coatDark);
+        part(verts, -0.13, hy + 0.25, 0.76, 0.09, 0.20, 0.10, coatDark);
+        part(verts, 0, hy + 0.17, 0.72, 0.12, 0.14, 0.26, mane);
+
+        // 4 Long Articulated Horse Legs + Dark Hooves
+        const legs = [
+          [0.22, 0.50 + legSwing, liftA],
+          [-0.22, 0.50 - legSwing, liftB],
+          [0.22, -0.50 - legSwing, liftB],
+          [-0.22, -0.50 + legSwing, liftA],
+        ];
+        for (const [lx, lz, lf] of legs) {
+          part(verts, lx, 0.44 + lf, lz, 0.18, 0.56, 0.18, coat);
+          part(verts, lx, 0.09 + lf, lz, 0.19, 0.18, 0.19, hoof);
+        }
+
+        // VISUALLY UNMISTAKABLE EQUIPPED LEATHER SADDLE, GIRTH STRAP, GOLD TRIM, IRON STIRRUPS, BRIDLE & REINS!
+        if (e.saddled) {
+          const leather = tint([0.52, 0.24, 0.09]);
+          const leatherDark = tint([0.32, 0.14, 0.05]);
+          const blanket = tint([0.74, 0.18, 0.16]);
+          const goldTrim = tint([0.92, 0.74, 0.24]);
+          const ironMetal = tint([0.78, 0.83, 0.88]);
+          // Red & gold saddle blanket pad over back
+          part(verts, 0, by + 0.305, -0.02, 0.72, 0.06, 0.78, blanket);
+          // Contoured Leather Saddle Seat + Raised Pommel (front) & Cantle (rear backrest)
+          part(verts, 0, by + 0.355, -0.02, 0.62, 0.08, 0.62, leather);
+          part(verts, 0, by + 0.425, 0.24, 0.54, 0.10, 0.14, leatherDark); // Pommel
+          part(verts, 0, by + 0.44, -0.28, 0.58, 0.13, 0.15, leatherDark); // Cantle
+          part(verts, 0, by + 0.49, -0.28, 0.50, 0.035, 0.05, goldTrim);    // Gold cantle trim
+          // Saddle Side Flaps + Belly Girth Strap + Gold Buckles
+          part(verts, 0.355, by + 0.08, -0.02, 0.05, 0.42, 0.54, leather);
+          part(verts, -0.355, by + 0.08, -0.02, 0.05, 0.42, 0.54, leather);
+          part(verts, 0, by - 0.31, 0.02, 0.70, 0.05, 0.16, leatherDark);  // Under-belly girth
+          part(verts, 0.365, by - 0.08, 0.02, 0.06, 0.34, 0.12, leatherDark);
+          part(verts, -0.365, by - 0.08, 0.02, 0.06, 0.34, 0.12, leatherDark);
+          part(verts, 0.38, by + 0.04, 0.02, 0.04, 0.10, 0.10, goldTrim);
+          part(verts, -0.38, by + 0.04, 0.02, 0.04, 0.10, 0.10, goldTrim);
+          // Hanging Iron Stirrups on Both Sides
+          part(verts, 0.38, by - 0.22, -0.08, 0.035, 0.26, 0.045, leatherDark);
+          part(verts, -0.38, by - 0.22, -0.08, 0.035, 0.26, 0.045, leatherDark);
+          part(verts, 0.39, by - 0.36, -0.08, 0.07, 0.11, 0.12, ironMetal);
+          part(verts, -0.39, by - 0.36, -0.08, 0.07, 0.11, 0.12, ironMetal);
+          // Leather Headstall Bridle + Silver Bit Rings + Reins stretching back to Saddle!
+          part(verts, 0, hy - 0.06, 1.12, 0.32, 0.28, 0.07, leatherDark);
+          part(verts, 0, hy + 0.04, 0.80, 0.40, 0.07, 0.07, leatherDark);
+          part(verts, 0.17, hy - 0.08, 1.12, 0.05, 0.08, 0.08, ironMetal);
+          part(verts, -0.17, hy - 0.08, 1.12, 0.05, 0.08, 0.08, ironMetal);
+          part(verts, 0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
+          part(verts, -0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
+        }
       } else {
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -2511,17 +2626,31 @@ export class Renderer {
     }
 
     // Authentic Minecraft Third-Person Character Model (Back & Front modes!)
-    // Articulated walking limbs, punch/mine swing, layered hair, 3D Armor (w/ Emerald & Glint!), Off-Hand Shield & Held Weapon!
+    // Articulated walking limbs, true crouch/sneak shrink & lean, saddled horse riding pose, 3D Armor & Held Items!
     if (thirdPerson) {
-      const fy = playerPos[1] - 1.62;
+      const isRiding = Boolean(ridingHorse);
+      const crouchFrac = isRiding ? 0 : Math.min(1, crouchOffset / 0.35);
+      // Keep boots firmly planted on the ground while crouching (compensating for lowered eye height)!
+      const fy = isRiding ? (playerPos[1] - 1.62 - 0.42) : (playerPos[1] - (1.62 - crouchOffset));
       const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
       const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
-      const stride = Math.min(1.0, moveSpeed / 4.2);
+      const stride = isRiding ? 0 : Math.min(1.0, moveSpeed / 4.2);
       const limbSwing = Math.sin(walkBob) * 0.22 * stride;
       const legLiftL = Math.max(0, Math.sin(walkBob)) * 0.055 * stride;
       const legLiftR = Math.max(0, -Math.sin(walkBob)) * 0.055 * stride;
-      const bodyBob = Math.abs(Math.sin(walkBob)) * 0.038 * stride;
+      const gallopBob = isRiding ? Math.abs(Math.sin(ridingHorse.phase || 0)) * 0.045 * (ridingHorse.moving ? 1 : 0) : 0;
+      const bodyBob = isRiding ? gallopBob : (Math.abs(Math.sin(walkBob)) * 0.038 * stride);
       const punch = Math.sin(swingProg * Math.PI);
+
+      // Vertical & forward posture offsets for crouching vs riding a saddled horse!
+      const yShift = isRiding ? 0.62 : (-crouchFrac * 0.34);
+      const leanFwd = isRiding ? 0.02 : (crouchFrac * 0.14);
+      const legSpread = isRiding ? 0.39 : 0.125;
+      const legY = isRiding ? (0.98 + gallopBob) : (0.42 - crouchFrac * 0.10);
+      const legH = isRiding ? 0.42 : (0.50 - crouchFrac * 0.12);
+      const legFwd = isRiding ? 0.02 : (-crouchFrac * 0.07);
+      const bootY = isRiding ? (0.66 + gallopBob) : 0.10;
+      const bootFwd = isRiding ? -0.05 : 0.015;
 
       const pPart = (arr, right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
         pushBox(arr, playerPos[0] + prx * right + pfx * fwd, fy + up, playerPos[2] + prz * right + pfz * fwd, sx, sy, sz, playerYaw + yawOff, col);
@@ -2541,6 +2670,7 @@ export class Renderer {
       const chestCol = armorTierColor(armor?.chestplate);
       const legsCol = armorTierColor(armor?.leggings);
       const bootsCol = armorTierColor(armor?.boots);
+      const hy = 1.56 + bodyBob + yShift;
 
       if (!isInvisible) {
         const skin = [0.87, 0.70, 0.56];
@@ -2550,79 +2680,78 @@ export class Renderer {
         const shirtShade = [0.09, 0.44, 0.52];
         const pants = [0.22, 0.24, 0.48];
         const boots = [0.26, 0.24, 0.25];
-        const hy = 1.56 + bodyBob;
 
         // Head + Full Wrapped Back/Side Minecraft Hair + Expressive Face
-        pPart(verts, 0, hy, 0, 0.46, 0.46, 0.46, skin);
-        pPart(verts, 0, hy + 0.185, -0.01, 0.48, 0.12, 0.48, hair);
-        pPart(verts, 0, hy + 0.02, -0.22, 0.475, 0.34, 0.06, hair);
-        pPart(verts, 0, hy - 0.10, -0.222, 0.36, 0.11, 0.055, hairHi);
-        pPart(verts, 0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
-        pPart(verts, -0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
-        pPart(verts, 0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
-        pPart(verts, -0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
-        pPart(verts, 0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
-        pPart(verts, -0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
-        pPart(verts, 0, hy - 0.11, 0.234, 0.14, 0.042, 0.02, [0.58, 0.36, 0.28]);
+        pPart(verts, 0, hy, leanFwd * 1.15, 0.46, 0.46, 0.46, skin);
+        pPart(verts, 0, hy + 0.185, leanFwd * 1.15 - 0.01, 0.48, 0.12, 0.48, hair);
+        pPart(verts, 0, hy + 0.02, leanFwd * 1.15 - 0.22, 0.475, 0.34, 0.06, hair);
+        pPart(verts, 0, hy - 0.10, leanFwd * 1.15 - 0.222, 0.36, 0.11, 0.055, hairHi);
+        pPart(verts, 0.225, hy + 0.06, leanFwd * 1.15 - 0.04, 0.045, 0.22, 0.36, hair);
+        pPart(verts, -0.225, hy + 0.06, leanFwd * 1.15 - 0.04, 0.045, 0.22, 0.36, hair);
+        pPart(verts, 0.105, hy + 0.02, leanFwd * 1.15 + 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
+        pPart(verts, -0.105, hy + 0.02, leanFwd * 1.15 + 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
+        pPart(verts, 0.095, hy + 0.02, leanFwd * 1.15 + 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
+        pPart(verts, -0.095, hy + 0.02, leanFwd * 1.15 + 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
+        pPart(verts, 0, hy - 0.11, leanFwd * 1.15 + 0.234, 0.14, 0.042, 0.02, [0.58, 0.36, 0.28]);
 
-        // Classic Minecraft Steve Torso + Collar + Belt + Brass Buckle
-        pPart(verts, 0, 1.01 + bodyBob, 0, 0.48, 0.64, 0.26, shirt);
-        pPart(verts, 0, 1.31 + bodyBob, -0.01, 0.32, 0.06, 0.27, shirtShade);
-        pPart(verts, 0, 0.72 + bodyBob, 0, 0.50, 0.08, 0.28, [0.24, 0.17, 0.12]);
-        pPart(verts, 0, 0.72 + bodyBob, 0.145, 0.12, 0.075, 0.02, [0.92, 0.76, 0.26]);
+        // Classic Minecraft Steve Torso + Collar + Belt + Brass Buckle (leans forward when crouching!)
+        pPart(verts, 0, 1.01 + bodyBob + yShift, leanFwd * 0.75, 0.48, 0.64 - crouchFrac * 0.08, 0.26 + crouchFrac * 0.04, shirt);
+        pPart(verts, 0, 1.31 + bodyBob + yShift, leanFwd - 0.01, 0.32, 0.06, 0.27, shirtShade);
+        pPart(verts, 0, 0.72 + bodyBob + yShift, leanFwd * 0.25, 0.50, 0.08, 0.28, [0.24, 0.17, 0.12]);
+        pPart(verts, 0, 0.72 + bodyBob + yShift, leanFwd * 0.25 + 0.145, 0.12, 0.075, 0.02, [0.92, 0.76, 0.26]);
 
-        // Left Arm (raises forward when holding Off-Hand Shield up to block!)
-        const lArmFwd = shieldBlocking ? 0.26 : (-limbSwing * 1.15);
-        const lArmUp = shieldBlocking ? 0.14 : 0;
-        pPart(verts, -0.34, 1.18 + bodyBob + lArmUp * 0.4, shieldBlocking ? 0.12 : (-limbSwing * 0.7), 0.20, 0.26, 0.21, shirt);
+        // Left Arm (reaches forward to hold reins when riding, or raises Shield when blocking!)
+        const reinFwd = isRiding ? 0.24 : 0;
+        const lArmFwd = shieldBlocking ? (0.26 + leanFwd) : (-limbSwing * 1.15 + leanFwd + reinFwd);
+        const lArmUp = (shieldBlocking ? 0.14 : (isRiding ? 0.06 : 0)) + yShift;
+        pPart(verts, -0.34, 1.18 + bodyBob + lArmUp * 0.4 + yShift * 0.6, shieldBlocking ? (0.12 + leanFwd) : (-limbSwing * 0.7 + leanFwd + reinFwd * 0.5), 0.20, 0.26, 0.21, shirt);
         pPart(verts, -0.34, 0.88 + bodyBob + lArmUp, lArmFwd, 0.185, 0.36, 0.19, skin);
 
         // Right Arm
-        const rArmFwd = limbSwing * 1.05 + punch * 0.38;
-        const rArmUp = punch * 0.18;
-        pPart(verts, 0.34, 1.18 + bodyBob + rArmUp * 0.3, rArmFwd * 0.6, 0.20, 0.26, 0.21, shirt);
+        const rArmFwd = limbSwing * 1.05 + punch * 0.38 + leanFwd + reinFwd;
+        const rArmUp = punch * 0.18 + (isRiding ? 0.06 : 0) + yShift;
+        pPart(verts, 0.34, 1.18 + bodyBob + rArmUp * 0.3 + yShift * 0.7, rArmFwd * 0.6, 0.20, 0.26, 0.21, shirt);
         pPart(verts, 0.34, 0.88 + bodyBob + rArmUp, rArmFwd, 0.185, 0.36, 0.19, skin);
 
-        // Articulated Legs + Sturdy Boots!
-        pPart(verts, -0.125, 0.42 + legLiftL, limbSwing, 0.21, 0.50, 0.22, pants);
-        pPart(verts, 0.125, 0.42 + legLiftR, -limbSwing, 0.21, 0.50, 0.22, pants);
-        pPart(verts, -0.125, 0.10 + legLiftL, limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
-        pPart(verts, 0.125, 0.10 + legLiftR, -limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
+        // Articulated Legs + Sturdy Boots (bent when crouching, straddling saddle when riding!)
+        pPart(verts, -legSpread, legY + legLiftL, limbSwing + legFwd, 0.21, legH, 0.22, pants);
+        pPart(verts, legSpread, legY + legLiftR, -limbSwing + legFwd, 0.21, legH, 0.22, pants);
+        pPart(verts, -legSpread, bootY + legLiftL, limbSwing + bootFwd, 0.215, 0.18, 0.24, boots);
+        pPart(verts, legSpread, bootY + legLiftR, -limbSwing + bootFwd, 0.215, 0.18, 0.24, boots);
       } else {
-        pPart(emVerts, Math.sin(time * 3) * 0.28, 1.2 + Math.cos(time * 2.5) * 0.2, Math.cos(time * 3) * 0.28, 0.07, 0.07, 0.07, [0.78, 0.88, 1.0]);
+        pPart(emVerts, Math.sin(time * 3) * 0.28, 1.2 + yShift + Math.cos(time * 2.5) * 0.2, Math.cos(time * 3) * 0.28, 0.07, 0.07, 0.07, [0.78, 0.88, 1.0]);
       }
 
       // 3D Equipped Armor Plates (+ Flowing Glint Highlights for Enchanted Armor!)
-      const hy = 1.56 + bodyBob;
       const gWave = Math.sin(time * 3.8) * 0.14;
       if (helmCol) {
-        pPart(verts, 0, hy + 0.21, 0, 0.53, 0.13, 0.53, helmCol.main);
-        pPart(verts, 0, hy + 0.04, -0.255, 0.53, 0.38, 0.06, helmCol.main);
-        pPart(verts, 0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
-        pPart(verts, -0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
-        pPart(verts, 0, hy + 0.12, 0.255, 0.53, 0.14, 0.06, helmCol.trim);
-        if (helmCol.glint) pPart(emVerts, gWave * 0.5, hy + 0.24, 0, 0.56, 0.035, 0.56, helmCol.glint);
+        pPart(verts, 0, hy + 0.21, leanFwd * 1.15, 0.53, 0.13, 0.53, helmCol.main);
+        pPart(verts, 0, hy + 0.04, leanFwd * 1.15 - 0.255, 0.53, 0.38, 0.06, helmCol.main);
+        pPart(verts, 0.255, hy + 0.05, leanFwd * 1.15, 0.06, 0.36, 0.53, helmCol.trim);
+        pPart(verts, -0.255, hy + 0.05, leanFwd * 1.15, 0.06, 0.36, 0.53, helmCol.trim);
+        pPart(verts, 0, hy + 0.12, leanFwd * 1.15 + 0.255, 0.53, 0.14, 0.06, helmCol.trim);
+        if (helmCol.glint) pPart(emVerts, gWave * 0.5, hy + 0.24, leanFwd * 1.15, 0.56, 0.035, 0.56, helmCol.glint);
       }
       if (chestCol) {
-        const rArmFwd = limbSwing * 1.05 + punch * 0.38;
-        pPart(verts, 0, 1.03 + bodyBob, 0, 0.55, 0.64, 0.33, chestCol.main);
-        pPart(verts, 0, 1.03 + bodyBob, -0.165, 0.44, 0.48, 0.03, chestCol.trim);
-        pPart(verts, -0.35, 1.21 + bodyBob, -limbSwing * 0.65, 0.25, 0.26, 0.26, chestCol.trim);
-        pPart(verts, 0.35, 1.21 + bodyBob + punch * 0.08, rArmFwd * 0.6, 0.25, 0.26, 0.26, chestCol.trim);
-        if (chestCol.glint) pPart(emVerts, 0, 1.03 + bodyBob + gWave, 0, 0.58, 0.06, 0.36, chestCol.glint);
+        const rArmFwd = limbSwing * 1.05 + punch * 0.38 + leanFwd;
+        pPart(verts, 0, 1.03 + bodyBob + yShift, leanFwd * 0.75, 0.55, 0.64 - crouchFrac * 0.08, 0.33, chestCol.main);
+        pPart(verts, 0, 1.03 + bodyBob + yShift, leanFwd * 0.75 - 0.165, 0.44, 0.48 - crouchFrac * 0.06, 0.03, chestCol.trim);
+        pPart(verts, -0.35, 1.21 + bodyBob + yShift, -limbSwing * 0.65 + leanFwd, 0.25, 0.26, 0.26, chestCol.trim);
+        pPart(verts, 0.35, 1.21 + bodyBob + yShift + punch * 0.08, rArmFwd * 0.6, 0.25, 0.26, 0.26, chestCol.trim);
+        if (chestCol.glint) pPart(emVerts, 0, 1.03 + bodyBob + yShift + gWave, leanFwd * 0.75, 0.58, 0.06, 0.36, chestCol.glint);
       }
       if (legsCol) {
-        pPart(verts, 0, 0.70 + bodyBob, 0, 0.53, 0.14, 0.31, legsCol.trim);
-        pPart(verts, -0.125, 0.45 + legLiftL, limbSwing, 0.25, 0.44, 0.26, legsCol.main);
-        pPart(verts, 0.125, 0.45 + legLiftR, -limbSwing, 0.25, 0.44, 0.26, legsCol.main);
-        if (legsCol.glint) pPart(emVerts, 0, 0.70 + bodyBob, 0, 0.56, 0.035, 0.34, legsCol.glint);
+        pPart(verts, 0, 0.70 + bodyBob + yShift, leanFwd * 0.25, 0.53, 0.14, 0.31, legsCol.trim);
+        pPart(verts, -legSpread, legY + 0.03 + legLiftL, limbSwing + legFwd, 0.25, legH - 0.04, 0.26, legsCol.main);
+        pPart(verts, legSpread, legY + 0.03 + legLiftR, -limbSwing + legFwd, 0.25, legH - 0.04, 0.26, legsCol.main);
+        if (legsCol.glint) pPart(emVerts, 0, 0.70 + bodyBob + yShift, leanFwd * 0.25, 0.56, 0.035, 0.34, legsCol.glint);
       }
       if (bootsCol) {
-        pPart(verts, -0.125, 0.11 + legLiftL, limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
-        pPart(verts, 0.125, 0.11 + legLiftR, -limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
+        pPart(verts, -legSpread, bootY + 0.01 + legLiftL, limbSwing + bootFwd, 0.255, 0.22, 0.28, bootsCol.main);
+        pPart(verts, legSpread, bootY + 0.01 + legLiftR, -limbSwing + bootFwd, 0.255, 0.22, 0.28, bootsCol.main);
         if (bootsCol.glint) {
-          pPart(emVerts, -0.125, 0.18 + legLiftL, limbSwing + 0.015, 0.275, 0.03, 0.30, bootsCol.glint);
-          pPart(emVerts, 0.125, 0.18 + legLiftR, -limbSwing + 0.015, 0.275, 0.03, 0.30, bootsCol.glint);
+          pPart(emVerts, -legSpread, bootY + 0.08 + legLiftL, limbSwing + bootFwd, 0.275, 0.03, 0.30, bootsCol.glint);
+          pPart(emVerts, legSpread, bootY + 0.08 + legLiftR, -limbSwing + bootFwd, 0.275, 0.03, 0.30, bootsCol.glint);
         }
       }
 
@@ -2634,8 +2763,8 @@ export class Renderer {
           const rimCol = hexToRgb(sDef.accent);
           const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
           const sx = shieldBlocking ? -0.18 : -0.45;
-          const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
-          const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
+          const sy = (shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob)) + yShift;
+          const sz = (shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9)) + leanFwd;
           const syaw = shieldBlocking ? 0.18 : -1.18;
           pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, bodyCol, syaw);
           pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, rimCol, syaw);
@@ -2646,8 +2775,8 @@ export class Renderer {
         } else {
           const oDef = getDef(offhandItem.id);
           const lx = -0.37;
-          const lyH = 0.78 + bodyBob;
-          const lzH = 0.22 - limbSwing * 1.1;
+          const lyH = 0.78 + bodyBob + yShift;
+          const lzH = 0.22 - limbSwing * 1.1 + leanFwd;
           const offGlint = (isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK)
             ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
 
@@ -2708,8 +2837,8 @@ export class Renderer {
       if (heldItem) {
         const hDef = getDef(heldItem.id);
         const hx = 0.37;
-        const hyH = 0.78 + bodyBob + punch * 0.22;
-        const hzH = 0.22 + limbSwing * 1.1 + punch * 0.46;
+        const hyH = 0.78 + bodyBob + punch * 0.22 + yShift;
+        const hzH = 0.22 + limbSwing * 1.1 + punch * 0.46 + leanFwd;
         const heldGlint = (isItemEnchanted(heldItem) || heldItem.id === ITEM.ENCHANTED_BOOK)
           ? parseColorToRgb(getEnchantGlintColor(heldItem.id)) : null;
 
@@ -2852,7 +2981,7 @@ export class Renderer {
     gl.bindVertexArray(null);
   }
 
-  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0) {
+  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0, crouchOffset = 0) {
     const gl = this.gl;
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -2860,7 +2989,7 @@ export class Renderer {
 
     const vmProj = M4.perspective(M4.create(), (56 * Math.PI) / 180, aspect, 0.05, 10.0);
     const bobX = Math.cos(walkBob) * 0.028;
-    const bobY = Math.abs(Math.sin(walkBob)) * 0.032;
+    const bobY = Math.abs(Math.sin(walkBob)) * 0.032 + crouchOffset * 0.14;
     const sw = Math.sin(swingProg * Math.PI);
 
     const def = heldItem ? (BLOCKS[heldItem.id] || ITEMS[heldItem.id]) : null;
@@ -2980,6 +3109,24 @@ export class Renderer {
         parts.push({ pos: [0.02, -0.04, 0], scale: [0.20, 0.055, 0.055], col: [0.64, 0.68, 0.74] });
         parts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26], rotZ: -0.25 });
         parts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
+      } else if (def && (def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket')) {
+        // 3D Forged Iron Bucket with glowing Lava / crystal Water fill & top rim!
+        parts.push({ pos: [0, -0.06, 0], scale: [0.24, 0.24, 0.24], col: [0.74, 0.79, 0.85] });
+        parts.push({ pos: [0, 0.07, 0], scale: [0.28, 0.06, 0.28], col: [0.84, 0.88, 0.93] });
+        parts.push({ pos: [0, -0.18, 0], scale: [0.20, 0.04, 0.20], col: [0.56, 0.61, 0.68] });
+        if (def.special === 'water_bucket') {
+          parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.04, 0.23], col: [0.16, 0.68, 0.96], em: 0.22 });
+        } else if (def.special === 'lava_bucket') {
+          parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.045, 0.23], col: [1.0, 0.48, 0.08], em: 1.45 });
+        } else {
+          parts.push({ pos: [0, 0.085, 0], scale: [0.22, 0.03, 0.22], col: [0.26, 0.30, 0.36] });
+        }
+      } else if (def && def.special === 'saddle') {
+        // Sculpted Leather Saddle with raised cantle, pommel & gold buckle!
+        parts.push({ pos: [0, 0.0, 0], scale: [0.28, 0.10, 0.32], col: [0.54, 0.26, 0.11] });
+        parts.push({ pos: [0, 0.08, -0.12], scale: [0.26, 0.09, 0.09], col: [0.38, 0.17, 0.07] });
+        parts.push({ pos: [0, 0.07, 0.12], scale: [0.24, 0.08, 0.08], col: [0.38, 0.17, 0.07] });
+        parts.push({ pos: [0, -0.06, 0], scale: [0.31, 0.05, 0.08], col: [0.88, 0.72, 0.26] });
       } else if (def && def.special === 'xp_bottle') {
         parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: [0.66, 0.98, 0.32], em: 0.78 });
         parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.80, 0.92, 0.98] });

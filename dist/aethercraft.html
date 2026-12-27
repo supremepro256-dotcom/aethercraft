@@ -2109,6 +2109,10 @@ const ITEM = {
   WOOD_SHIELD: 346,
   DIAMOND_SHIELD: 347,
   EMERALD_SHIELD: 348,
+  BUCKET: 349,
+  WATER_BUCKET: 350,
+  LAVA_BUCKET: 351,
+  SADDLE: 352,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -2394,7 +2398,7 @@ const registerBlocks = [
   defBlock(B.RED_SAND, 'Red Mesa Sand', { tex: TEX.RED_SAND, hardness: 0.5, tool: 'shovel', mat: MAT.SAND, category: 'nature' }),
   defBlock(B.BASALT, 'Volcanic Basalt', { texTop: TEX.BASALT_TOP, texSide: TEX.BASALT_SIDE, texBottom: TEX.BASALT_TOP, hardness: 1.25, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.OBSIDIAN, 'Obsidian', { tex: TEX.OBSIDIAN, hardness: 50.0, tool: 'pickaxe', minTier: 4, mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.LAVA, 'Molten Lava', { tex: TEX.LAVA, solid: false, opaque: true, light: 15, hardness: 99, mat: MAT.WATER, category: 'nature' }),
+  defBlock(B.LAVA, 'Molten Lava', { tex: TEX.LAVA, solid: false, opaque: false, light: 15, hardness: 99, mat: MAT.WATER, category: 'nature' }),
   defBlock(B.MAGMA, 'Magma Block', { tex: TEX.MAGMA, light: 9, hardness: 0.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'nature' }),
   defBlock(B.COAL_ORE, 'Coal Ore', { tex: TEX.COAL_ORE, hardness: 3.0, tool: 'pickaxe', minTier: 1, drop: ITEM.COAL, mat: MAT.STONE, category: 'ores' }),
   defBlock(B.IRON_ORE, 'Iron Ore', { tex: TEX.IRON_ORE, hardness: 3.0, tool: 'pickaxe', minTier: 2, drop: ITEM.RAW_IRON, mat: MAT.STONE, category: 'ores' }),
@@ -2690,6 +2694,18 @@ defItem(ITEM.MELON_SEEDS, 'Melon Seeds', {
 });
 defItem(ITEM.ENCHANTED_BOOK, 'Enchanted Book', {
   icon: 'enchanted_book', stackSize: 1, color: '#a855f7', accent: '#ffd859', category: 'alchemy',
+});
+defItem(ITEM.BUCKET, 'Iron Bucket', {
+  icon: 'bucket', special: 'bucket', stackSize: 16, color: '#d5dde7', accent: '#7c8898', category: 'tools',
+});
+defItem(ITEM.WATER_BUCKET, 'Water Bucket', {
+  icon: 'water_bucket', special: 'water_bucket', stackSize: 1, color: '#38bdf8', accent: '#d5dde7', category: 'tools',
+});
+defItem(ITEM.LAVA_BUCKET, 'Lava Bucket', {
+  icon: 'lava_bucket', special: 'lava_bucket', stackSize: 1, color: '#ff6a1a', accent: '#d5dde7', category: 'tools',
+});
+defItem(ITEM.SADDLE, 'Leather Saddle', {
+  icon: 'saddle', special: 'saddle', stackSize: 1, color: '#8f4f24', accent: '#e0b85c', category: 'tools',
 });
 
 // Calibrated 6-Tier Tools & Weapons (Pickaxe, Axe, Shovel, Sword, Hoe):
@@ -6329,6 +6345,70 @@ class TextureAtlas {
         ctx.beginPath(); ctx.arc(32, 35, 5, 0, Math.PI * 2); ctx.stroke();
         break;
       }
+      case 'bucket':
+      case 'water_bucket':
+      case 'lava_bucket': {
+        // Tapered forged iron bucket body + specular rim + liquid contents (Water / Molten Lava)
+        ctx.fillStyle = '#5c6675';
+        ctx.beginPath();
+        ctx.moveTo(10, 14); ctx.lineTo(38, 14); ctx.lineTo(33, 39); ctx.lineTo(15, 39);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#cfd8e3';
+        ctx.beginPath();
+        ctx.moveTo(12, 16); ctx.lineTo(36, 16); ctx.lineTo(31.5, 37); ctx.lineTo(16.5, 37);
+        ctx.closePath(); ctx.fill();
+        // Metallic sheen stripe
+        ctx.fillStyle = '#edf3f8';
+        ctx.beginPath();
+        ctx.moveTo(15, 17); ctx.lineTo(20, 17); ctx.lineTo(19, 36); ctx.lineTo(17, 36);
+        ctx.closePath(); ctx.fill();
+        // Rim ellipse
+        ctx.fillStyle = '#8b96a6';
+        ctx.beginPath(); ctx.ellipse(24, 15, 14, 4.8, 0, 0, Math.PI * 2); ctx.fill();
+        if (it.icon === 'water_bucket') {
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11.2, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#7dd3fc';
+          ctx.beginPath(); ctx.ellipse(22, 14.5, 6.2, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (it.icon === 'lava_bucket') {
+          ctx.fillStyle = '#ea580c';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11.2, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath(); ctx.ellipse(23, 14.8, 6.5, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = '#47515e';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        // Wire handle arc
+        ctx.strokeStyle = '#9aa6b5'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(24, 14, 12, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+        break;
+      }
+      case 'saddle': {
+        // Curved equestrian leather saddle with pommel, cantle, golden trim & iron stirrups!
+        ctx.fillStyle = '#5a2e14';
+        ctx.beginPath();
+        ctx.moveTo(9, 25); ctx.quadraticCurveTo(14, 12, 24, 16);
+        ctx.quadraticCurveTo(34, 11, 39, 24);
+        ctx.lineTo(36, 33); ctx.lineTo(12, 33);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(11, 24); ctx.quadraticCurveTo(15, 14, 24, 18);
+        ctx.quadraticCurveTo(33, 13, 37, 23);
+        ctx.lineTo(34, 30); ctx.lineTo(14, 30);
+        ctx.closePath(); ctx.fill();
+        // Girth strap & gold buckle
+        ctx.fillStyle = '#3b1c0b';
+        ctx.fillRect(21, 22, 6, 15);
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(20, 27, 8, 5);
+        // Iron stirrup loops
+        ctx.strokeStyle = '#cfd8e3'; ctx.lineWidth = 2.6;
+        ctx.strokeRect(12, 33, 6, 7);
+        ctx.strokeRect(30, 33, 6, 7);
+        break;
+      }
       case 'bow': {
         // Curved wooden recurve bow with taut bowstring
         ctx.strokeStyle = it.accent; ctx.lineWidth = 2.2;
@@ -6881,6 +6961,8 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
     if (rand() > 0.42) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
+    // Rare Saddle exclusive to certain Mineshaft treasure chests (required to ride Horses!)
+    if (rand() < 0.30) addItem(ITEM.SADDLE, 1);
   } else if (type === STRUCT_TYPE.CABIN) {
     addItem(ITEM.STONE_PICKAXE, 1);
     addItem(ITEM.STONE_AXE, 1);
@@ -8149,6 +8231,9 @@ class World {
     this.fluidQueue = [];           // [wx, wy, wz] active flowing water cells
     this._fluidPending = new Set();
     this._fluidTimer = 0;
+    this.lavaQueue = [];            // [wx, wy, wz] active flowing lava cells
+    this._lavaPending = new Set();
+    this._lavaTimer = 0;
     this._fireTimer = 0;
     this._melonTimer = 0;
     this.discoveredStructures = new Set();
@@ -8158,6 +8243,7 @@ class World {
     this.deathPoint = null;         // last player death coordinates { x, y, z }
     this.onChunkModified = null;
     this.onIgniteTNT = null;
+    this.onFluidReaction = null;
   }
 
   getChunk(cx, cz) {
@@ -8213,6 +8299,45 @@ class World {
     if (this._fluidPending.has(k)) return;
     this._fluidPending.add(k);
     this.fluidQueue.push([wx, wy, wz]);
+  }
+
+  _enqueueLava(wx, wy, wz) {
+    if (wy <= 0 || wy >= CHUNK_HEIGHT - 1) return;
+    const k = `${wx},${wy},${wz}`;
+    if (this._lavaPending.has(k)) return;
+    this._lavaPending.add(k);
+    this.lavaQueue.push([wx, wy, wz]);
+  }
+
+  _triggerFluidReaction(wx, wy, wz, resultBlock) {
+    this.setBlock(wx, wy, wz, resultBlock, true, 0);
+    if (this.onFluidReaction) this.onFluidReaction(wx, wy, wz, resultBlock);
+  }
+
+  // Direct contact when pouring Water or Lava directly onto/next to the opposite fluid
+  checkDirectFluidContact(wx, wy, wz, placedFluid) {
+    const opp = placedFluid === B.WATER ? B.LAVA : B.WATER;
+    let reacted = false;
+    for (const [dx, dy, dz] of [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      const nx = wx + dx, ny = wy + dy, nz = wz + dz;
+      if (this.getBlock(nx, ny, nz) === opp) {
+        const oppMeta = this.getMeta(nx, ny, nz);
+        if (dy !== 0 || oppMeta === 0) {
+          // Direct contact with source block or vertical contact -> Obsidian!
+          const ox = placedFluid === B.WATER ? nx : wx;
+          const oy = placedFluid === B.WATER ? ny : wy;
+          const oz = placedFluid === B.WATER ? nz : wz;
+          this._triggerFluidReaction(ox, oy, oz, B.OBSIDIAN);
+          reacted = true;
+          if (placedFluid === B.LAVA) return true;
+        } else {
+          // Sideways contact with flowing opposite fluid -> Stone!
+          this._triggerFluidReaction(nx, ny, nz, B.STONE);
+          reacted = true;
+        }
+      }
+    }
+    return reacted;
   }
 
   _isWaterReplaceable(bid) {
@@ -8293,14 +8418,19 @@ class World {
       this.melonStems.delete(posKey);
     }
 
-    // Flowing water trigger whenever water is placed, removed, or an adjacent block is mined/opened!
+    // Flowing water & lava trigger whenever fluid is placed, removed, or an adjacent block is mined/opened!
     if (id === B.WATER) {
       this._enqueueFluid(wx, wy, wz);
+    } else if (id === B.LAVA) {
+      this._enqueueLava(wx, wy, wz);
     }
     if (old !== id) {
       for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
-        if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.WATER) {
+        const nb = this.getBlock(wx + dx, wy + dy, wz + dz);
+        if (nb === B.WATER) {
           this._enqueueFluid(wx + dx, wy + dy, wz + dz);
+        } else if (nb === B.LAVA) {
+          this._enqueueLava(wx + dx, wy + dy, wz + dz);
         }
       }
     }
@@ -8833,9 +8963,10 @@ class World {
     }
   }
 
-  // Live world simulation tick: flowing water, fire spread & burnout, and watermelon stem growth!
+  // Live world simulation tick: flowing water, flowing lava, water/lava reactions, fire spread & watermelon growth!
   tickWorld(dt) {
     this._tickFluids(dt);
+    this._tickLava(dt);
     this._tickFire(dt);
     this._tickMelons(dt);
   }
@@ -8885,10 +9016,13 @@ class World {
         }
       }
 
-      // 2. Cascade straight downward into open air/replaceable blocks as falling water (meta=8)
+      // 2. Cascade straight downward into open air/replaceable blocks, OR hit Lava directly -> Obsidian!
       const below = wy > 1 ? this.getBlock(wx, wy - 1, wz) : B.BEDROCK;
       let flowedDown = false;
-      if (wy > 1 && this._isWaterReplaceable(below)) {
+      if (wy > 1 && below === B.LAVA) {
+        this._triggerFluidReaction(wx, wy - 1, wz, B.OBSIDIAN);
+        continue;
+      } else if (wy > 1 && this._isWaterReplaceable(below)) {
         this.setBlock(wx, wy - 1, wz, B.WATER, true, 8);
         flowedDown = true;
       } else if (wy > 1 && below === B.WATER && this.getMeta(wx, wy - 1, wz) !== 0 && this.getMeta(wx, wy - 1, wz) !== 8) {
@@ -8907,13 +9041,125 @@ class World {
           for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const nx = wx + dx, nz = wz + dz;
             const nb = this.getBlock(nx, wy, nz);
-            if (this._isWaterReplaceable(nb)) {
+            if (nb === B.LAVA) {
+              const lavaMeta = this.getMeta(nx, wy, nz);
+              if (meta === 0 && lavaMeta === 0) {
+                // Direct source-to-source contact -> Obsidian!
+                this._triggerFluidReaction(nx, wy, nz, B.OBSIDIAN);
+              } else if (lavaMeta > 0) {
+                // Meeting sideways with flowing lava -> Stone!
+                this._triggerFluidReaction(nx, wy, nz, B.STONE);
+              } else {
+                // Flowing water meeting lava from the side -> Stone!
+                this._triggerFluidReaction(wx, wy, wz, B.STONE);
+                break;
+              }
+            } else if (this._isWaterReplaceable(nb)) {
               this.setBlock(nx, wy, nz, B.WATER, true, nextMeta);
             } else if (nb === B.WATER) {
               const nm = this.getMeta(nx, wy, nz);
               if (nm > nextMeta && nm !== 8) {
                 this.setMeta(nx, wy, nz, nextMeta, true);
                 this._enqueueFluid(nx, wy, nz);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _tickLava(dt) {
+    if (this.lavaQueue.length === 0) return;
+    this._lavaTimer += dt;
+    if (this._lavaTimer < 0.36) return;
+    this._lavaTimer = 0;
+
+    const MAX_LAVA_SPREAD = 4;
+    const batch = this.lavaQueue.splice(0, 48);
+    for (let i = 0; i < batch.length; i++) {
+      const [wx, wy, wz] = batch[i];
+      this._lavaPending.delete(`${wx},${wy},${wz}`);
+      if (this.getBlock(wx, wy, wz) !== B.LAVA) continue;
+      const meta = this.getMeta(wx, wy, wz);
+
+      // 1. Validate flowing/falling lava still has a supply; otherwise recede!
+      if (meta === 8) {
+        if (this.getBlock(wx, wy + 1, wz) !== B.LAVA) {
+          this.setBlock(wx, wy, wz, B.AIR, true, 0);
+          continue;
+        }
+      } else if (meta >= 1 && meta <= MAX_LAVA_SPREAD) {
+        let minNb = 99;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (this.getBlock(wx + dx, wy, wz + dz) === B.LAVA) {
+            const nm = this.getMeta(wx + dx, wy, wz + dz);
+            const eff = nm === 8 ? 0 : nm;
+            if (eff < minNb) minNb = eff;
+          }
+        }
+        const expected = minNb + 1;
+        if (expected > MAX_LAVA_SPREAD) {
+          this.setBlock(wx, wy, wz, B.AIR, true, 0);
+          continue;
+        }
+        if (expected > meta) {
+          this.setMeta(wx, wy, wz, expected, true);
+          this._enqueueLava(wx, wy, wz);
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.LAVA) {
+              this._enqueueLava(wx + dx, wy + dy, wz + dz);
+            }
+          }
+          continue;
+        }
+      }
+
+      // 2. Cascade downward into air/replaceable blocks, OR drop directly onto Water -> Obsidian!
+      const below = wy > 1 ? this.getBlock(wx, wy - 1, wz) : B.BEDROCK;
+      let flowedDown = false;
+      if (wy > 1 && below === B.WATER) {
+        this._triggerFluidReaction(wx, wy - 1, wz, B.OBSIDIAN);
+        continue;
+      } else if (wy > 1 && this._isWaterReplaceable(below)) {
+        this.setBlock(wx, wy - 1, wz, B.LAVA, true, 8);
+        flowedDown = true;
+      } else if (wy > 1 && below === B.LAVA && this.getMeta(wx, wy - 1, wz) !== 0 && this.getMeta(wx, wy - 1, wz) !== 8) {
+        this.setMeta(wx, wy - 1, wz, 8, true);
+        this._enqueueLava(wx, wy - 1, wz);
+      }
+
+      // 3. Spill sideways (max 4 blocks in Overworld) + react with Water!
+      const canSpreadHorizontal = (meta === 0) ||
+        (meta === 8 && below !== B.AIR && below !== B.LAVA) ||
+        (meta >= 1 && meta < MAX_LAVA_SPREAD && !flowedDown && below !== B.LAVA);
+      if (canSpreadHorizontal) {
+        const nextMeta = (meta === 0 || meta === 8) ? 1 : (meta + 1);
+        if (nextMeta <= MAX_LAVA_SPREAD) {
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = wx + dx, nz = wz + dz;
+            const nb = this.getBlock(nx, wy, nz);
+            if (nb === B.WATER) {
+              const waterMeta = this.getMeta(nx, wy, nz);
+              if (meta === 0 && waterMeta === 0) {
+                // Direct source-to-source contact -> Obsidian!
+                this._triggerFluidReaction(wx, wy, wz, B.OBSIDIAN);
+                break;
+              } else if (waterMeta > 0) {
+                // Sideways contact with flowing water -> Stone!
+                this._triggerFluidReaction(nx, wy, nz, B.STONE);
+              } else {
+                // Flowing lava meeting water from the side -> Stone!
+                this._triggerFluidReaction(wx, wy, wz, B.STONE);
+                break;
+              }
+            } else if (this._isWaterReplaceable(nb)) {
+              this.setBlock(nx, wy, nz, B.LAVA, true, nextMeta);
+            } else if (nb === B.LAVA) {
+              const nm = this.getMeta(nx, wy, nz);
+              if (nm > nextMeta && nm !== 8) {
+                this.setMeta(nx, wy, nz, nextMeta, true);
+                this._enqueueLava(nx, wy, nz);
               }
             }
           }
@@ -9255,6 +9501,14 @@ class World {
       if (m === 8) return 0.0;
       if (m >= 1 && m <= 7) return -(0.12 + m * 0.105);
       return -0.12;
+    };
+
+    const lavaTopOffset = (wx, wy, wz) => {
+      if (getB(wx, wy + 1, wz) === B.LAVA) return 0.0;
+      const m = getM(wx, wy, wz);
+      if (m === 8) return 0.0;
+      if (m >= 1 && m <= 4) return -(0.12 + m * 0.175);
+      return -0.10;
     };
 
     const isOccluding = (wx, wy, wz) => {
@@ -9693,12 +9947,14 @@ class World {
             continue;
           }
 
-          // Standard Full-Cube Block (Solid, Cutout Leaves, Flowing Water, Glass, recessed Farmland & Dirt Path)
+          // Standard Full-Cube Block (Solid, Cutout Leaves, Flowing Water, Flowing Lava, Glass, recessed Farmland & Dirt Path)
           const isWater = def.render === RENDER.WATER;
+          const isLava = id === B.LAVA;
           const isGlass = def.render === RENDER.GLASS;
           const targetArr = (isWater || isGlass) ? water : opaque;
           let yTopOffset = 0.0;
           if (isWater) yTopOffset = waterTopOffset(wx, y, wz);
+          else if (isLava) yTopOffset = lavaTopOffset(wx, y, wz);
           else if (id === B.FARMLAND || id === B.PATH_BLOCK) yTopOffset = -0.06;
 
           for (let fi = 0; fi < 6; fi++) {
@@ -9717,6 +9973,11 @@ class World {
                 if (nbWaterlogged) continue;
                 if (nbId === B.WATER && waterTopOffset(nx, ny, nz) >= yTopOffset - 0.01) continue;
               }
+              if (nbDef && nbDef.opaque) continue;
+            } else if (isLava) {
+              if (fi === 1 && nbId === B.LAVA) continue;
+              if (fi === 0 && nbId === B.LAVA) continue;
+              if (fi >= 2 && nbId === B.LAVA && lavaTopOffset(nx, ny, nz) >= yTopOffset - 0.01) continue;
               if (nbDef && nbDef.opaque) continue;
             } else if (isGlass) {
               if (nbId === id || (nbDef && nbDef.opaque)) continue;
@@ -11604,6 +11865,7 @@ class Renderer {
   _makeMob(kind, x, y, z, extra = {}) {
     const specs = {
       deer:     { name: 'Forest Deer',        hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
+      horse:    { name: 'Wild Horse',         hp: 22, hostile: false, radius: 0.78, height: 1.68, color: [0.58, 0.36, 0.20] },
       sheep:    { name: 'Highland Sheep',     hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
       cow:      { name: 'Meadow Cow',         hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
       pig:      { name: 'Wild Pig',           hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
@@ -11627,6 +11889,25 @@ class Renderer {
         regrowTimer: 0,
         grazeTimer: 0,
         grazeCooldown: 4 + Math.random() * 7,
+      };
+    })() : {};
+    const horseDefaults = kind === 'horse' ? (() => {
+      const coats = [
+        { coat: [0.58, 0.34, 0.18], mane: [0.20, 0.11, 0.06], spots: null },       // Chestnut
+        { coat: [0.78, 0.62, 0.36], mane: [0.92, 0.88, 0.78], spots: null },       // Palomino
+        { coat: [0.76, 0.76, 0.79], mane: [0.36, 0.37, 0.42], spots: [0.92, 0.92, 0.94] }, // Dapple Gray
+        { coat: [0.22, 0.20, 0.22], mane: [0.09, 0.08, 0.10], spots: null },       // Midnight Black
+        { coat: [0.50, 0.29, 0.16], mane: [0.22, 0.12, 0.07], spots: [0.94, 0.92, 0.88] }, // Pinto
+      ];
+      const pick = coats[(Math.random() * coats.length) | 0];
+      const saddled = Boolean(extra.saddled);
+      return {
+        coat: extra.coat || pick.coat,
+        mane: extra.mane || pick.mane,
+        spots: extra.spots !== undefined ? extra.spots : pick.spots,
+        saddled,
+        rider: null,
+        name: extra.name || (saddled ? 'Saddled Horse' : sp.name),
       };
     })() : {};
     const creeperDefaults = kind === 'creeper' ? { fuseTimer: 0 } : {};
@@ -11661,6 +11942,7 @@ class Renderer {
       attackCooldown: 0,
       color: sp.color,
       ...sheepDefaults,
+      ...horseDefaults,
       ...creeperDefaults,
       ...extra,
     };
@@ -11866,7 +12148,7 @@ class Renderer {
           }));
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
           const r = Math.random();
-          const kind = r < 0.24 ? 'deer' : r < 0.60 ? 'sheep' : r < 0.82 ? 'cow' : 'pig';
+          const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
           this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
         }
       }
@@ -11903,11 +12185,13 @@ class Renderer {
       for (let i = this.entities.length - 1; i >= 0; i--) {
         const e = this.entities[i];
         const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
-        if (distPlayer > 84 || e.hp <= 0) {
+        const despawnDist = e.saddled ? 260 : 84;
+        if ((!e.rider && distPlayer > despawnDist) || e.hp <= 0) {
           this.entities.splice(i, 1);
           continue;
         }
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+        if (e.rider) continue;
         if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
         if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
         if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - mdt);
@@ -12424,6 +12708,7 @@ class Renderer {
       offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0,
       swingProg, walkBob, targetHit, breakProgress, thirdPerson, cameraMode, hideHand,
       armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
+      crouchOffset = 0, crouching = false, ridingHorse = null,
     } = state;
     const camMode = cameraMode != null ? cameraMode : (thirdPerson ? 1 : 0);
     const isThirdPerson = camMode !== 0;
@@ -12613,11 +12898,11 @@ class Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
     }
 
-    // 2C. Living Wildlife, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
+    // 2C. Living Wildlife, Horses, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
       viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
       world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible,
-      offhandItem, shieldBlocking, crossbowLoaded
+      offhandItem, shieldBlocking, crossbowLoaded, crouchOffset, crouching, ridingHorse
     );
 
     // 2D. 3D Volumetric-Look Drifting Clouds
@@ -12659,7 +12944,7 @@ class Renderer {
 
     // 2G. First-Person 3D Held Block / Sculpted Tool Viewmodel + Off-Hand Shield!
     if (!isThirdPerson && !hideHand) {
-      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem, shieldBlocking, crossbowLoaded, crossbowCharge);
+      this._renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem, shieldBlocking, crossbowLoaded, crossbowCharge, crouchOffset);
     }
 
     gl.disable(gl.BLEND);
@@ -12734,7 +13019,7 @@ class Renderer {
   _renderDynamicObjects(
     viewProj, sky, playerPos, playerYaw, playerPitch, thirdPerson, time, camPos, fogStart, fogEnd,
     world = null, heldItem = null, armor = null, walkBob = 0, swingProg = 0, moveSpeed = 0, nightVision = 0, isInvisible = false,
-    offhandItem = null, shieldBlocking = false, crossbowLoaded = false
+    offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crouchOffset = 0, crouching = false, ridingHorse = null
   ) {
     const gl = this.gl;
     const verts = { buf: this._dynBuf, len: 0 };
@@ -13272,6 +13557,97 @@ class Renderer {
           part(verts, lx, 0.20 + lf, lz, 0.15, 0.28, 0.15, pink);
           part(verts, lx, 0.04 + lf, lz, 0.155, 0.08, 0.155, hoof);
         }
+      } else if (e.kind === 'horse') {
+        const gallopAmp = e.rider ? 0.30 : 0.20;
+        const legSwing = Math.sin(e.phase) * gallopAmp * Math.max(strideAmt, e.rider && e.moving ? 1.0 : 0);
+        const liftA = Math.max(0, Math.sin(e.phase)) * (e.rider ? 0.10 : 0.06) * Math.max(strideAmt, e.rider && e.moving ? 1.0 : 0);
+        const liftB = Math.max(0, -Math.sin(e.phase)) * (e.rider ? 0.10 : 0.06) * Math.max(strideAmt, e.rider && e.moving ? 1.0 : 0);
+        const coat = tint(e.coat || [0.58, 0.34, 0.18]);
+        const coatDark = tint((e.coat || [0.58, 0.34, 0.18]).map((c) => c * 0.78));
+        const mane = tint(e.mane || [0.20, 0.11, 0.06]);
+        const hoof = tint([0.14, 0.13, 0.13]);
+        const by = 0.96 + walkBob * 1.1;
+        const ny = 1.42 + walkBob * 1.25;
+        const hy = 1.72 + walkBob * 1.3;
+
+        // Muscular Horse Barrel Body + Rump + Chest
+        part(verts, 0, by, 0, 0.66, 0.60, 1.38, coat);
+        part(verts, 0, by + 0.02, 0.62, 0.60, 0.52, 0.22, coatDark);
+        if (e.spots) {
+          const sp = tint(e.spots);
+          part(verts, 0.34, by + 0.06, -0.18, 0.03, 0.26, 0.36, sp);
+          part(verts, -0.34, by - 0.04, 0.20, 0.03, 0.28, 0.34, sp);
+          part(verts, 0, by + 0.31, -0.26, 0.38, 0.03, 0.32, sp);
+        }
+        // Flowing Tail at Rump (swishes smoothly!)
+        const tailSway = Math.sin(time * 2.6 + e.phase) * 0.08;
+        part(verts, tailSway * 0.5, by + 0.14, -0.76, 0.14, 0.24, 0.16, mane);
+        part(verts, tailSway, by - 0.14, -0.82, 0.16, 0.44, 0.15, mane);
+
+        // Tall Arched Neck + Mane Crest
+        part(verts, 0, ny, 0.68, 0.34, 0.66, 0.38, coat);
+        part(verts, 0, ny + 0.05, 0.48, 0.12, 0.62, 0.12, mane);
+
+        // Sculpted Horse Head + Elongated Snout + Expressive Eyes + Twin Pointed Ears
+        part(verts, 0, hy, 0.86, 0.36, 0.34, 0.46, coat);
+        part(verts, 0, hy - 0.06, 1.18, 0.28, 0.24, 0.32, coatDark);
+        part(verts, 0.075, hy - 0.04, 1.35, 0.04, 0.045, 0.02, hoof);
+        part(verts, -0.075, hy - 0.04, 1.35, 0.04, 0.045, 0.02, hoof);
+        part(verts, 0.185, hy + 0.04, 0.94, 0.028, 0.085, 0.10, whiteEye);
+        part(verts, -0.185, hy + 0.04, 0.94, 0.028, 0.085, 0.10, whiteEye);
+        part(verts, 0.194, hy + 0.04, 0.96, 0.02, 0.062, 0.058, darkPupil);
+        part(verts, -0.194, hy + 0.04, 0.96, 0.02, 0.062, 0.058, darkPupil);
+        part(verts, 0.13, hy + 0.25, 0.76, 0.09, 0.20, 0.10, coatDark);
+        part(verts, -0.13, hy + 0.25, 0.76, 0.09, 0.20, 0.10, coatDark);
+        part(verts, 0, hy + 0.17, 0.72, 0.12, 0.14, 0.26, mane);
+
+        // 4 Long Articulated Horse Legs + Dark Hooves
+        const legs = [
+          [0.22, 0.50 + legSwing, liftA],
+          [-0.22, 0.50 - legSwing, liftB],
+          [0.22, -0.50 - legSwing, liftB],
+          [-0.22, -0.50 + legSwing, liftA],
+        ];
+        for (const [lx, lz, lf] of legs) {
+          part(verts, lx, 0.44 + lf, lz, 0.18, 0.56, 0.18, coat);
+          part(verts, lx, 0.09 + lf, lz, 0.19, 0.18, 0.19, hoof);
+        }
+
+        // VISUALLY UNMISTAKABLE EQUIPPED LEATHER SADDLE, GIRTH STRAP, GOLD TRIM, IRON STIRRUPS, BRIDLE & REINS!
+        if (e.saddled) {
+          const leather = tint([0.52, 0.24, 0.09]);
+          const leatherDark = tint([0.32, 0.14, 0.05]);
+          const blanket = tint([0.74, 0.18, 0.16]);
+          const goldTrim = tint([0.92, 0.74, 0.24]);
+          const ironMetal = tint([0.78, 0.83, 0.88]);
+          // Red & gold saddle blanket pad over back
+          part(verts, 0, by + 0.305, -0.02, 0.72, 0.06, 0.78, blanket);
+          // Contoured Leather Saddle Seat + Raised Pommel (front) & Cantle (rear backrest)
+          part(verts, 0, by + 0.355, -0.02, 0.62, 0.08, 0.62, leather);
+          part(verts, 0, by + 0.425, 0.24, 0.54, 0.10, 0.14, leatherDark); // Pommel
+          part(verts, 0, by + 0.44, -0.28, 0.58, 0.13, 0.15, leatherDark); // Cantle
+          part(verts, 0, by + 0.49, -0.28, 0.50, 0.035, 0.05, goldTrim);    // Gold cantle trim
+          // Saddle Side Flaps + Belly Girth Strap + Gold Buckles
+          part(verts, 0.355, by + 0.08, -0.02, 0.05, 0.42, 0.54, leather);
+          part(verts, -0.355, by + 0.08, -0.02, 0.05, 0.42, 0.54, leather);
+          part(verts, 0, by - 0.31, 0.02, 0.70, 0.05, 0.16, leatherDark);  // Under-belly girth
+          part(verts, 0.365, by - 0.08, 0.02, 0.06, 0.34, 0.12, leatherDark);
+          part(verts, -0.365, by - 0.08, 0.02, 0.06, 0.34, 0.12, leatherDark);
+          part(verts, 0.38, by + 0.04, 0.02, 0.04, 0.10, 0.10, goldTrim);
+          part(verts, -0.38, by + 0.04, 0.02, 0.04, 0.10, 0.10, goldTrim);
+          // Hanging Iron Stirrups on Both Sides
+          part(verts, 0.38, by - 0.22, -0.08, 0.035, 0.26, 0.045, leatherDark);
+          part(verts, -0.38, by - 0.22, -0.08, 0.035, 0.26, 0.045, leatherDark);
+          part(verts, 0.39, by - 0.36, -0.08, 0.07, 0.11, 0.12, ironMetal);
+          part(verts, -0.39, by - 0.36, -0.08, 0.07, 0.11, 0.12, ironMetal);
+          // Leather Headstall Bridle + Silver Bit Rings + Reins stretching back to Saddle!
+          part(verts, 0, hy - 0.06, 1.12, 0.32, 0.28, 0.07, leatherDark);
+          part(verts, 0, hy + 0.04, 0.80, 0.40, 0.07, 0.07, leatherDark);
+          part(verts, 0.17, hy - 0.08, 1.12, 0.05, 0.08, 0.08, ironMetal);
+          part(verts, -0.17, hy - 0.08, 1.12, 0.05, 0.08, 0.08, ironMetal);
+          part(verts, 0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
+          part(verts, -0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
+        }
       } else {
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -13320,17 +13696,31 @@ class Renderer {
     }
 
     // Authentic Minecraft Third-Person Character Model (Back & Front modes!)
-    // Articulated walking limbs, punch/mine swing, layered hair, 3D Armor (w/ Emerald & Glint!), Off-Hand Shield & Held Weapon!
+    // Articulated walking limbs, true crouch/sneak shrink & lean, saddled horse riding pose, 3D Armor & Held Items!
     if (thirdPerson) {
-      const fy = playerPos[1] - 1.62;
+      const isRiding = Boolean(ridingHorse);
+      const crouchFrac = isRiding ? 0 : Math.min(1, crouchOffset / 0.35);
+      // Keep boots firmly planted on the ground while crouching (compensating for lowered eye height)!
+      const fy = isRiding ? (playerPos[1] - 1.62 - 0.42) : (playerPos[1] - (1.62 - crouchOffset));
       const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
       const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
-      const stride = Math.min(1.0, moveSpeed / 4.2);
+      const stride = isRiding ? 0 : Math.min(1.0, moveSpeed / 4.2);
       const limbSwing = Math.sin(walkBob) * 0.22 * stride;
       const legLiftL = Math.max(0, Math.sin(walkBob)) * 0.055 * stride;
       const legLiftR = Math.max(0, -Math.sin(walkBob)) * 0.055 * stride;
-      const bodyBob = Math.abs(Math.sin(walkBob)) * 0.038 * stride;
+      const gallopBob = isRiding ? Math.abs(Math.sin(ridingHorse.phase || 0)) * 0.045 * (ridingHorse.moving ? 1 : 0) : 0;
+      const bodyBob = isRiding ? gallopBob : (Math.abs(Math.sin(walkBob)) * 0.038 * stride);
       const punch = Math.sin(swingProg * Math.PI);
+
+      // Vertical & forward posture offsets for crouching vs riding a saddled horse!
+      const yShift = isRiding ? 0.62 : (-crouchFrac * 0.34);
+      const leanFwd = isRiding ? 0.02 : (crouchFrac * 0.14);
+      const legSpread = isRiding ? 0.39 : 0.125;
+      const legY = isRiding ? (0.98 + gallopBob) : (0.42 - crouchFrac * 0.10);
+      const legH = isRiding ? 0.42 : (0.50 - crouchFrac * 0.12);
+      const legFwd = isRiding ? 0.02 : (-crouchFrac * 0.07);
+      const bootY = isRiding ? (0.66 + gallopBob) : 0.10;
+      const bootFwd = isRiding ? -0.05 : 0.015;
 
       const pPart = (arr, right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
         pushBox(arr, playerPos[0] + prx * right + pfx * fwd, fy + up, playerPos[2] + prz * right + pfz * fwd, sx, sy, sz, playerYaw + yawOff, col);
@@ -13350,6 +13740,7 @@ class Renderer {
       const chestCol = armorTierColor(armor?.chestplate);
       const legsCol = armorTierColor(armor?.leggings);
       const bootsCol = armorTierColor(armor?.boots);
+      const hy = 1.56 + bodyBob + yShift;
 
       if (!isInvisible) {
         const skin = [0.87, 0.70, 0.56];
@@ -13359,79 +13750,78 @@ class Renderer {
         const shirtShade = [0.09, 0.44, 0.52];
         const pants = [0.22, 0.24, 0.48];
         const boots = [0.26, 0.24, 0.25];
-        const hy = 1.56 + bodyBob;
 
         // Head + Full Wrapped Back/Side Minecraft Hair + Expressive Face
-        pPart(verts, 0, hy, 0, 0.46, 0.46, 0.46, skin);
-        pPart(verts, 0, hy + 0.185, -0.01, 0.48, 0.12, 0.48, hair);
-        pPart(verts, 0, hy + 0.02, -0.22, 0.475, 0.34, 0.06, hair);
-        pPart(verts, 0, hy - 0.10, -0.222, 0.36, 0.11, 0.055, hairHi);
-        pPart(verts, 0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
-        pPart(verts, -0.225, hy + 0.06, -0.04, 0.045, 0.22, 0.36, hair);
-        pPart(verts, 0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
-        pPart(verts, -0.105, hy + 0.02, 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
-        pPart(verts, 0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
-        pPart(verts, -0.095, hy + 0.02, 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
-        pPart(verts, 0, hy - 0.11, 0.234, 0.14, 0.042, 0.02, [0.58, 0.36, 0.28]);
+        pPart(verts, 0, hy, leanFwd * 1.15, 0.46, 0.46, 0.46, skin);
+        pPart(verts, 0, hy + 0.185, leanFwd * 1.15 - 0.01, 0.48, 0.12, 0.48, hair);
+        pPart(verts, 0, hy + 0.02, leanFwd * 1.15 - 0.22, 0.475, 0.34, 0.06, hair);
+        pPart(verts, 0, hy - 0.10, leanFwd * 1.15 - 0.222, 0.36, 0.11, 0.055, hairHi);
+        pPart(verts, 0.225, hy + 0.06, leanFwd * 1.15 - 0.04, 0.045, 0.22, 0.36, hair);
+        pPart(verts, -0.225, hy + 0.06, leanFwd * 1.15 - 0.04, 0.045, 0.22, 0.36, hair);
+        pPart(verts, 0.105, hy + 0.02, leanFwd * 1.15 + 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
+        pPart(verts, -0.105, hy + 0.02, leanFwd * 1.15 + 0.234, 0.095, 0.065, 0.024, [0.97, 0.97, 0.98]);
+        pPart(verts, 0.095, hy + 0.02, leanFwd * 1.15 + 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
+        pPart(verts, -0.095, hy + 0.02, leanFwd * 1.15 + 0.244, 0.048, 0.052, 0.02, [0.16, 0.38, 0.68]);
+        pPart(verts, 0, hy - 0.11, leanFwd * 1.15 + 0.234, 0.14, 0.042, 0.02, [0.58, 0.36, 0.28]);
 
-        // Classic Minecraft Steve Torso + Collar + Belt + Brass Buckle
-        pPart(verts, 0, 1.01 + bodyBob, 0, 0.48, 0.64, 0.26, shirt);
-        pPart(verts, 0, 1.31 + bodyBob, -0.01, 0.32, 0.06, 0.27, shirtShade);
-        pPart(verts, 0, 0.72 + bodyBob, 0, 0.50, 0.08, 0.28, [0.24, 0.17, 0.12]);
-        pPart(verts, 0, 0.72 + bodyBob, 0.145, 0.12, 0.075, 0.02, [0.92, 0.76, 0.26]);
+        // Classic Minecraft Steve Torso + Collar + Belt + Brass Buckle (leans forward when crouching!)
+        pPart(verts, 0, 1.01 + bodyBob + yShift, leanFwd * 0.75, 0.48, 0.64 - crouchFrac * 0.08, 0.26 + crouchFrac * 0.04, shirt);
+        pPart(verts, 0, 1.31 + bodyBob + yShift, leanFwd - 0.01, 0.32, 0.06, 0.27, shirtShade);
+        pPart(verts, 0, 0.72 + bodyBob + yShift, leanFwd * 0.25, 0.50, 0.08, 0.28, [0.24, 0.17, 0.12]);
+        pPart(verts, 0, 0.72 + bodyBob + yShift, leanFwd * 0.25 + 0.145, 0.12, 0.075, 0.02, [0.92, 0.76, 0.26]);
 
-        // Left Arm (raises forward when holding Off-Hand Shield up to block!)
-        const lArmFwd = shieldBlocking ? 0.26 : (-limbSwing * 1.15);
-        const lArmUp = shieldBlocking ? 0.14 : 0;
-        pPart(verts, -0.34, 1.18 + bodyBob + lArmUp * 0.4, shieldBlocking ? 0.12 : (-limbSwing * 0.7), 0.20, 0.26, 0.21, shirt);
+        // Left Arm (reaches forward to hold reins when riding, or raises Shield when blocking!)
+        const reinFwd = isRiding ? 0.24 : 0;
+        const lArmFwd = shieldBlocking ? (0.26 + leanFwd) : (-limbSwing * 1.15 + leanFwd + reinFwd);
+        const lArmUp = (shieldBlocking ? 0.14 : (isRiding ? 0.06 : 0)) + yShift;
+        pPart(verts, -0.34, 1.18 + bodyBob + lArmUp * 0.4 + yShift * 0.6, shieldBlocking ? (0.12 + leanFwd) : (-limbSwing * 0.7 + leanFwd + reinFwd * 0.5), 0.20, 0.26, 0.21, shirt);
         pPart(verts, -0.34, 0.88 + bodyBob + lArmUp, lArmFwd, 0.185, 0.36, 0.19, skin);
 
         // Right Arm
-        const rArmFwd = limbSwing * 1.05 + punch * 0.38;
-        const rArmUp = punch * 0.18;
-        pPart(verts, 0.34, 1.18 + bodyBob + rArmUp * 0.3, rArmFwd * 0.6, 0.20, 0.26, 0.21, shirt);
+        const rArmFwd = limbSwing * 1.05 + punch * 0.38 + leanFwd + reinFwd;
+        const rArmUp = punch * 0.18 + (isRiding ? 0.06 : 0) + yShift;
+        pPart(verts, 0.34, 1.18 + bodyBob + rArmUp * 0.3 + yShift * 0.7, rArmFwd * 0.6, 0.20, 0.26, 0.21, shirt);
         pPart(verts, 0.34, 0.88 + bodyBob + rArmUp, rArmFwd, 0.185, 0.36, 0.19, skin);
 
-        // Articulated Legs + Sturdy Boots!
-        pPart(verts, -0.125, 0.42 + legLiftL, limbSwing, 0.21, 0.50, 0.22, pants);
-        pPart(verts, 0.125, 0.42 + legLiftR, -limbSwing, 0.21, 0.50, 0.22, pants);
-        pPart(verts, -0.125, 0.10 + legLiftL, limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
-        pPart(verts, 0.125, 0.10 + legLiftR, -limbSwing + 0.015, 0.215, 0.18, 0.24, boots);
+        // Articulated Legs + Sturdy Boots (bent when crouching, straddling saddle when riding!)
+        pPart(verts, -legSpread, legY + legLiftL, limbSwing + legFwd, 0.21, legH, 0.22, pants);
+        pPart(verts, legSpread, legY + legLiftR, -limbSwing + legFwd, 0.21, legH, 0.22, pants);
+        pPart(verts, -legSpread, bootY + legLiftL, limbSwing + bootFwd, 0.215, 0.18, 0.24, boots);
+        pPart(verts, legSpread, bootY + legLiftR, -limbSwing + bootFwd, 0.215, 0.18, 0.24, boots);
       } else {
-        pPart(emVerts, Math.sin(time * 3) * 0.28, 1.2 + Math.cos(time * 2.5) * 0.2, Math.cos(time * 3) * 0.28, 0.07, 0.07, 0.07, [0.78, 0.88, 1.0]);
+        pPart(emVerts, Math.sin(time * 3) * 0.28, 1.2 + yShift + Math.cos(time * 2.5) * 0.2, Math.cos(time * 3) * 0.28, 0.07, 0.07, 0.07, [0.78, 0.88, 1.0]);
       }
 
       // 3D Equipped Armor Plates (+ Flowing Glint Highlights for Enchanted Armor!)
-      const hy = 1.56 + bodyBob;
       const gWave = Math.sin(time * 3.8) * 0.14;
       if (helmCol) {
-        pPart(verts, 0, hy + 0.21, 0, 0.53, 0.13, 0.53, helmCol.main);
-        pPart(verts, 0, hy + 0.04, -0.255, 0.53, 0.38, 0.06, helmCol.main);
-        pPart(verts, 0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
-        pPart(verts, -0.255, hy + 0.05, 0, 0.06, 0.36, 0.53, helmCol.trim);
-        pPart(verts, 0, hy + 0.12, 0.255, 0.53, 0.14, 0.06, helmCol.trim);
-        if (helmCol.glint) pPart(emVerts, gWave * 0.5, hy + 0.24, 0, 0.56, 0.035, 0.56, helmCol.glint);
+        pPart(verts, 0, hy + 0.21, leanFwd * 1.15, 0.53, 0.13, 0.53, helmCol.main);
+        pPart(verts, 0, hy + 0.04, leanFwd * 1.15 - 0.255, 0.53, 0.38, 0.06, helmCol.main);
+        pPart(verts, 0.255, hy + 0.05, leanFwd * 1.15, 0.06, 0.36, 0.53, helmCol.trim);
+        pPart(verts, -0.255, hy + 0.05, leanFwd * 1.15, 0.06, 0.36, 0.53, helmCol.trim);
+        pPart(verts, 0, hy + 0.12, leanFwd * 1.15 + 0.255, 0.53, 0.14, 0.06, helmCol.trim);
+        if (helmCol.glint) pPart(emVerts, gWave * 0.5, hy + 0.24, leanFwd * 1.15, 0.56, 0.035, 0.56, helmCol.glint);
       }
       if (chestCol) {
-        const rArmFwd = limbSwing * 1.05 + punch * 0.38;
-        pPart(verts, 0, 1.03 + bodyBob, 0, 0.55, 0.64, 0.33, chestCol.main);
-        pPart(verts, 0, 1.03 + bodyBob, -0.165, 0.44, 0.48, 0.03, chestCol.trim);
-        pPart(verts, -0.35, 1.21 + bodyBob, -limbSwing * 0.65, 0.25, 0.26, 0.26, chestCol.trim);
-        pPart(verts, 0.35, 1.21 + bodyBob + punch * 0.08, rArmFwd * 0.6, 0.25, 0.26, 0.26, chestCol.trim);
-        if (chestCol.glint) pPart(emVerts, 0, 1.03 + bodyBob + gWave, 0, 0.58, 0.06, 0.36, chestCol.glint);
+        const rArmFwd = limbSwing * 1.05 + punch * 0.38 + leanFwd;
+        pPart(verts, 0, 1.03 + bodyBob + yShift, leanFwd * 0.75, 0.55, 0.64 - crouchFrac * 0.08, 0.33, chestCol.main);
+        pPart(verts, 0, 1.03 + bodyBob + yShift, leanFwd * 0.75 - 0.165, 0.44, 0.48 - crouchFrac * 0.06, 0.03, chestCol.trim);
+        pPart(verts, -0.35, 1.21 + bodyBob + yShift, -limbSwing * 0.65 + leanFwd, 0.25, 0.26, 0.26, chestCol.trim);
+        pPart(verts, 0.35, 1.21 + bodyBob + yShift + punch * 0.08, rArmFwd * 0.6, 0.25, 0.26, 0.26, chestCol.trim);
+        if (chestCol.glint) pPart(emVerts, 0, 1.03 + bodyBob + yShift + gWave, leanFwd * 0.75, 0.58, 0.06, 0.36, chestCol.glint);
       }
       if (legsCol) {
-        pPart(verts, 0, 0.70 + bodyBob, 0, 0.53, 0.14, 0.31, legsCol.trim);
-        pPart(verts, -0.125, 0.45 + legLiftL, limbSwing, 0.25, 0.44, 0.26, legsCol.main);
-        pPart(verts, 0.125, 0.45 + legLiftR, -limbSwing, 0.25, 0.44, 0.26, legsCol.main);
-        if (legsCol.glint) pPart(emVerts, 0, 0.70 + bodyBob, 0, 0.56, 0.035, 0.34, legsCol.glint);
+        pPart(verts, 0, 0.70 + bodyBob + yShift, leanFwd * 0.25, 0.53, 0.14, 0.31, legsCol.trim);
+        pPart(verts, -legSpread, legY + 0.03 + legLiftL, limbSwing + legFwd, 0.25, legH - 0.04, 0.26, legsCol.main);
+        pPart(verts, legSpread, legY + 0.03 + legLiftR, -limbSwing + legFwd, 0.25, legH - 0.04, 0.26, legsCol.main);
+        if (legsCol.glint) pPart(emVerts, 0, 0.70 + bodyBob + yShift, leanFwd * 0.25, 0.56, 0.035, 0.34, legsCol.glint);
       }
       if (bootsCol) {
-        pPart(verts, -0.125, 0.11 + legLiftL, limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
-        pPart(verts, 0.125, 0.11 + legLiftR, -limbSwing + 0.015, 0.255, 0.22, 0.28, bootsCol.main);
+        pPart(verts, -legSpread, bootY + 0.01 + legLiftL, limbSwing + bootFwd, 0.255, 0.22, 0.28, bootsCol.main);
+        pPart(verts, legSpread, bootY + 0.01 + legLiftR, -limbSwing + bootFwd, 0.255, 0.22, 0.28, bootsCol.main);
         if (bootsCol.glint) {
-          pPart(emVerts, -0.125, 0.18 + legLiftL, limbSwing + 0.015, 0.275, 0.03, 0.30, bootsCol.glint);
-          pPart(emVerts, 0.125, 0.18 + legLiftR, -limbSwing + 0.015, 0.275, 0.03, 0.30, bootsCol.glint);
+          pPart(emVerts, -legSpread, bootY + 0.08 + legLiftL, limbSwing + bootFwd, 0.275, 0.03, 0.30, bootsCol.glint);
+          pPart(emVerts, legSpread, bootY + 0.08 + legLiftR, -limbSwing + bootFwd, 0.275, 0.03, 0.30, bootsCol.glint);
         }
       }
 
@@ -13443,8 +13833,8 @@ class Renderer {
           const rimCol = hexToRgb(sDef.accent);
           const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
           const sx = shieldBlocking ? -0.18 : -0.45;
-          const sy = shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob);
-          const sz = shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9);
+          const sy = (shieldBlocking ? (1.06 + bodyBob) : (0.90 + bodyBob)) + yShift;
+          const sz = (shieldBlocking ? 0.34 : (0.06 - limbSwing * 0.9)) + leanFwd;
           const syaw = shieldBlocking ? 0.18 : -1.18;
           pPart(verts, sx, sy, sz, 0.44, 0.68, 0.06, bodyCol, syaw);
           pPart(verts, sx, sy, sz, 0.48, 0.72, 0.04, rimCol, syaw);
@@ -13455,8 +13845,8 @@ class Renderer {
         } else {
           const oDef = getDef(offhandItem.id);
           const lx = -0.37;
-          const lyH = 0.78 + bodyBob;
-          const lzH = 0.22 - limbSwing * 1.1;
+          const lyH = 0.78 + bodyBob + yShift;
+          const lzH = 0.22 - limbSwing * 1.1 + leanFwd;
           const offGlint = (isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK)
             ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
 
@@ -13517,8 +13907,8 @@ class Renderer {
       if (heldItem) {
         const hDef = getDef(heldItem.id);
         const hx = 0.37;
-        const hyH = 0.78 + bodyBob + punch * 0.22;
-        const hzH = 0.22 + limbSwing * 1.1 + punch * 0.46;
+        const hyH = 0.78 + bodyBob + punch * 0.22 + yShift;
+        const hzH = 0.22 + limbSwing * 1.1 + punch * 0.46 + leanFwd;
         const heldGlint = (isItemEnchanted(heldItem) || heldItem.id === ITEM.ENCHANTED_BOOK)
           ? parseColorToRgb(getEnchantGlintColor(heldItem.id)) : null;
 
@@ -13661,7 +14051,7 @@ class Renderer {
     gl.bindVertexArray(null);
   }
 
-  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0) {
+  _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0, crouchOffset = 0) {
     const gl = this.gl;
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -13669,7 +14059,7 @@ class Renderer {
 
     const vmProj = M4.perspective(M4.create(), (56 * Math.PI) / 180, aspect, 0.05, 10.0);
     const bobX = Math.cos(walkBob) * 0.028;
-    const bobY = Math.abs(Math.sin(walkBob)) * 0.032;
+    const bobY = Math.abs(Math.sin(walkBob)) * 0.032 + crouchOffset * 0.14;
     const sw = Math.sin(swingProg * Math.PI);
 
     const def = heldItem ? (BLOCKS[heldItem.id] || ITEMS[heldItem.id]) : null;
@@ -13789,6 +14179,24 @@ class Renderer {
         parts.push({ pos: [0.02, -0.04, 0], scale: [0.20, 0.055, 0.055], col: [0.64, 0.68, 0.74] });
         parts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26], rotZ: -0.25 });
         parts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
+      } else if (def && (def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket')) {
+        // 3D Forged Iron Bucket with glowing Lava / crystal Water fill & top rim!
+        parts.push({ pos: [0, -0.06, 0], scale: [0.24, 0.24, 0.24], col: [0.74, 0.79, 0.85] });
+        parts.push({ pos: [0, 0.07, 0], scale: [0.28, 0.06, 0.28], col: [0.84, 0.88, 0.93] });
+        parts.push({ pos: [0, -0.18, 0], scale: [0.20, 0.04, 0.20], col: [0.56, 0.61, 0.68] });
+        if (def.special === 'water_bucket') {
+          parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.04, 0.23], col: [0.16, 0.68, 0.96], em: 0.22 });
+        } else if (def.special === 'lava_bucket') {
+          parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.045, 0.23], col: [1.0, 0.48, 0.08], em: 1.45 });
+        } else {
+          parts.push({ pos: [0, 0.085, 0], scale: [0.22, 0.03, 0.22], col: [0.26, 0.30, 0.36] });
+        }
+      } else if (def && def.special === 'saddle') {
+        // Sculpted Leather Saddle with raised cantle, pommel & gold buckle!
+        parts.push({ pos: [0, 0.0, 0], scale: [0.28, 0.10, 0.32], col: [0.54, 0.26, 0.11] });
+        parts.push({ pos: [0, 0.08, -0.12], scale: [0.26, 0.09, 0.09], col: [0.38, 0.17, 0.07] });
+        parts.push({ pos: [0, 0.07, 0.12], scale: [0.24, 0.08, 0.08], col: [0.38, 0.17, 0.07] });
+        parts.push({ pos: [0, -0.06, 0], scale: [0.31, 0.05, 0.08], col: [0.88, 0.72, 0.26] });
       } else if (def && def.special === 'xp_bottle') {
         parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: [0.66, 0.98, 0.32], em: 0.78 });
         parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.80, 0.92, 0.98] });
@@ -14215,6 +14623,7 @@ const RECIPES = [
   { name: 'Iron Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.IRON_INGOT, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
   { name: 'Diamond Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.DIAMOND_SHIELD, count: 1 } },
   { name: 'Emerald Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.EMERALD_SHIELD, count: 1 } },
+  { name: 'Iron Bucket', category: 'tools', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [null, ITEM.IRON_INGOT, null]], out: { id: ITEM.BUCKET, count: 1 } },
 
   // ---- ALCHEMY & POTION INGREDIENTS ----
   { name: 'Brewing Stand', category: 'alchemy', gridSize: 3, pattern: [[null, ITEM.MAGMA_EMBER, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.BREWING_STAND, count: 1 } },
@@ -15180,7 +15589,9 @@ class SoundEngine {
 // ============================================================================
 
 const EYE_HEIGHT = 1.62;
+const CROUCH_EYE_DROP = 0.35;
 const PLAYER_H = 1.80;
+const PLAYER_CROUCH_H = 1.48;
 const PLAYER_R = 0.30;
 
 const ORE_PRIORITY = {
@@ -15231,6 +15642,9 @@ class Player {
     this.flying = false;
     this.sprinting = false;
     this.crouching = false;
+    this.crouchOffset = 0;
+    this.ridingEntity = null;
+    this._dismountCooldown = 0;
     this.cameraMode = 0; // 0 = 1st Person, 1 = 3rd Person (Back), 2 = 3rd Person (Front)
     this.thirdPerson = false;
 
@@ -15302,8 +15716,44 @@ class Player {
     return this.creative ? 4.5 : (isTouchTap ? 3.5 : 3.2);
   }
 
+  getPlayerHeight() {
+    if (this.ridingEntity) return 2.25;
+    return this.crouching ? PLAYER_CROUCH_H : PLAYER_H;
+  }
+
   getEyePos() {
-    return [this.x, this.y + EYE_HEIGHT, this.z];
+    if (this.ridingEntity) {
+      return [this.x, this.y + EYE_HEIGHT + 0.42, this.z];
+    }
+    return [this.x, this.y + EYE_HEIGHT - this.crouchOffset, this.z];
+  }
+
+  dismountHorse(onToast = null) {
+    if (!this.ridingEntity) return false;
+    const horse = this.ridingEntity;
+    horse.rider = null;
+    this.ridingEntity = null;
+    this._dismountCooldown = 0.35;
+    // Try placing player slightly to the side of the horse so they don't overlap
+    const sideOffsets = [
+      [Math.cos(this.yaw) * 1.15, -Math.sin(this.yaw) * 1.15],
+      [-Math.cos(this.yaw) * 1.15, Math.sin(this.yaw) * 1.15],
+      [0, 0],
+    ];
+    for (const [ox, oz] of sideOffsets) {
+      if (!this._collidesAt(horse.x + ox, horse.y + 0.05, horse.z + oz, PLAYER_H)) {
+        this.x = horse.x + ox;
+        this.y = horse.y + 0.05;
+        this.z = horse.z + oz;
+        break;
+      }
+    }
+    this.vx = 0;
+    this.vz = 0;
+    this.vy = 0;
+    this.fallStartY = this.y;
+    if (onToast) onToast('Dismounted Horse');
+    return true;
   }
 
   getForward() {
@@ -15531,7 +15981,7 @@ class Player {
   }
 
   // Fast 3D Amanatides-Woo DDA Voxel Raycast (exact block + hit face normal)
-  raycast(maxDist = this.getBlockReach()) {
+  raycast(maxDist = this.getBlockReach(), includeFluids = false) {
     const [ox, oy, oz] = this.getEyePos();
     const [dx, dy, dz] = this.getForward();
 
@@ -15556,7 +16006,7 @@ class Player {
 
     while (dist <= maxDist) {
       const id = this.world.getBlock(bx, by, bz);
-      if (id !== B.AIR && id !== B.WATER && id !== B.LAVA) {
+      if (id !== B.AIR && (includeFluids || (id !== B.WATER && id !== B.LAVA))) {
         return { x: bx, y: by, z: bz, nx, ny, nz, id, dist };
       }
       if (tMaxX < tMaxY) {
@@ -15624,7 +16074,7 @@ class Player {
 
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
-      if (!e || e.hp <= 0) continue;
+      if (!e || e.hp <= 0 || e === this.ridingEntity) continue;
       const h = e.height || 1.1;
       const r = (e.radius || 0.62) + 0.14;
       const minX = e.x - r, maxX = e.x + r;
@@ -15711,6 +16161,7 @@ class Player {
     this.lastHitEntityTimer = 3.8;
 
     if (entity.hp <= 0) {
+      if (this.ridingEntity === entity) this.dismountHorse();
       const idx = this.renderer?.entities?.indexOf(entity) ?? -1;
       if (idx >= 0) this.renderer.entities.splice(idx, 1);
       this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], 18);
@@ -15724,6 +16175,9 @@ class Player {
           drops.push([entity.woolColor === 'pink' ? B.WOOL_PINK : B.WOOL_WHITE, 1 + bonus()]);
         }
         drops.push([ITEM.RAW_MEAT, 1 + bonus()]);
+      } else if (entity.kind === 'horse') {
+        drops.push([ITEM.LEATHER, 1 + Math.floor(Math.random() * 2) + bonus()]);
+        if (entity.saddled) drops.push([ITEM.SADDLE, 1]);
       } else if (entity.kind === 'cow' || entity.kind === 'deer') {
         drops.push([ITEM.RAW_MEAT, 2 + bonus()], [ITEM.LEATHER, 1 + (Math.random() < 0.5 * rareBoost ? 1 : 0) + bonus()]);
       } else if (entity.kind === 'pig') {
@@ -15803,13 +16257,14 @@ class Player {
     return true;
   }
 
-  _collidesAt(px, py, pz) {
-    const minX = Math.floor(px - PLAYER_R);
-    const maxX = Math.floor(px + PLAYER_R);
+  _collidesAt(px, py, pz, height = this.getPlayerHeight()) {
+    const rad = this.ridingEntity ? 0.42 : PLAYER_R;
+    const minX = Math.floor(px - rad);
+    const maxX = Math.floor(px + rad);
     const minY = Math.floor(py);
-    const maxY = Math.floor(py + PLAYER_H - 0.02);
-    const minZ = Math.floor(pz - PLAYER_R);
-    const maxZ = Math.floor(pz + PLAYER_R);
+    const maxY = Math.floor(py + height - 0.02);
+    const minZ = Math.floor(pz - rad);
+    const maxZ = Math.floor(pz + rad);
 
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
@@ -15827,6 +16282,7 @@ class Player {
   }
 
   teleportTo(wx, wy, wz) {
+    if (this.ridingEntity) this.dismountHorse();
     this.x = wx + 0.5;
     this.y = wy;
     this.z = wz + 0.5;
@@ -16197,9 +16653,18 @@ class Player {
       }
     }
 
-    // Environment checks
+    if (this._dismountCooldown > 0) this._dismountCooldown = Math.max(0, this._dismountCooldown - clampedDt);
+    if (this.ridingEntity) {
+      const alive = this.ridingEntity.hp > 0 && (!this.renderer?.entities || this.renderer.entities.includes(this.ridingEntity));
+      if (!alive) {
+        this.ridingEntity.rider = null;
+        this.ridingEntity = null;
+      }
+    }
+
+    // Environment checks (using actual eye position so crouch underwater works accurately!)
     const fy = Math.floor(this.y + 0.1);
-    const hy = Math.floor(this.y + EYE_HEIGHT);
+    const hy = Math.floor(this.getEyePos()[1]);
     const feetBlock = this.world.getBlock(Math.floor(this.x), fy, Math.floor(this.z));
     const headBlock = this.world.getBlock(Math.floor(this.x), hy, Math.floor(this.z));
     const underBlock = this.world.getBlock(Math.floor(this.x), Math.floor(this.y - 0.12), Math.floor(this.z));
@@ -16229,22 +16694,40 @@ class Player {
     }
 
     const wantJump = !uiOpen && (input.keys.Space || input.touchJump);
-    // Holding Shift (or C / mobile Block) crouches AND raises an actively held Shield!
-    const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight);
-    const wantCrouch = !uiOpen && (holdShift || input.keys.KeyC || input.touchCrouch);
-    const activeShield = this.inv.getActiveShield();
-    const wantBlock = !uiOpen && Boolean(activeShield) && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
-    this.shieldBlocking = wantBlock;
-    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking or low hunger!)
-    const wantSprint = !uiOpen && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
-    this.sprinting = wantSprint;
-    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || (!this.creative && this.hunger <= 4))) {
-      input.sprintActive = false;
+    // Holding Shift (or C / mobile Crouch) ALWAYS crouches (camera + hitbox + 3rd-person pose) regardless of Shield!
+    const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight || input.shiftHeld);
+    const wantCrouchRaw = !uiOpen && Boolean(holdShift || input.keys.KeyC || input.touchCrouch);
+
+    // Pressing Shift / C while mounted dismounts the Horse cleanly!
+    if (this.ridingEntity && wantCrouchRaw && this._dismountCooldown <= 0) {
+      this.dismountHorse(this.onToast);
+    }
+
+    const mounted = Boolean(this.ridingEntity);
+    // Prevent standing up into a low ceiling if already crouched
+    let wantCrouch = !mounted && wantCrouchRaw;
+    if (!mounted && !wantCrouch && this.crouching && !this.flying && this._collidesAt(this.x, this.y, this.z, PLAYER_H)) {
+      wantCrouch = true;
     }
     this.crouching = wantCrouch;
 
+    // Smoothly lower eye height & shrink avatar when crouching (independent of Shield!)
+    const targetCrouchDrop = (this.crouching && !this.flying && !mounted) ? CROUCH_EYE_DROP : 0;
+    this.crouchOffset += (targetCrouchDrop - this.crouchOffset) * Math.min(1, clampedDt * 15);
+    if (Math.abs(this.crouchOffset - targetCrouchDrop) < 0.002) this.crouchOffset = targetCrouchDrop;
+
+    const activeShield = this.inv.getActiveShield();
+    const wantBlock = !uiOpen && Boolean(activeShield) && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
+    this.shieldBlocking = wantBlock;
+    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking/mounted or low hunger!)
+    const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
+    this.sprinting = wantSprint;
+    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || mounted || (!this.creative && this.hunger <= 4))) {
+      input.sprintActive = false;
+    }
+
     const speedPotionBoost = this.hasEffect('speed') ? 1.42 : 1.0;
-    const targetFovOff = (this.sprinting ? 7.5 : (this.flying ? 4.0 : 0.0)) + (this.hasEffect('speed') ? 5.5 : 0.0);
+    const targetFovOff = (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0)))) + (this.hasEffect('speed') ? 5.5 : 0.0);
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
 
     const sinY = Math.sin(this.yaw);
@@ -16259,7 +16742,7 @@ class Player {
     this.descendingStairs = false;
     const stairAtUnder = isStairBlock(underBlock);
     const stairAtFeet = isStairBlock(feetBlock);
-    if (!this.flying && (stairAtUnder || stairAtFeet) && wishLen > 0.05) {
+    if (!this.flying && !mounted && (stairAtUnder || stairAtFeet) && wishLen > 0.05) {
       const syBlock = stairAtFeet ? fy : Math.floor(this.y - 0.12);
       const sm = this.world.getMeta(Math.floor(this.x), syBlock, Math.floor(this.z)) & 3;
       // Stair facing vector points UP the staircase: 0=-Z, 1=+X, 2=+Z, 3=-X
@@ -16274,7 +16757,7 @@ class Player {
       }
     }
 
-    const baseSpeed = (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9))) * speedPotionBoost;
+    const baseSpeed = (mounted ? 10.8 : (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9)))) * speedPotionBoost;
     let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
     if (!this.flying && inCobweb) speed *= 0.34;
     else if (!this.flying && onSoulSand) speed *= 0.66;
@@ -16285,14 +16768,14 @@ class Player {
     this.vx += (wishX * speed - this.vx) * Math.min(1, accel * clampedDt);
     this.vz += (wishZ * speed - this.vz) * Math.min(1, accel * clampedDt);
 
-    if (this.flying) {
+    if (this.flying && !mounted) {
       let wy = 0;
       if (wantJump) wy += 1;
-      if (!uiOpen && wantCrouch) wy -= 1;
+      if (!uiOpen && wantCrouchRaw) wy -= 1;
       this.vy += (wy * 9.5 - this.vy) * Math.min(1, 12 * clampedDt);
       this.fallStartY = this.y;
-    } else if (this.onLadder) {
-      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && wantCrouch ? -3.5 : -0.6);
+    } else if (this.onLadder && !mounted) {
+      this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && wantCrouchRaw ? -3.5 : -0.6);
       this.fallStartY = this.y;
     } else if (inCobweb) {
       this.vy = wantJump ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
@@ -16306,14 +16789,14 @@ class Player {
       this.vy -= 25.0 * clampedDt;
       if (this.vy < -36) this.vy = -36;
       if (wantJump && this.onGround) {
-        this.vy = this.hasEffect('jump') ? 11.6 : 8.9;
+        this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (this.sprinting && !this.creative) this.hungerTimer += 2.6; // Sprint-jumping consumes extra hunger!
+        if (this.sprinting && !this.creative && !mounted) this.hungerTimer += 2.6; // Sprint-jumping consumes extra hunger!
       }
     }
 
     // Authentic Minecraft Safe-Edge Crouching: never walk off a block edge while holding Shift!
-    const safeEdgeLock = this.crouching && this.onGround && !this.flying && !this.inWater;
+    const safeEdgeLock = this.crouching && this.onGround && !this.flying && !this.inWater && !mounted;
     const hasSupportAt = (tx, tz) => {
       const checkY = Math.floor(this.y - 0.14);
       const edgeR = PLAYER_R * 0.92;
@@ -16327,13 +16810,13 @@ class Player {
       return false;
     };
 
-    // Horizontal motion + safe-edge crouch clamp + smooth auto-step-up onto stair blocks!
+    // Horizontal motion + safe-edge crouch clamp + smooth auto-step-up (stairs on foot, ANY 1-block ledge on Horse!)
     const nx = this.x + this.vx * clampedDt;
     if (safeEdgeLock && !hasSupportAt(nx, this.z)) {
       this.vx = 0;
     } else if (!this._collidesAt(nx, this.y, this.z)) {
       this.x = nx;
-    } else if (this.onGround && !this.flying && isStairBlock(this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z))) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
+    } else if (this.onGround && !this.flying && (mounted || isStairBlock(this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z)))) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
       this.x = nx;
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
@@ -16346,7 +16829,7 @@ class Player {
       this.vz = 0;
     } else if (!this._collidesAt(this.x, this.y, nz)) {
       this.z = nz;
-    } else if (this.onGround && !this.flying && isStairBlock(this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R))) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
+    } else if (this.onGround && !this.flying && (mounted || isStairBlock(this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R)))) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
       this.z = nz;
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
@@ -16372,10 +16855,10 @@ class Player {
           this.audio.playBounce();
         } else {
           if (!wasGround && !this.creative && !this.inWater && landedId !== B.SLIME_BLOCK) {
-            const safeDrop = this.hasEffect('jump') ? 7.2 : 4.2;
+            const safeDrop = mounted ? 6.5 : (this.hasEffect('jump') ? 7.2 : 4.2);
             const fallDist = this.fallStartY - this.y;
             if (fallDist > safeDrop) {
-              const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * 1.6);
+              const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * (mounted ? 0.9 : 1.6));
               this.takeDamage(dmg, 'fall');
             } else if (fallDist > 1.2) {
               this.audio.playStep(BLOCKS[landedId]?.mat || MAT.GRASS);
@@ -16388,6 +16871,26 @@ class Player {
       } else {
         this.vy = 0;
       }
+    }
+
+    // Keep mounted Horse locked cleanly underneath the rider with lively gallop animation!
+    if (this.ridingEntity) {
+      const h = this.ridingEntity;
+      h.x = this.x;
+      h.y = this.y;
+      h.z = this.z;
+      h.visualY = this.y;
+      h.renderX = this.x;
+      h.renderY = this.y;
+      h.renderZ = this.z;
+      h.yaw = this.yaw;
+      h.targetYaw = this.yaw;
+      h.renderYaw = this.yaw;
+      h.onGround = this.onGround;
+      const gSpeed = Math.hypot(this.vx, this.vz);
+      h.speedSmooth = gSpeed;
+      h.moving = gSpeed > 0.25;
+      if (gSpeed > 0.2) h.phase += clampedDt * Math.min(18, gSpeed * 1.45);
     }
 
     if (this.y < 1.1) { this.y = 2.0; this.vy = 0; this.onGround = true; }
@@ -16804,10 +17307,120 @@ class Player {
       if (onToast) onToast(`Sheared ${entityTarget.name} gently: +${qty}× ${BLOCKS[woolId].name}!`);
       return;
     }
+    // Horse Saddling & Mounting!
+    if (entityTarget && entityTarget.kind === 'horse' && entityTarget !== this.ridingEntity) {
+      if (!entityTarget.saddled) {
+        if (held?.id === ITEM.SADDLE) {
+          entityTarget.saddled = true;
+          entityTarget.name = 'Saddled Horse';
+          if (!this.creative) this.inv.consumeHeld(1);
+          this.triggerSwing();
+          this.audio?.playPlace?.(MAT.WOOD);
+          this.renderer?.spawnHitParticles?.(entityTarget.x, entityTarget.y + 1.2, entityTarget.z, [0.95, 0.78, 0.28], 14);
+          if (this.onInventoryChanged) this.onInventoryChanged();
+          if (onToast) onToast('Leather Saddle equipped on Horse! Right-click again to ride.');
+          return;
+        }
+        if (onToast) onToast('This Horse needs a Saddle (found in rare Mineshaft chests) before you can ride it!');
+        return;
+      }
+      if (!this.ridingEntity && this._dismountCooldown <= 0) {
+        this.ridingEntity = entityTarget;
+        entityTarget.rider = this;
+        this.x = entityTarget.x;
+        this.y = entityTarget.y;
+        this.z = entityTarget.z;
+        this.vx = this.vy = this.vz = 0;
+        this.flying = false;
+        this.crouching = false;
+        this.crouchOffset = 0;
+        this.fallStartY = this.y;
+        this.audio?.playStep?.(MAT.GRASS);
+        if (onToast) onToast('Mounted Saddled Horse! WASD to gallop · Space to jump · Shift to dismount');
+        return;
+      }
+    }
 
     const hit = this.targetHit;
 
-    // 0b. Special Tools, Ranged Weapons & Throwables!
+    // 0b. Iron Bucket / Water Bucket / Lava Bucket (Scoop Water or Lava, Pour to Flow, Mix for Obsidian/Stone!)
+    if (heldDef?.special === 'bucket') {
+      const fHit = this.raycast(this.getBlockReach(), true);
+      if (fHit && (fHit.id === B.WATER || fHit.id === B.LAVA)) {
+        const fMeta = this.world.getMeta(fHit.x, fHit.y, fHit.z);
+        if (fMeta !== 0) {
+          if (onToast) onToast(`Aim at the ${fHit.id === B.LAVA ? 'Lava' : 'Water'} source block to fill your Bucket!`);
+          return;
+        }
+        const filledId = fHit.id === B.LAVA ? ITEM.LAVA_BUCKET : ITEM.WATER_BUCKET;
+        this.world.setBlock(fHit.x, fHit.y, fHit.z, B.AIR, true, 0);
+        if (!this.creative) {
+          if (held.count <= 1) {
+            this.inv.slots[this.inv.selected] = { id: filledId, count: 1 };
+          } else {
+            held.count -= 1;
+            this.inv.add(filledId, 1);
+          }
+        }
+        this.triggerSwing();
+        this.audio?.playStep?.(MAT.WATER);
+        const pCol = fHit.id === B.LAVA ? [1.0, 0.45, 0.12] : [0.35, 0.78, 1.0];
+        this.renderer?.spawnHitParticles?.(fHit.x + 0.5, fHit.y + 0.6, fHit.z + 0.5, pCol, 12);
+        if (this.onInventoryChanged) this.onInventoryChanged();
+        if (onToast) onToast(`Filled ${ITEMS[filledId].name}!`);
+        return;
+      }
+      if (onToast) onToast('Aim at a Water or Lava source block to scoop it with your Bucket.');
+      return;
+    }
+
+    if (heldDef?.special === 'water_bucket' || heldDef?.special === 'lava_bucket') {
+      const isLava = heldDef.special === 'lava_bucket';
+      const fluidId = isLava ? B.LAVA : B.WATER;
+      const oppFluid = isLava ? B.WATER : B.LAVA;
+      const fHit = this.raycast(this.getBlockReach(), true);
+
+      // Direct pour right onto the opposite fluid -> instantly forges Obsidian!
+      if (fHit && fHit.id === oppFluid) {
+        this.world._triggerFluidReaction(fHit.x, fHit.y, fHit.z, B.OBSIDIAN);
+        if (!this.creative) this.inv.slots[this.inv.selected] = { id: ITEM.BUCKET, count: 1 };
+        this.triggerSwing();
+        this.audio?.playHit?.(MAT.STONE);
+        if (this.onInventoryChanged) this.onInventoryChanged();
+        if (onToast) onToast('Water & Lava direct contact forged Obsidian!');
+        return;
+      }
+
+      if (hit) {
+        const px = hit.x + hit.nx;
+        const py = hit.y + hit.ny;
+        const pz = hit.z + hit.nz;
+        if (py > 0 && py < CHUNK_HEIGHT - 1) {
+          const cur = this.world.getBlock(px, py, pz);
+          if (cur === oppFluid) {
+            this.world._triggerFluidReaction(px, py, pz, B.OBSIDIAN);
+            if (!this.creative) this.inv.slots[this.inv.selected] = { id: ITEM.BUCKET, count: 1 };
+            this.triggerSwing();
+            if (this.onInventoryChanged) this.onInventoryChanged();
+            if (onToast) onToast('Water & Lava direct contact forged Obsidian!');
+            return;
+          }
+          if (cur === B.AIR || cur === B.WATER || cur === B.LAVA || this.world._isWaterReplaceable(cur)) {
+            this.world.setBlock(px, py, pz, fluidId, true, 0);
+            const reacted = this.world.checkDirectFluidContact(px, py, pz, fluidId);
+            if (!this.creative) this.inv.slots[this.inv.selected] = { id: ITEM.BUCKET, count: 1 };
+            this.triggerSwing();
+            this.audio?.playStep?.(MAT.WATER);
+            if (this.onInventoryChanged) this.onInventoryChanged();
+            if (reacted && onToast) onToast('Water & Lava reacted!');
+            return;
+          }
+        }
+      }
+      return;
+    }
+
+    // 0c. Special Tools, Ranged Weapons & Throwables!
     if (heldDef?.special === 'scanner') {
       this._runOreSonar(onToast);
       return;
@@ -17948,6 +18561,10 @@ class UIManager {
     const held = inv.getHeld();
     const labelEl = document.getElementById('held-label');
     if (labelEl) {
+      let statusBadges = '';
+      if (p?.ridingEntity) statusBadges += `<span class="held-badge">RIDING HORSE</span>`;
+      else if (p?.crouching && !p?.flying) statusBadges += `<span class="held-badge">CROUCH</span>`;
+      if (p?.shieldBlocking) statusBadges += `<span class="held-badge">SHIELD UP</span>`;
       if (held) {
         const name = formatItemDisplayName(held);
         let extra = '';
@@ -17960,10 +18577,9 @@ class UIManager {
             ? `<span class="held-badge">LOADED</span>`
             : (p?.crossbowLoading ? `<span class="held-badge">LOADING ${Math.round((p.crossbowCharge || 0) * 100)}%</span>` : '');
         }
-        if (p?.shieldBlocking) extra += `<span class="held-badge">SHIELD UP</span>`;
-        labelEl.innerHTML = `${name}${extra}`;
+        labelEl.innerHTML = `${name}${extra}${statusBadges}`;
       } else {
-        labelEl.innerHTML = p?.shieldBlocking ? `<span class="held-badge">SHIELD UP</span>` : '';
+        labelEl.innerHTML = statusBadges;
       }
     }
   }
@@ -18077,10 +18693,12 @@ class UIManager {
       el.qaCam.textContent = camMode === 0 ? 'Cam' : (camMode === 1 ? '3rd-B' : '3rd-F');
     }
 
-    // Live Shield Block & Crossbow Load badge refresh
+    // Live Crouch, Horse Riding, Shield Block & Crossbow Load badge refresh
     const cbKey = `${p.crossbowLoaded}|${p.crossbowLoading ? Math.round(p.crossbowCharge * 20) : 0}`;
-    if (c.blockState !== Boolean(p.shieldBlocking) || c.cbKey !== cbKey) {
+    if (c.blockState !== Boolean(p.shieldBlocking) || c.crouchState !== Boolean(p.crouching) || c.rideState !== Boolean(p.ridingEntity) || c.cbKey !== cbKey) {
       c.blockState = Boolean(p.shieldBlocking);
+      c.crouchState = Boolean(p.crouching);
+      c.rideState = Boolean(p.ridingEntity);
       c.cbKey = cbKey;
       this.refreshHotbar();
     }
@@ -18269,10 +18887,24 @@ class UIManager {
       }
     } else if (p.targetEntity && p.targetEntity.kind === 'villager') {
       promptHtml = `<span class="key-cap">${capUse}</span>Trade with ${p.targetEntity.name}`;
+    } else if (p.targetEntity && p.targetEntity.kind === 'horse') {
+      if (!p.targetEntity.saddled) {
+        promptHtml = held?.id === ITEM.SADDLE
+          ? `<span class="key-cap">${capUse}</span>Equip Leather Saddle on ${p.targetEntity.name}`
+          : `<span class="key-cap">SADDLE</span>Needs Leather Saddle (Rare Mineshaft Chests) to Ride`;
+      } else {
+        promptHtml = `<span class="key-cap">${capUse}</span>Ride ${p.targetEntity.name}`;
+      }
     } else if (p.targetEntity && p.targetEntity.kind === 'sheep' && heldDef?.toolType === 'shears') {
       promptHtml = `<span class="key-cap">${capUse}</span>Shear ${p.targetEntity.name} (Non-Lethal Wool)`;
     } else if (p.targetEntity) {
       promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
+    } else if (heldDef?.special === 'bucket') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Scoop Water or Lava Source Block`;
+    } else if (heldDef?.special === 'water_bucket') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Pour Water (Direct on Lava = Obsidian · Sideways = Stone)`;
+    } else if (heldDef?.special === 'lava_bucket') {
+      promptHtml = `<span class="key-cap">${capUse}</span>Pour Lava (Direct on Water = Obsidian · Sideways = Stone)`;
     } else if (heldDef?.special === 'scanner') {
       promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
     } else if (heldDef?.special === 'excavator' && hit) {
@@ -18300,7 +18932,9 @@ class UIManager {
       else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
       else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
     }
-    if (!promptHtml && heldDef?.toolType === 'bow') {
+    if (!promptHtml && p.ridingEntity) {
+      promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
+    } else if (!promptHtml && heldDef?.toolType === 'bow') {
       promptHtml = `<span class="key-cap">${capUse}</span>Fire Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
     } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
       promptHtml = p.crossbowLoaded
@@ -20162,6 +20796,13 @@ class AethercraftGame {
   _wirePlayerCallbacks() {
     this.player.onInventoryChanged = () => this.ui.refreshHotbar();
     this.player.onToast = (msg) => this.ui.showToast(msg);
+    if (this.world) {
+      this.world.onFluidReaction = (wx, wy, wz, resultBlock) => {
+        const isObs = resultBlock === B.OBSIDIAN;
+        this.renderer?.spawnHitParticles?.(wx + 0.5, wy + 0.9, wz + 0.5, isObs ? [0.48, 0.25, 0.68] : [0.85, 0.88, 0.92], 14);
+        this.audio?.playHit?.(MAT.STONE);
+      };
+    }
   }
 
   _primeSpawnChunks(radius = 3) {
@@ -20509,6 +21150,9 @@ class AethercraftGame {
       breakProgress: 0,
       thirdPerson: this.thirdPerson,
       cameraMode: this.player.cameraMode,
+      crouchOffset: this.player.crouchOffset,
+      crouching: this.player.crouching,
+      ridingHorse: this.player.ridingEntity,
       hideHand: true,
     });
     const url = this.canvas.toDataURL('image/png');
@@ -20591,6 +21235,9 @@ class AethercraftGame {
       this.audio.unlock();
       this.input.keys[e.code] = true;
       const k = (e.key || '').toLowerCase();
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || k === 'shift' || e.shiftKey) {
+        this.input.shiftHeld = true;
+      }
 
       // Modal shortcuts (guard against key-repeat bounce)
       if ((e.code === 'Escape' || k === 'escape') && !e.repeat) {
@@ -20681,6 +21328,14 @@ class AethercraftGame {
 
     window.addEventListener('keyup', (e) => {
       this.input.keys[e.code] = false;
+      const k = (e.key || '').toLowerCase();
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || k === 'shift') {
+        this.input.keys.ShiftLeft = false;
+        this.input.keys.ShiftRight = false;
+        this.input.shiftHeld = Boolean(e.shiftKey);
+      } else if (!e.shiftKey) {
+        this.input.shiftHeld = false;
+      }
       if (e.code === 'KeyW') {
         this.input.sprintActive = false;
       }
@@ -20688,6 +21343,7 @@ class AethercraftGame {
 
     window.addEventListener('blur', () => {
       this.input.keys = {};
+      this.input.shiftHeld = false;
       this.input.mining = false;
       this.input.blocking = false;
       this.input.dragging = false;
@@ -21018,6 +21674,9 @@ class AethercraftGame {
           breakProgress: this.player.breakProgress,
           thirdPerson: this.thirdPerson,
           cameraMode: this.player.cameraMode,
+          crouchOffset: this.player.crouchOffset,
+          crouching: this.player.crouching,
+          ridingHorse: this.player.ridingEntity,
           hideHand: this.ui.hudHidden,
         });
       } else {

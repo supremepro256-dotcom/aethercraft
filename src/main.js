@@ -2,7 +2,7 @@
 // AETHERCRAFT — Main Game Orchestrator, Chunk Streaming, Input & Persistence
 // ============================================================================
 
-import { CHUNK_SIZE, SEA_LEVEL, BLOCKS } from './constants.js';
+import { B, MAT, CHUNK_SIZE, SEA_LEVEL, BLOCKS } from './constants.js';
 import { stringToSeed } from './noise.js';
 import { TextureAtlas } from './textures.js';
 import { World, chunkKey } from './world.js';
@@ -342,6 +342,13 @@ export class AethercraftGame {
   _wirePlayerCallbacks() {
     this.player.onInventoryChanged = () => this.ui.refreshHotbar();
     this.player.onToast = (msg) => this.ui.showToast(msg);
+    if (this.world) {
+      this.world.onFluidReaction = (wx, wy, wz, resultBlock) => {
+        const isObs = resultBlock === B.OBSIDIAN;
+        this.renderer?.spawnHitParticles?.(wx + 0.5, wy + 0.9, wz + 0.5, isObs ? [0.48, 0.25, 0.68] : [0.85, 0.88, 0.92], 14);
+        this.audio?.playHit?.(MAT.STONE);
+      };
+    }
   }
 
   _primeSpawnChunks(radius = 3) {
@@ -689,6 +696,9 @@ export class AethercraftGame {
       breakProgress: 0,
       thirdPerson: this.thirdPerson,
       cameraMode: this.player.cameraMode,
+      crouchOffset: this.player.crouchOffset,
+      crouching: this.player.crouching,
+      ridingHorse: this.player.ridingEntity,
       hideHand: true,
     });
     const url = this.canvas.toDataURL('image/png');
@@ -771,6 +781,9 @@ export class AethercraftGame {
       this.audio.unlock();
       this.input.keys[e.code] = true;
       const k = (e.key || '').toLowerCase();
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || k === 'shift' || e.shiftKey) {
+        this.input.shiftHeld = true;
+      }
 
       // Modal shortcuts (guard against key-repeat bounce)
       if ((e.code === 'Escape' || k === 'escape') && !e.repeat) {
@@ -861,6 +874,14 @@ export class AethercraftGame {
 
     window.addEventListener('keyup', (e) => {
       this.input.keys[e.code] = false;
+      const k = (e.key || '').toLowerCase();
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || k === 'shift') {
+        this.input.keys.ShiftLeft = false;
+        this.input.keys.ShiftRight = false;
+        this.input.shiftHeld = Boolean(e.shiftKey);
+      } else if (!e.shiftKey) {
+        this.input.shiftHeld = false;
+      }
       if (e.code === 'KeyW') {
         this.input.sprintActive = false;
       }
@@ -868,6 +889,7 @@ export class AethercraftGame {
 
     window.addEventListener('blur', () => {
       this.input.keys = {};
+      this.input.shiftHeld = false;
       this.input.mining = false;
       this.input.blocking = false;
       this.input.dragging = false;
@@ -1198,6 +1220,9 @@ export class AethercraftGame {
           breakProgress: this.player.breakProgress,
           thirdPerson: this.thirdPerson,
           cameraMode: this.player.cameraMode,
+          crouchOffset: this.player.crouchOffset,
+          crouching: this.player.crouching,
+          ridingHorse: this.player.ridingEntity,
           hideHand: this.ui.hudHidden,
         });
       } else {

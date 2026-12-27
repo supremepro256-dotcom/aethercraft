@@ -118,6 +118,8 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
     if (rand() > 0.42) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
+    // Rare Saddle exclusive to certain Mineshaft treasure chests (required to ride Horses!)
+    if (rand() < 0.30) addItem(ITEM.SADDLE, 1);
   } else if (type === STRUCT_TYPE.CABIN) {
     addItem(ITEM.STONE_PICKAXE, 1);
     addItem(ITEM.STONE_AXE, 1);

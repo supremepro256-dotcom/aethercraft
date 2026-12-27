@@ -235,6 +235,7 @@ export const RECIPES = [
   { name: 'Iron Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.IRON_INGOT, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
   { name: 'Diamond Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.DIAMOND_SHIELD, count: 1 } },
   { name: 'Emerald Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.EMERALD_SHIELD, count: 1 } },
+  { name: 'Iron Bucket', category: 'tools', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [null, ITEM.IRON_INGOT, null]], out: { id: ITEM.BUCKET, count: 1 } },
 
   // ---- ALCHEMY & POTION INGREDIENTS ----
   { name: 'Brewing Stand', category: 'alchemy', gridSize: 3, pattern: [[null, ITEM.MAGMA_EMBER, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.BREWING_STAND, count: 1 } },

@@ -289,6 +289,10 @@ export const ITEM = {
   WOOD_SHIELD: 346,
   DIAMOND_SHIELD: 347,
   EMERALD_SHIELD: 348,
+  BUCKET: 349,
+  WATER_BUCKET: 350,
+  LAVA_BUCKET: 351,
+  SADDLE: 352,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -576,7 +580,7 @@ const registerBlocks = [
   defBlock(B.RED_SAND, 'Red Mesa Sand', { tex: TEX.RED_SAND, hardness: 0.5, tool: 'shovel', mat: MAT.SAND, category: 'nature' }),
   defBlock(B.BASALT, 'Volcanic Basalt', { texTop: TEX.BASALT_TOP, texSide: TEX.BASALT_SIDE, texBottom: TEX.BASALT_TOP, hardness: 1.25, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.OBSIDIAN, 'Obsidian', { tex: TEX.OBSIDIAN, hardness: 50.0, tool: 'pickaxe', minTier: 4, mat: MAT.STONE, category: 'blocks' }),
-  defBlock(B.LAVA, 'Molten Lava', { tex: TEX.LAVA, solid: false, opaque: true, light: 15, hardness: 99, mat: MAT.WATER, category: 'nature' }),
+  defBlock(B.LAVA, 'Molten Lava', { tex: TEX.LAVA, solid: false, opaque: false, light: 15, hardness: 99, mat: MAT.WATER, category: 'nature' }),
   defBlock(B.MAGMA, 'Magma Block', { tex: TEX.MAGMA, light: 9, hardness: 0.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'nature' }),
   defBlock(B.COAL_ORE, 'Coal Ore', { tex: TEX.COAL_ORE, hardness: 3.0, tool: 'pickaxe', minTier: 1, drop: ITEM.COAL, mat: MAT.STONE, category: 'ores' }),
   defBlock(B.IRON_ORE, 'Iron Ore', { tex: TEX.IRON_ORE, hardness: 3.0, tool: 'pickaxe', minTier: 2, drop: ITEM.RAW_IRON, mat: MAT.STONE, category: 'ores' }),
@@ -872,6 +876,18 @@ defItem(ITEM.MELON_SEEDS, 'Melon Seeds', {
 });
 defItem(ITEM.ENCHANTED_BOOK, 'Enchanted Book', {
   icon: 'enchanted_book', stackSize: 1, color: '#a855f7', accent: '#ffd859', category: 'alchemy',
+});
+defItem(ITEM.BUCKET, 'Iron Bucket', {
+  icon: 'bucket', special: 'bucket', stackSize: 16, color: '#d5dde7', accent: '#7c8898', category: 'tools',
+});
+defItem(ITEM.WATER_BUCKET, 'Water Bucket', {
+  icon: 'water_bucket', special: 'water_bucket', stackSize: 1, color: '#38bdf8', accent: '#d5dde7', category: 'tools',
+});
+defItem(ITEM.LAVA_BUCKET, 'Lava Bucket', {
+  icon: 'lava_bucket', special: 'lava_bucket', stackSize: 1, color: '#ff6a1a', accent: '#d5dde7', category: 'tools',
+});
+defItem(ITEM.SADDLE, 'Leather Saddle', {
+  icon: 'saddle', special: 'saddle', stackSize: 1, color: '#8f4f24', accent: '#e0b85c', category: 'tools',
 });
 
 // Calibrated 6-Tier Tools & Weapons (Pickaxe, Axe, Shovel, Sword, Hoe):

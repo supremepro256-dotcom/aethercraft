@@ -59,6 +59,9 @@ export class World {
     this.fluidQueue = [];           // [wx, wy, wz] active flowing water cells
     this._fluidPending = new Set();
     this._fluidTimer = 0;
+    this.lavaQueue = [];            // [wx, wy, wz] active flowing lava cells
+    this._lavaPending = new Set();
+    this._lavaTimer = 0;
     this._fireTimer = 0;
     this._melonTimer = 0;
     this.discoveredStructures = new Set();
@@ -68,6 +71,7 @@ export class World {
     this.deathPoint = null;         // last player death coordinates { x, y, z }
     this.onChunkModified = null;
     this.onIgniteTNT = null;
+    this.onFluidReaction = null;
   }
 
   getChunk(cx, cz) {
@@ -123,6 +127,45 @@ export class World {
     if (this._fluidPending.has(k)) return;
     this._fluidPending.add(k);
     this.fluidQueue.push([wx, wy, wz]);
+  }
+
+  _enqueueLava(wx, wy, wz) {
+    if (wy <= 0 || wy >= CHUNK_HEIGHT - 1) return;
+    const k = `${wx},${wy},${wz}`;
+    if (this._lavaPending.has(k)) return;
+    this._lavaPending.add(k);
+    this.lavaQueue.push([wx, wy, wz]);
+  }
+
+  _triggerFluidReaction(wx, wy, wz, resultBlock) {
+    this.setBlock(wx, wy, wz, resultBlock, true, 0);
+    if (this.onFluidReaction) this.onFluidReaction(wx, wy, wz, resultBlock);
+  }
+
+  // Direct contact when pouring Water or Lava directly onto/next to the opposite fluid
+  checkDirectFluidContact(wx, wy, wz, placedFluid) {
+    const opp = placedFluid === B.WATER ? B.LAVA : B.WATER;
+    let reacted = false;
+    for (const [dx, dy, dz] of [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      const nx = wx + dx, ny = wy + dy, nz = wz + dz;
+      if (this.getBlock(nx, ny, nz) === opp) {
+        const oppMeta = this.getMeta(nx, ny, nz);
+        if (dy !== 0 || oppMeta === 0) {
+          // Direct contact with source block or vertical contact -> Obsidian!
+          const ox = placedFluid === B.WATER ? nx : wx;
+          const oy = placedFluid === B.WATER ? ny : wy;
+          const oz = placedFluid === B.WATER ? nz : wz;
+          this._triggerFluidReaction(ox, oy, oz, B.OBSIDIAN);
+          reacted = true;
+          if (placedFluid === B.LAVA) return true;
+        } else {
+          // Sideways contact with flowing opposite fluid -> Stone!
+          this._triggerFluidReaction(nx, ny, nz, B.STONE);
+          reacted = true;
+        }
+      }
+    }
+    return reacted;
   }
 
   _isWaterReplaceable(bid) {
@@ -203,14 +246,19 @@ export class World {
       this.melonStems.delete(posKey);
     }
 
-    // Flowing water trigger whenever water is placed, removed, or an adjacent block is mined/opened!
+    // Flowing water & lava trigger whenever fluid is placed, removed, or an adjacent block is mined/opened!
     if (id === B.WATER) {
       this._enqueueFluid(wx, wy, wz);
+    } else if (id === B.LAVA) {
+      this._enqueueLava(wx, wy, wz);
     }
     if (old !== id) {
       for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
-        if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.WATER) {
+        const nb = this.getBlock(wx + dx, wy + dy, wz + dz);
+        if (nb === B.WATER) {
           this._enqueueFluid(wx + dx, wy + dy, wz + dz);
+        } else if (nb === B.LAVA) {
+          this._enqueueLava(wx + dx, wy + dy, wz + dz);
         }
       }
     }
@@ -743,9 +791,10 @@ export class World {
     }
   }
 
-  // Live world simulation tick: flowing water, fire spread & burnout, and watermelon stem growth!
+  // Live world simulation tick: flowing water, flowing lava, water/lava reactions, fire spread & watermelon growth!
   tickWorld(dt) {
     this._tickFluids(dt);
+    this._tickLava(dt);
     this._tickFire(dt);
     this._tickMelons(dt);
   }
@@ -795,10 +844,13 @@ export class World {
         }
       }
 
-      // 2. Cascade straight downward into open air/replaceable blocks as falling water (meta=8)
+      // 2. Cascade straight downward into open air/replaceable blocks, OR hit Lava directly -> Obsidian!
       const below = wy > 1 ? this.getBlock(wx, wy - 1, wz) : B.BEDROCK;
       let flowedDown = false;
-      if (wy > 1 && this._isWaterReplaceable(below)) {
+      if (wy > 1 && below === B.LAVA) {
+        this._triggerFluidReaction(wx, wy - 1, wz, B.OBSIDIAN);
+        continue;
+      } else if (wy > 1 && this._isWaterReplaceable(below)) {
         this.setBlock(wx, wy - 1, wz, B.WATER, true, 8);
         flowedDown = true;
       } else if (wy > 1 && below === B.WATER && this.getMeta(wx, wy - 1, wz) !== 0 && this.getMeta(wx, wy - 1, wz) !== 8) {
@@ -817,13 +869,125 @@ export class World {
           for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const nx = wx + dx, nz = wz + dz;
             const nb = this.getBlock(nx, wy, nz);
-            if (this._isWaterReplaceable(nb)) {
+            if (nb === B.LAVA) {
+              const lavaMeta = this.getMeta(nx, wy, nz);
+              if (meta === 0 && lavaMeta === 0) {
+                // Direct source-to-source contact -> Obsidian!
+                this._triggerFluidReaction(nx, wy, nz, B.OBSIDIAN);
+              } else if (lavaMeta > 0) {
+                // Meeting sideways with flowing lava -> Stone!
+                this._triggerFluidReaction(nx, wy, nz, B.STONE);
+              } else {
+                // Flowing water meeting lava from the side -> Stone!
+                this._triggerFluidReaction(wx, wy, wz, B.STONE);
+                break;
+              }
+            } else if (this._isWaterReplaceable(nb)) {
               this.setBlock(nx, wy, nz, B.WATER, true, nextMeta);
             } else if (nb === B.WATER) {
               const nm = this.getMeta(nx, wy, nz);
               if (nm > nextMeta && nm !== 8) {
                 this.setMeta(nx, wy, nz, nextMeta, true);
                 this._enqueueFluid(nx, wy, nz);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _tickLava(dt) {
+    if (this.lavaQueue.length === 0) return;
+    this._lavaTimer += dt;
+    if (this._lavaTimer < 0.36) return;
+    this._lavaTimer = 0;
+
+    const MAX_LAVA_SPREAD = 4;
+    const batch = this.lavaQueue.splice(0, 48);
+    for (let i = 0; i < batch.length; i++) {
+      const [wx, wy, wz] = batch[i];
+      this._lavaPending.delete(`${wx},${wy},${wz}`);
+      if (this.getBlock(wx, wy, wz) !== B.LAVA) continue;
+      const meta = this.getMeta(wx, wy, wz);
+
+      // 1. Validate flowing/falling lava still has a supply; otherwise recede!
+      if (meta === 8) {
+        if (this.getBlock(wx, wy + 1, wz) !== B.LAVA) {
+          this.setBlock(wx, wy, wz, B.AIR, true, 0);
+          continue;
+        }
+      } else if (meta >= 1 && meta <= MAX_LAVA_SPREAD) {
+        let minNb = 99;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (this.getBlock(wx + dx, wy, wz + dz) === B.LAVA) {
+            const nm = this.getMeta(wx + dx, wy, wz + dz);
+            const eff = nm === 8 ? 0 : nm;
+            if (eff < minNb) minNb = eff;
+          }
+        }
+        const expected = minNb + 1;
+        if (expected > MAX_LAVA_SPREAD) {
+          this.setBlock(wx, wy, wz, B.AIR, true, 0);
+          continue;
+        }
+        if (expected > meta) {
+          this.setMeta(wx, wy, wz, expected, true);
+          this._enqueueLava(wx, wy, wz);
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.LAVA) {
+              this._enqueueLava(wx + dx, wy + dy, wz + dz);
+            }
+          }
+          continue;
+        }
+      }
+
+      // 2. Cascade downward into air/replaceable blocks, OR drop directly onto Water -> Obsidian!
+      const below = wy > 1 ? this.getBlock(wx, wy - 1, wz) : B.BEDROCK;
+      let flowedDown = false;
+      if (wy > 1 && below === B.WATER) {
+        this._triggerFluidReaction(wx, wy - 1, wz, B.OBSIDIAN);
+        continue;
+      } else if (wy > 1 && this._isWaterReplaceable(below)) {
+        this.setBlock(wx, wy - 1, wz, B.LAVA, true, 8);
+        flowedDown = true;
+      } else if (wy > 1 && below === B.LAVA && this.getMeta(wx, wy - 1, wz) !== 0 && this.getMeta(wx, wy - 1, wz) !== 8) {
+        this.setMeta(wx, wy - 1, wz, 8, true);
+        this._enqueueLava(wx, wy - 1, wz);
+      }
+
+      // 3. Spill sideways (max 4 blocks in Overworld) + react with Water!
+      const canSpreadHorizontal = (meta === 0) ||
+        (meta === 8 && below !== B.AIR && below !== B.LAVA) ||
+        (meta >= 1 && meta < MAX_LAVA_SPREAD && !flowedDown && below !== B.LAVA);
+      if (canSpreadHorizontal) {
+        const nextMeta = (meta === 0 || meta === 8) ? 1 : (meta + 1);
+        if (nextMeta <= MAX_LAVA_SPREAD) {
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = wx + dx, nz = wz + dz;
+            const nb = this.getBlock(nx, wy, nz);
+            if (nb === B.WATER) {
+              const waterMeta = this.getMeta(nx, wy, nz);
+              if (meta === 0 && waterMeta === 0) {
+                // Direct source-to-source contact -> Obsidian!
+                this._triggerFluidReaction(wx, wy, wz, B.OBSIDIAN);
+                break;
+              } else if (waterMeta > 0) {
+                // Sideways contact with flowing water -> Stone!
+                this._triggerFluidReaction(nx, wy, nz, B.STONE);
+              } else {
+                // Flowing lava meeting water from the side -> Stone!
+                this._triggerFluidReaction(wx, wy, wz, B.STONE);
+                break;
+              }
+            } else if (this._isWaterReplaceable(nb)) {
+              this.setBlock(nx, wy, nz, B.LAVA, true, nextMeta);
+            } else if (nb === B.LAVA) {
+              const nm = this.getMeta(nx, wy, nz);
+              if (nm > nextMeta && nm !== 8) {
+                this.setMeta(nx, wy, nz, nextMeta, true);
+                this._enqueueLava(nx, wy, nz);
               }
             }
           }
@@ -1165,6 +1329,14 @@ export class World {
       if (m === 8) return 0.0;
       if (m >= 1 && m <= 7) return -(0.12 + m * 0.105);
       return -0.12;
+    };
+
+    const lavaTopOffset = (wx, wy, wz) => {
+      if (getB(wx, wy + 1, wz) === B.LAVA) return 0.0;
+      const m = getM(wx, wy, wz);
+      if (m === 8) return 0.0;
+      if (m >= 1 && m <= 4) return -(0.12 + m * 0.175);
+      return -0.10;
     };
 
     const isOccluding = (wx, wy, wz) => {
@@ -1603,12 +1775,14 @@ export class World {
             continue;
           }
 
-          // Standard Full-Cube Block (Solid, Cutout Leaves, Flowing Water, Glass, recessed Farmland & Dirt Path)
+          // Standard Full-Cube Block (Solid, Cutout Leaves, Flowing Water, Flowing Lava, Glass, recessed Farmland & Dirt Path)
           const isWater = def.render === RENDER.WATER;
+          const isLava = id === B.LAVA;
           const isGlass = def.render === RENDER.GLASS;
           const targetArr = (isWater || isGlass) ? water : opaque;
           let yTopOffset = 0.0;
           if (isWater) yTopOffset = waterTopOffset(wx, y, wz);
+          else if (isLava) yTopOffset = lavaTopOffset(wx, y, wz);
           else if (id === B.FARMLAND || id === B.PATH_BLOCK) yTopOffset = -0.06;
 
           for (let fi = 0; fi < 6; fi++) {
@@ -1627,6 +1801,11 @@ export class World {
                 if (nbWaterlogged) continue;
                 if (nbId === B.WATER && waterTopOffset(nx, ny, nz) >= yTopOffset - 0.01) continue;
               }
+              if (nbDef && nbDef.opaque) continue;
+            } else if (isLava) {
+              if (fi === 1 && nbId === B.LAVA) continue;
+              if (fi === 0 && nbId === B.LAVA) continue;
+              if (fi >= 2 && nbId === B.LAVA && lavaTopOffset(nx, ny, nz) >= yTopOffset - 0.01) continue;
               if (nbDef && nbDef.opaque) continue;
             } else if (isGlass) {
               if (nbId === id || (nbDef && nbDef.opaque)) continue;
