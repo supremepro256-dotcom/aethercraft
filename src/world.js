@@ -31,12 +31,16 @@ export class Chunk {
     this.heightMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
     this.dirtyMesh = true;
     this.dirtyLight = true;
+    this.litNeighborMask = 0;
     this.generated = false;
 
     // GPU mesh handles (set by renderer)
     this.opaqueVao = null;
     this.opaqueVbo = null;
     this.opaqueCount = 0;
+    this.cutoutVao = null;
+    this.cutoutVbo = null;
+    this.cutoutCount = 0;
     this.waterVao = null;
     this.waterVbo = null;
     this.waterCount = 0;
@@ -180,7 +184,8 @@ export class World {
     const cx = Math.floor(wx / CHUNK_SIZE);
     const cz = Math.floor(wz / CHUNK_SIZE);
     const ch = this.chunks.get(chunkKey(cx, cz));
-    if (!ch) return 0xf0;
+    if (!ch || !ch.generated) return 0xf0;
+    if (ch.dirtyLight) this.computeChunkLight(ch);
     const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
     const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
     return ch.light[bIdx(lx, wy, lz)];
@@ -276,10 +281,19 @@ export class World {
       if (doLight) c.dirtyLight = true;
     };
     touch(cx, cz, lightChanged);
-    if (lx <= 1 || lightChanged) touch(cx - 1, cz, lightChanged);
-    if (lx >= CHUNK_SIZE - 2 || lightChanged) touch(cx + 1, cz, lightChanged);
-    if (lz <= 1 || lightChanged) touch(cx, cz - 1, lightChanged);
-    if (lz >= CHUNK_SIZE - 2 || lightChanged) touch(cx, cz + 1, lightChanged);
+    const negX = lx <= 1 || lightChanged;
+    const posX = lx >= CHUNK_SIZE - 2 || lightChanged;
+    const negZ = lz <= 1 || lightChanged;
+    const posZ = lz >= CHUNK_SIZE - 2 || lightChanged;
+    if (negX) touch(cx - 1, cz, lightChanged);
+    if (posX) touch(cx + 1, cz, lightChanged);
+    if (negZ) touch(cx, cz - 1, lightChanged);
+    if (posZ) touch(cx, cz + 1, lightChanged);
+    // Also refresh diagonal corner neighbors for cross-chunk AO & corner vertex light
+    if (lx <= 1 && lz <= 1) touch(cx - 1, cz - 1, false);
+    if (lx >= CHUNK_SIZE - 2 && lz <= 1) touch(cx + 1, cz - 1, false);
+    if (lx <= 1 && lz >= CHUNK_SIZE - 2) touch(cx - 1, cz + 1, false);
+    if (lx >= CHUNK_SIZE - 2 && lz >= CHUNK_SIZE - 2) touch(cx + 1, cz + 1, false);
   }
 
   // Generate complete chunk terrain, caves, ores, flora, trees, structures & player edits
@@ -513,9 +527,15 @@ export class World {
     ch.dirtyMesh = true;
     this.chunks.set(ch.key, ch);
 
-    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      const nb = this.chunks.get(chunkKey(cx + dx, cz + dz));
-      if (nb) nb.dirtyMesh = true;
+    // Force lighting recalculation & remesh on adjacent chunks once this neighbor finishes loading!
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        const nb = this.chunks.get(chunkKey(cx + dx, cz + dz));
+        if (!nb || !nb.generated) continue;
+        nb.dirtyMesh = true;
+        if (dx === 0 || dz === 0) nb.dirtyLight = true;
+      }
     }
     return ch;
   }
@@ -1175,11 +1195,18 @@ export class World {
 
     const baseX = ch.cx * CHUNK_SIZE;
     const baseZ = ch.cz * CHUNK_SIZE;
-    const pullNeighborEdge = (lx, lz, nwx, nwz) => {
-      const nb = this.chunks.get(chunkKey(Math.floor(nwx / CHUNK_SIZE), Math.floor(nwz / CHUNK_SIZE)));
-      if (!nb || !nb.generated) return;
-      const nlx = ((nwx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-      const nlz = ((nwz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const nbCards = [
+      this.chunks.get(chunkKey(ch.cx - 1, ch.cz)),
+      this.chunks.get(chunkKey(ch.cx + 1, ch.cz)),
+      this.chunks.get(chunkKey(ch.cx, ch.cz - 1)),
+      this.chunks.get(chunkKey(ch.cx, ch.cz + 1)),
+    ];
+    let litMask = 0;
+    for (let b = 0; b < 4; b++) {
+      if (nbCards[b] && nbCards[b].generated && !nbCards[b].dirtyLight) litMask |= (1 << b);
+    }
+    const pullNeighborEdge = (lx, lz, nb, nlx, nlz) => {
+      if (!nb || !nb.generated || nb.dirtyLight) return;
       for (let y = 1; y < CHUNK_HEIGHT - 1; y++) {
         const id = blocks[bIdx(lx, y, lz)];
         if (isOpaqueBlock(id)) continue;
@@ -1196,11 +1223,12 @@ export class World {
       }
     };
     for (let i = 0; i < CHUNK_SIZE; i++) {
-      pullNeighborEdge(0, i, baseX - 1, baseZ + i);
-      pullNeighborEdge(CHUNK_SIZE - 1, i, baseX + CHUNK_SIZE, baseZ + i);
-      pullNeighborEdge(i, 0, baseX + i, baseZ - 1);
-      pullNeighborEdge(i, CHUNK_SIZE - 1, baseX + i, baseZ + CHUNK_SIZE);
+      pullNeighborEdge(0, i, nbCards[0], CHUNK_SIZE - 1, i);
+      pullNeighborEdge(CHUNK_SIZE - 1, i, nbCards[1], 0, i);
+      pullNeighborEdge(i, 0, nbCards[2], i, CHUNK_SIZE - 1);
+      pullNeighborEdge(i, CHUNK_SIZE - 1, nbCards[3], i, 0);
     }
+    ch.litNeighborMask = litMask;
 
     let head = 0;
     const dirs = [
@@ -1258,16 +1286,16 @@ export class World {
     ch.dirtyLight = false;
   }
 
-  // Build GPU Vertex Buffers for a Chunk (Zero-GC Typed-Array Mesher + Smooth 4-Neighbor AO)
+  // Build GPU Vertex Buffers for a Chunk (Zero-GC Typed-Array Mesher + Smooth 4-Neighbor AO + Cross-Chunk Biome Blending)
   // Vertex stride: 16 floats: pos(3), normal(3), uvLayer(3), aoSkyBlkFlags(4), tint(3)
   buildChunkMeshData(ch) {
-    if (ch.dirtyLight) this.computeChunkLight(ch);
-
     if (!this._opqBuf) {
       this._opqBuf = new Float32Array(131072);
+      this._cutBuf = new Float32Array(65536);
       this._watBuf = new Float32Array(32768);
     }
     const opaque = { buf: this._opqBuf, len: 0 };
+    const cutout = { buf: this._cutBuf, len: 0 };
     const water = { buf: this._watBuf, len: 0 };
     const ensureBuf = (w, extra) => {
       if (w.len + extra > w.buf.length) {
@@ -1281,21 +1309,55 @@ export class World {
     const baseZ = ch.cz * CHUNK_SIZE;
     const blocks = ch.blocks;
 
-    const nbNegX = this.chunks.get(chunkKey(ch.cx - 1, ch.cz));
-    const nbPosX = this.chunks.get(chunkKey(ch.cx + 1, ch.cz));
-    const nbNegZ = this.chunks.get(chunkKey(ch.cx, ch.cz - 1));
-    const nbPosZ = this.chunks.get(chunkKey(ch.cx, ch.cz + 1));
+    // Cache all 8 generated surrounding neighbor chunks for seamless border culling, AO & lighting
+    const getGenNb = (dx, dz) => {
+      const c = this.chunks.get(chunkKey(ch.cx + dx, ch.cz + dz));
+      return (c && c.generated) ? c : null;
+    };
+    const nbNegX = getGenNb(-1, 0);
+    const nbPosX = getGenNb(1, 0);
+    const nbNegZ = getGenNb(0, -1);
+    const nbPosZ = getGenNb(0, 1);
+    const nbNXNZ = getGenNb(-1, -1);
+    const nbPXNZ = getGenNb(1, -1);
+    const nbNXPZ = getGenNb(-1, 1);
+    const nbPXPZ = getGenNb(1, 1);
 
+    // Ensure every loaded neighbor has valid lighting BEFORE computing ch's own light & sampling border vertices!
+    const neighbors8 = [nbNegX, nbPosX, nbNegZ, nbPosZ, nbNXNZ, nbPXNZ, nbNXPZ, nbPXPZ];
+    for (let i = 0; i < 8; i++) {
+      const nb = neighbors8[i];
+      if (nb && nb.dirtyLight) this.computeChunkLight(nb);
+    }
+    const curLitMask = (nbNegX ? 1 : 0) | (nbPosX ? 2 : 0) | (nbNegZ ? 4 : 0) | (nbPosZ ? 8 : 0);
+    if (ch.dirtyLight || ch.litNeighborMask !== curLitMask) this.computeChunkLight(ch);
+
+    const getChunkForLocal = (lx, lz) => {
+      if (lx >= 0 && lx < 16) {
+        if (lz >= 0 && lz < 16) return ch;
+        if (lz < 0 && lz >= -16) return nbNegZ;
+        if (lz >= 16 && lz < 32) return nbPosZ;
+      } else if (lx < 0 && lx >= -16) {
+        if (lz >= 0 && lz < 16) return nbNegX;
+        if (lz < 0 && lz >= -16) return nbNXNZ;
+        if (lz >= 16 && lz < 32) return nbNXPZ;
+      } else if (lx >= 16 && lx < 32) {
+        if (lz >= 0 && lz < 16) return nbPosX;
+        if (lz < 0 && lz >= -16) return nbPXNZ;
+        if (lz >= 16 && lz < 32) return nbPXPZ;
+      }
+      return null;
+    };
+
+    // Unloaded neighbor chunks return B.AIR (never B.STONE) so chunk borders never cull into void gaps!
     const getB = (wx, wy, wz) => {
       if (wy < 0 || wy >= CHUNK_HEIGHT) return B.AIR;
       const lx = wx - baseX;
       const lz = wz - baseZ;
       if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) return blocks[bIdx(lx, wy, lz)];
-      if (lx === -1 && lz >= 0 && lz < 16) return nbNegX ? nbNegX.blocks[bIdx(15, wy, lz)] : B.STONE;
-      if (lx === 16 && lz >= 0 && lz < 16) return nbPosX ? nbPosX.blocks[bIdx(0, wy, lz)] : B.STONE;
-      if (lz === -1 && lx >= 0 && lx < 16) return nbNegZ ? nbNegZ.blocks[bIdx(lx, wy, 15)] : B.STONE;
-      if (lz === 16 && lx >= 0 && lx < 16) return nbPosZ ? nbPosZ.blocks[bIdx(lx, wy, 0)] : B.STONE;
-      return this.getBlock(wx, wy, wz);
+      const nb = getChunkForLocal(lx, lz);
+      if (nb) return nb.blocks[bIdx(lx & 15, wy, lz & 15)];
+      return B.AIR;
     };
 
     const getL = (wx, wy, wz) => {
@@ -1304,11 +1366,9 @@ export class World {
       const lx = wx - baseX;
       const lz = wz - baseZ;
       if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) return ch.light[bIdx(lx, wy, lz)];
-      if (lx === -1 && lz >= 0 && lz < 16) return nbNegX ? nbNegX.light[bIdx(15, wy, lz)] : 0xf0;
-      if (lx === 16 && lz >= 0 && lz < 16) return nbPosX ? nbPosX.light[bIdx(0, wy, lz)] : 0xf0;
-      if (lz === -1 && lx >= 0 && lx < 16) return nbNegZ ? nbNegZ.light[bIdx(lx, wy, 15)] : 0xf0;
-      if (lz === 16 && lx >= 0 && lx < 16) return nbPosZ ? nbPosZ.light[bIdx(lx, wy, 0)] : 0xf0;
-      return this.getLightPacked(wx, wy, wz);
+      const nb = getChunkForLocal(lx, lz);
+      if (nb) return nb.light[bIdx(lx & 15, wy, lz & 15)];
+      return 0xf0;
     };
 
     const getM = (wx, wy, wz) => {
@@ -1316,12 +1376,64 @@ export class World {
       const lx = wx - baseX;
       const lz = wz - baseZ;
       if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) return ch.meta[bIdx(lx, wy, lz)];
-      if (lx === -1 && lz >= 0 && lz < 16) return nbNegX ? nbNegX.meta[bIdx(15, wy, lz)] : 0;
-      if (lx === 16 && lz >= 0 && lz < 16) return nbPosX ? nbPosX.meta[bIdx(0, wy, lz)] : 0;
-      if (lz === -1 && lx >= 0 && lx < 16) return nbNegZ ? nbNegZ.meta[bIdx(lx, wy, 15)] : 0;
-      if (lz === 16 && lx >= 0 && lx < 16) return nbPosZ ? nbPosZ.meta[bIdx(lx, wy, 0)] : 0;
-      return this.getMeta(wx, wy, wz);
+      const nb = getChunkForLocal(lx, lz);
+      if (nb) return nb.meta[bIdx(lx & 15, wy, lz & 15)];
+      return 0;
     };
+
+    // Cross-chunk biome ID grid (-2..17 in X & Z => 20x20) + smooth 17x17 per-vertex biome color interpolation!
+    // Every chunk boundary vertex (vx=0 or vx=16, vz=0 or vz=16) averages the exact same symmetric 4x4 world blocks,
+    // guaranteeing zero abrupt grass, foliage, water, or sand color shifts across chunk borders!
+    const PAD = 2;
+    const BSPAN = CHUNK_SIZE + PAD * 2; // 20
+    if (!this._bGrid) {
+      this._bGrid = new Uint8Array(BSPAN * BSPAN);
+      this._vGrass = new Float32Array(17 * 17 * 3);
+      this._vFoliage = new Float32Array(17 * 17 * 3);
+      this._vWater = new Float32Array(17 * 17 * 3);
+      this._vSand = new Float32Array(17 * 17 * 3);
+    }
+    const bGrid = this._bGrid;
+    for (let gz = -PAD; gz < CHUNK_SIZE + PAD; gz++) {
+      const rowOff = (gz + PAD) * BSPAN;
+      const wz = baseZ + gz;
+      for (let gx = -PAD; gx < CHUNK_SIZE + PAD; gx++) {
+        const nb = getChunkForLocal(gx, gz);
+        if (nb) {
+          bGrid[rowOff + gx + PAD] = nb.biomeMap[((gz & 15) * CHUNK_SIZE) + (gx & 15)];
+        } else {
+          bGrid[rowOff + gx + PAD] = this.sampler.sampleColumn(baseX + gx, wz).biomeId;
+        }
+      }
+    }
+    const vGrass = this._vGrass;
+    const vFoliage = this._vFoliage;
+    const vWater = this._vWater;
+    const vSand = this._vSand;
+    for (let vz = 0; vz <= CHUNK_SIZE; vz++) {
+      for (let vx = 0; vx <= CHUNK_SIZE; vx++) {
+        let gr = 0, gg = 0, gb = 0;
+        let fr = 0, fg = 0, fb = 0;
+        let wr = 0, wg = 0, wb = 0;
+        let sr = 0, sg = 0, sb = 0;
+        for (let dz = -2; dz <= 1; dz++) {
+          const rowOff = (vz + dz + PAD) * BSPAN;
+          for (let dx = -2; dx <= 1; dx++) {
+            const bi = BIOME_INFO[bGrid[rowOff + vx + dx + PAD]] || BIOME_INFO[0];
+            gr += bi.grassColor[0];   gg += bi.grassColor[1];   gb += bi.grassColor[2];
+            fr += bi.foliageColor[0]; fg += bi.foliageColor[1]; fb += bi.foliageColor[2];
+            wr += bi.waterColor[0];   wg += bi.waterColor[1];   wb += bi.waterColor[2];
+            const sc = bi.sandColor || [1, 1, 1];
+            sr += sc[0];              sg += sc[1];              sb += sc[2];
+          }
+        }
+        const vo = (vz * 17 + vx) * 3;
+        vGrass[vo] = gr * 0.0625;   vGrass[vo + 1] = gg * 0.0625;   vGrass[vo + 2] = gb * 0.0625;
+        vFoliage[vo] = fr * 0.0625; vFoliage[vo + 1] = fg * 0.0625; vFoliage[vo + 2] = fb * 0.0625;
+        vWater[vo] = wr * 0.0625;   vWater[vo + 1] = wg * 0.0625;   vWater[vo + 2] = wb * 0.0625;
+        vSand[vo] = sr * 0.0625;    vSand[vo + 1] = sg * 0.0625;    vSand[vo + 2] = sb * 0.0625;
+      }
+    }
 
     const waterTopOffset = (wx, wy, wz) => {
       if (getB(wx, wy + 1, wz) === B.WATER) return 0.0;
@@ -1350,28 +1462,32 @@ export class World {
       const b = arr.buf;
       let o = arr.len;
       const nx = n[0], ny = n[1], nz = n[2];
-      const tr = tint[0], tg = tint[1], tb = tint[2];
-      const emit = (p, uv, ao, sky, blk) => {
+      const perVert = Array.isArray(tint[0]);
+      const t0 = perVert ? tint[0] : tint;
+      const t1 = perVert ? tint[1] : tint;
+      const t2 = perVert ? tint[2] : tint;
+      const t3 = perVert ? tint[3] : tint;
+      const emit = (p, uv, ao, sky, blk, tc) => {
         b[o++] = p[0]; b[o++] = p[1]; b[o++] = p[2];
         b[o++] = nx;   b[o++] = ny;   b[o++] = nz;
         b[o++] = uv[0]; b[o++] = uv[1]; b[o++] = layer;
         b[o++] = ao;   b[o++] = sky;  b[o++] = blk; b[o++] = flags;
-        b[o++] = tr;   b[o++] = tg;   b[o++] = tb;
+        b[o++] = tc[0]; b[o++] = tc[1]; b[o++] = tc[2];
       };
       if (aos[0] + aos[2] > aos[1] + aos[3]) {
-        emit(p0, uvs[0], aos[0], skies[0], blks[0]);
-        emit(p1, uvs[1], aos[1], skies[1], blks[1]);
-        emit(p2, uvs[2], aos[2], skies[2], blks[2]);
-        emit(p0, uvs[0], aos[0], skies[0], blks[0]);
-        emit(p2, uvs[2], aos[2], skies[2], blks[2]);
-        emit(p3, uvs[3], aos[3], skies[3], blks[3]);
+        emit(p0, uvs[0], aos[0], skies[0], blks[0], t0);
+        emit(p1, uvs[1], aos[1], skies[1], blks[1], t1);
+        emit(p2, uvs[2], aos[2], skies[2], blks[2], t2);
+        emit(p0, uvs[0], aos[0], skies[0], blks[0], t0);
+        emit(p2, uvs[2], aos[2], skies[2], blks[2], t2);
+        emit(p3, uvs[3], aos[3], skies[3], blks[3], t3);
       } else {
-        emit(p1, uvs[1], aos[1], skies[1], blks[1]);
-        emit(p2, uvs[2], aos[2], skies[2], blks[2]);
-        emit(p3, uvs[3], aos[3], skies[3], blks[3]);
-        emit(p1, uvs[1], aos[1], skies[1], blks[1]);
-        emit(p3, uvs[3], aos[3], skies[3], blks[3]);
-        emit(p0, uvs[0], aos[0], skies[0], blks[0]);
+        emit(p1, uvs[1], aos[1], skies[1], blks[1], t1);
+        emit(p2, uvs[2], aos[2], skies[2], blks[2], t2);
+        emit(p3, uvs[3], aos[3], skies[3], blks[3], t3);
+        emit(p1, uvs[1], aos[1], skies[1], blks[1], t1);
+        emit(p3, uvs[3], aos[3], skies[3], blks[3], t3);
+        emit(p0, uvs[0], aos[0], skies[0], blks[0], t0);
       }
       arr.len = o;
     };
@@ -1469,6 +1585,19 @@ export class World {
     const skies = [1, 1, 1, 1];
     const blks = [0, 0, 0, 0];
     const pts = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const cornerTints = [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]];
+    const blockTintTmp = [1, 1, 1];
+    const sampleBlockCenterTint = (vArr, lx, lz, out) => {
+      const i00 = (lz * 17 + lx) * 3;
+      const i10 = (lz * 17 + lx + 1) * 3;
+      const i01 = ((lz + 1) * 17 + lx) * 3;
+      const i11 = ((lz + 1) * 17 + lx + 1) * 3;
+      out[0] = (vArr[i00] + vArr[i10] + vArr[i01] + vArr[i11]) * 0.25;
+      out[1] = (vArr[i00 + 1] + vArr[i10 + 1] + vArr[i01 + 1] + vArr[i11 + 1]) * 0.25;
+      out[2] = (vArr[i00 + 2] + vArr[i10 + 2] + vArr[i01 + 2] + vArr[i11 + 2]) * 0.25;
+      return out;
+    };
+    const isRecessed = (bid) => bid === B.FARMLAND || bid === B.PATH_BLOCK;
 
     for (let y = 0; y < CHUNK_HEIGHT; y++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -1480,8 +1609,9 @@ export class World {
           if (!def) continue;
 
           const wx = baseX + lx;
-          const bInfo = BIOME_INFO[ch.biomeMap[lz * CHUNK_SIZE + lx]];
-          const tint = def.tintGrass ? bInfo.grassColor : (def.tintFoliage ? bInfo.foliageColor : white);
+          const tint = def.tintGrass
+            ? sampleBlockCenterTint(vGrass, lx, lz, blockTintTmp)
+            : (def.tintFoliage ? sampleBlockCenterTint(vFoliage, lx, lz, blockTintTmp) : white);
 
           // Special non-cube block meshes
           if (def.render === RENDER.CROSS) {
@@ -1498,10 +1628,9 @@ export class World {
             const c = [wx + 0.88, y, wz + 0.88], d = [wx + 0.88, y + stemH, wz + 0.88];
             const e = [wx + 0.88, y + stemH, wz + 0.12], f = [wx + 0.88, y, wz + 0.12];
             const g = [wx + 0.12, y, wz + 0.88], h = [wx + 0.12, y + stemH, wz + 0.88];
-            pushQuad(opaque, a, b, c, d, [0.7, 0.4, -0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
-            pushQuad(opaque, d, c, b, a, [-0.7, 0.4, 0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
-            pushQuad(opaque, e, f, g, h, [-0.7, 0.4, -0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
-            pushQuad(opaque, h, g, f, e, [0.7, 0.4, 0.7], uvs, def.texSide, ones, sk, bl, fl, tint);
+            // Cutout pass renders double-sided with depthWrite=true & alphaTest, so 2 crisp crossed planes suffice!
+            pushQuad(cutout, a, b, c, d, [0.7071, 0.0, -0.7071], uvs, def.texSide, ones, sk, bl, fl, tint);
+            pushQuad(cutout, e, f, g, h, [-0.7071, 0.0, -0.7071], uvs, def.texSide, ones, sk, bl, fl, tint);
             continue;
           }
 
@@ -1596,7 +1725,7 @@ export class World {
           }
 
           if (def.render === RENDER.PAD) {
-            // Flat floating Swamp Lily Pad right atop water surface
+            // Flat floating Swamp Lily Pad right atop water surface (double-sided alpha-tested cutout pass)
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
@@ -1605,8 +1734,7 @@ export class World {
             const py = y - 0.08;
             const p0 = [wx + 0.06, py, wz + 0.06], p1 = [wx + 0.06, py, wz + 0.94];
             const p2 = [wx + 0.94, py, wz + 0.94], p3 = [wx + 0.94, py, wz + 0.06];
-            pushQuad(opaque, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
-            pushQuad(opaque, p3, p2, p1, p0, [0, -1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
+            pushQuad(cutout, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
             continue;
           }
 
@@ -1779,11 +1907,12 @@ export class World {
           const isWater = def.render === RENDER.WATER;
           const isLava = id === B.LAVA;
           const isGlass = def.render === RENDER.GLASS;
-          const targetArr = (isWater || isGlass) ? water : opaque;
+          const isCutout = def.render === RENDER.CUTOUT;
+          const targetArr = (isWater || isGlass) ? water : (isCutout ? cutout : opaque);
           let yTopOffset = 0.0;
           if (isWater) yTopOffset = waterTopOffset(wx, y, wz);
           else if (isLava) yTopOffset = lavaTopOffset(wx, y, wz);
-          else if (id === B.FARMLAND || id === B.PATH_BLOCK) yTopOffset = -0.06;
+          else if (isRecessed(id)) yTopOffset = -0.06;
 
           for (let fi = 0; fi < 6; fi++) {
             const F = FACES[fi];
@@ -1809,26 +1938,26 @@ export class World {
               if (nbDef && nbDef.opaque) continue;
             } else if (isGlass) {
               if (nbId === id || (nbDef && nbDef.opaque)) continue;
-            } else if (def.render === RENDER.CUTOUT) {
+            } else if (isCutout) {
               if (nbId === id || (nbDef && nbDef.opaque)) continue;
             } else {
-              if (nbDef && nbDef.opaque) continue;
+              // Never cull a full-cube side face against a recessed block (Farmland/Path) -> eliminates T-junction cracks!
+              if (nbDef && nbDef.opaque && !(fi >= 2 && !isRecessed(id) && isRecessed(nbId))) continue;
             }
 
             let layer = def.texSide;
-            let faceTint = tint;
+            let vertTintArr = null;
             if (F.faceKey === 'top') {
               layer = def.texTop;
+              if (def.tintGrass) vertTintArr = vGrass;
             } else if (F.faceKey === 'bottom') {
               layer = def.texBottom;
-              if (def.tintGrass) faceTint = white;
             } else if (F.faceKey === 'front') {
               layer = def.texFront ?? def.texSide;
-              if (def.tintGrass) faceTint = white;
-            } else {
-              if (def.tintGrass) faceTint = white;
             }
-            if (isWater) faceTint = bInfo.waterColor;
+            if (def.tintFoliage) vertTintArr = vFoliage;
+            else if (isWater) vertTintArr = vWater;
+            else if (id === B.SAND) vertTintArr = vSand;
 
             const centerL = getL(nx, ny, nz);
             const cSky = centerL >> 4;
@@ -1840,6 +1969,14 @@ export class World {
               pt[0] = wx + c[0];
               pt[1] = y + c[1] + (c[1] === 1 ? yTopOffset : 0);
               pt[2] = wz + c[2];
+
+              if (vertTintArr) {
+                const vo = ((lz + c[2]) * 17 + (lx + c[0])) * 3;
+                const ct = cornerTints[ci];
+                ct[0] = vertTintArr[vo];
+                ct[1] = vertTintArr[vo + 1];
+                ct[2] = vertTintArr[vo + 2];
+              }
 
               if (isWater) {
                 aos[ci] = 1.0;
@@ -1873,17 +2010,19 @@ export class World {
             else if (def.wind) flags = 1.0;
             else if (def.light >= 10) flags = 2.0;
 
-            pushQuad(targetArr, pts[0], pts[1], pts[2], pts[3], F.dir, F.uvs, layer, aos, skies, blks, flags, faceTint);
+            pushQuad(targetArr, pts[0], pts[1], pts[2], pts[3], F.dir, F.uvs, layer, aos, skies, blks, flags, vertTintArr ? cornerTints : white);
           }
         }
       }
     }
 
     this._opqBuf = opaque.buf;
+    this._cutBuf = cutout.buf;
     this._watBuf = water.buf;
     ch.dirtyMesh = false;
     return {
       opaqueData: opaque.len > 0 ? opaque.buf.slice(0, opaque.len) : new Float32Array(0),
+      cutoutData: cutout.len > 0 ? cutout.buf.slice(0, cutout.len) : new Float32Array(0),
       waterData: water.len > 0 ? water.buf.slice(0, water.len) : new Float32Array(0),
     };
   }

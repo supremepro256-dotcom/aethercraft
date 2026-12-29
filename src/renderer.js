@@ -672,6 +672,8 @@ export class Renderer {
 
     const op = uploadBuf(ch.opaqueVao, ch.opaqueVbo, meshData.opaqueData);
     ch.opaqueVao = op.vao; ch.opaqueVbo = op.vbo; ch.opaqueCount = op.count;
+    const cu = uploadBuf(ch.cutoutVao, ch.cutoutVbo, meshData.cutoutData || new Float32Array(0));
+    ch.cutoutVao = cu.vao; ch.cutoutVbo = cu.vbo; ch.cutoutCount = cu.count;
     const wa = uploadBuf(ch.waterVao, ch.waterVbo, meshData.waterData);
     ch.waterVao = wa.vao; ch.waterVbo = wa.vbo; ch.waterCount = wa.count;
     this._shadowDirty = true;
@@ -681,10 +683,12 @@ export class Renderer {
     const gl = this.gl;
     if (ch.opaqueVao) gl.deleteVertexArray(ch.opaqueVao);
     if (ch.opaqueVbo) gl.deleteBuffer(ch.opaqueVbo);
+    if (ch.cutoutVao) gl.deleteVertexArray(ch.cutoutVao);
+    if (ch.cutoutVbo) gl.deleteBuffer(ch.cutoutVbo);
     if (ch.waterVao) gl.deleteVertexArray(ch.waterVao);
     if (ch.waterVbo) gl.deleteBuffer(ch.waterVbo);
-    ch.opaqueVao = ch.opaqueVbo = ch.waterVao = ch.waterVbo = null;
-    ch.opaqueCount = ch.waterCount = 0;
+    ch.opaqueVao = ch.opaqueVbo = ch.cutoutVao = ch.cutoutVbo = ch.waterVao = ch.waterVbo = null;
+    ch.opaqueCount = ch.cutoutCount = ch.waterCount = 0;
   }
 
   // ---- Dynamic Particle System ----
@@ -1701,7 +1705,7 @@ export class Renderer {
       const dz = (cz0 + 8) - camPos[2];
       const d = Math.hypot(dx, dz);
       if (d > maxDist) continue;
-      if (d < shadowDist && ch.opaqueCount > 0) shadowChunks.push(ch);
+      if (d < shadowDist && (ch.opaqueCount > 0 || ch.cutoutCount > 0)) shadowChunks.push(ch);
       if (boxInFrustum(frustum, cx0, 0, cz0, cx0 + CHUNK_SIZE, CHUNK_HEIGHT, cz0 + CHUNK_SIZE)) {
         ch._sortDist = d;
         visibleChunks.push(ch);
@@ -1741,6 +1745,7 @@ export class Renderer {
     if (needShadowRedraw) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
       gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+      gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -1753,15 +1758,25 @@ export class Renderer {
       gl.uniform1i(this.progShadow.u.uAlbedoTex, 0);
 
       for (const ch of shadowChunks) {
+        if (ch.opaqueCount === 0) continue;
         gl.bindVertexArray(ch.opaqueVao);
         gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
       }
+      // Double-sided alpha-tested foliage shadows (leaves, trees, grass)
+      gl.disable(gl.CULL_FACE);
+      for (const ch of shadowChunks) {
+        if (ch.cutoutCount === 0) continue;
+        gl.bindVertexArray(ch.cutoutVao);
+        gl.drawArrays(gl.TRIANGLES, 0, ch.cutoutCount);
+      }
+      gl.enable(gl.CULL_FACE);
       gl.bindVertexArray(null);
     }
 
     // ==================== PASS 2: HDR SCENE RENDER ====================
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
     gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.BLEND);
     gl.depthMask(true);
     gl.clearColor(sky.skyHorizon[0], sky.skyHorizon[1], sky.skyHorizon[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1781,7 +1796,8 @@ export class Renderer {
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // 2B. Opaque PBR Voxel Chunks
+    // 2B. Opaque PBR Voxel Chunks (depthWrite=true, no blending)
+    gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.enable(gl.CULL_FACE);
@@ -1828,6 +1844,17 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, ch.opaqueCount);
     }
 
+    // 2B-Cutout. Alpha-Tested Trees & Foliage (alphaTest=0.5 discard, depthWrite=true, double-sided -> zero sorting cutouts!)
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.disable(gl.CULL_FACE);
+    for (const ch of visibleChunks) {
+      if (ch.cutoutCount === 0) continue;
+      gl.bindVertexArray(ch.cutoutVao);
+      gl.drawArrays(gl.TRIANGLES, 0, ch.cutoutCount);
+    }
+    gl.enable(gl.CULL_FACE);
+
     // 2C. Living Wildlife, Horses, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
       viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
@@ -1855,12 +1882,13 @@ export class Renderer {
     gl.bindVertexArray(this.cloudVao);
     gl.drawArrays(gl.TRIANGLES, 0, this.cloudCount);
 
-    // 2E. Animated Reflective Water & Crystal Glass Pass
+    // 2E. Animated Reflective Water & Crystal Glass Transparent Pass (back-to-front, depthWrite=false)
     gl.disable(gl.CULL_FACE);
     gl.depthMask(false);
     gl.useProgram(this.progWorld.program);
     gl.uniform1i(wu.uIsWaterPass, 1);
-    for (const ch of visibleChunks) {
+    for (let i = visibleChunks.length - 1; i >= 0; i--) {
+      const ch = visibleChunks[i];
       if (ch.waterCount === 0) continue;
       gl.bindVertexArray(ch.waterVao);
       gl.drawArrays(gl.TRIANGLES, 0, ch.waterCount);

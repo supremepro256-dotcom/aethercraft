@@ -39,7 +39,7 @@ in float vLayer;
 
 void main() {
   float a = texture(uAlbedoTex, vec3(vUv, vLayer)).a;
-  if (a < 0.45) discard;
+  if (a < 0.5) discard;
 }
 `;
 
@@ -324,7 +324,9 @@ void main() {
 
   // ==================== OPAQUE & CUTOUT ULTRA-SHADERS MINECRAFT VOXEL PASS ====================
   vec4 albedoSample = texture(uAlbedoTex, vec3(vUv, vLayer));
-  if (albedoSample.a < 0.45) discard;
+  if (albedoSample.a < 0.5) discard;
+  // Flip normal on back-facing double-sided cutout foliage (leaves, grass, flowers) so interiors stay lit!
+  if (!gl_FrontFacing) Ngeom = -Ngeom;
 
   vec3 albedo = albedoSample.rgb * vTint;
   vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer));
@@ -347,8 +349,8 @@ void main() {
   // Classic Minecraft directional cube-face shading (Top=1.0, N/S=0.89, E/W=0.79, Bottom=0.56)
   float mcFace = Ngeom.y > 0.5 ? 1.0 : (Ngeom.y < -0.5 ? 0.56 : (abs(Ngeom.z) > 0.5 ? 0.89 : 0.79));
 
-  // Tactile crevice Ambient Occlusion
-  float ao = pow(clamp(vLightFlags.x, 0.15, 1.0), 1.16) * mix(0.84, 1.0, microAO);
+  // Tactile crevice Ambient Occlusion (prevents pitch-black crushing on daylight dirt crevices)
+  float ao = mix(0.38, 1.0, pow(clamp(vLightFlags.x, 0.15, 1.0), 1.08)) * mix(0.86, 1.0, microAO);
   float skyLight = vLightFlags.y;
   float blkLight = vLightFlags.z;
 
@@ -392,9 +394,9 @@ void main() {
   vec3 warmGroundBounce = uGroundColor * mix(1.0, 1.28, uDayFactor);
   vec3 skyBounce = mix(warmGroundBounce, coolSkyAmb, hemi);
   // Subtle azure skylight lift inside shadowed outdoor crevices for luminous BSL/Complementary depth
-  vec3 shadowSkyFill = coolSkyAmb * (1.0 - shadow * ndl) * 0.12 * uDayFactor * skyLight;
-  float ambScale = mix(0.20, 0.64, uDayFactor);
-  vec3 ambient = (skyBounce * ambScale + shadowSkyFill) * (0.10 + 0.90 * skyLight * skyLight) * ao * mcFace;
+  vec3 shadowSkyFill = coolSkyAmb * (1.0 - shadow * ndl) * 0.14 * uDayFactor * skyLight;
+  float ambScale = mix(0.20, 0.66, uDayFactor);
+  vec3 ambient = (skyBounce * ambScale + shadowSkyFill) * (0.16 + 0.84 * skyLight * skyLight) * ao * mcFace;
 
   // Night Vision Potion: crystal-clear sapphire-lit cave & midnight visibility!
   if (uNightVision > 0.01) {

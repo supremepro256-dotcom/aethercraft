@@ -359,7 +359,16 @@ export class AethercraftGame {
         this.world.generateChunk(pcx + dx, pcz + dz);
       }
     }
-    // Build initial light & meshes for spawn area
+    // Pass 1 & 2: Compute full skylight + cross-chunk neighbor lighting once all adjacent chunks finish loading!
+    for (let pass = 0; pass < 2; pass++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const ch = this.world.getChunk(pcx + dx, pcz + dz);
+          if (ch && ch.generated) this.world.computeChunkLight(ch);
+        }
+      }
+    }
+    // Build & upload chunk meshes with finalized cross-chunk lighting
     for (let dz = -radius; dz <= radius; dz++) {
       for (let dx = -radius; dx <= radius; dx++) {
         const ch = this.world.getChunk(pcx + dx, pcz + dz);
