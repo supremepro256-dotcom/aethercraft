@@ -179,6 +179,7 @@ export const B = {
   CARPET_RED: 214,
   BEE_NEST: 215,
   PINK_PETALS: 216,
+  CHAIN: 217,
 };
 
 export const WORLD_HALF_SIZE = 1024; // 2048x2048m core atlas/world extent with seamless chunk streaming
@@ -528,6 +529,7 @@ export const RENDER = {
   BED: 16,          // 2-block-long cozy bed with pillow & quilt
   FIRE: 17,         // flickering multi-plane fire block
   ENCHANT_TABLE: 18,// obsidian altar + crimson cloth + floating book
+  CHAIN: 19,        // hanging iron bridge chain
 };
 
 // Material sound groups
@@ -627,7 +629,7 @@ const registerBlocks = [
   defBlock(B.FURNACE_LIT, 'Burning Furnace', { texTop: TEX.FURNACE_TOP, texBottom: TEX.FURNACE_TOP, texSide: TEX.FURNACE_SIDE, texFront: TEX.FURNACE_LIT, hardness: 3.5, tool: 'pickaxe', minTier: 1, drop: B.FURNACE, light: 13, mat: MAT.STONE, interactive: true, category: 'utility' }),
   defBlock(B.CHEST, 'Chest', { texTop: TEX.CHEST_TOP, texBottom: TEX.CHEST_TOP, texSide: TEX.CHEST_SIDE, texFront: TEX.CHEST_FRONT, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
   defBlock(B.TORCH, 'Torch', { tex: TEX.TORCH, solid: false, opaque: false, render: RENDER.TORCH, light: 14, hardness: 0.0, tool: 'any', mat: MAT.WOOD, category: 'lighting' }),
-  defBlock(B.LANTERN, 'Iron Lantern', { tex: TEX.LANTERN, solid: false, opaque: false, render: RENDER.LANTERN, light: 15, hardness: 3.5, tool: 'pickaxe', minTier: 1, mat: MAT.METAL, category: 'lighting' }),
+  defBlock(B.LANTERN, 'Iron Lantern', { tex: TEX.LANTERN, solid: true, opaque: false, render: RENDER.LANTERN, light: 15, hardness: 3.5, tool: 'pickaxe', minTier: 1, mat: MAT.METAL, category: 'lighting' }),
   defBlock(B.GLOWSTONE, 'Glowstone', { tex: TEX.GLOWSTONE, light: 15, hardness: 0.3, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
   defBlock(B.SEA_LANTERN, 'Sea Lantern', { tex: TEX.SEA_LANTERN, light: 15, hardness: 0.3, tool: 'any', mat: MAT.GLASS, category: 'lighting' }),
   defBlock(B.AMETHYST_BLOCK, 'Aether Crystal', { tex: TEX.AMETHYST_BLOCK, light: 12, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.GLASS, category: 'lighting' }),
@@ -753,6 +755,7 @@ const registerBlocks = [
   defBlock(B.CARPET_RED, 'Crimson Carpet', { tex: TEX.CARPET_RED, solid: false, opaque: false, render: RENDER.PAD, hardness: 0.1, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
   defBlock(B.BEE_NEST, 'Bee Nest', { texTop: TEX.OAK_PLANKS, texBottom: TEX.OAK_PLANKS, texSide: TEX.BEE_NEST, hardness: 0.3, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
   defBlock(B.PINK_PETALS, 'Cherry Pink Petals', { tex: TEX.PINK_PETALS, solid: false, opaque: false, render: RENDER.PAD, hardness: 0.0, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
+  defBlock(B.CHAIN, 'Iron Chain', { tex: TEX.IRON_BARS, solid: false, opaque: false, render: RENDER.CHAIN, hardness: 3.5, tool: 'pickaxe', minTier: 1, mat: MAT.METAL, category: 'blocks' }),
 ];
 
 for (const b of registerBlocks) {

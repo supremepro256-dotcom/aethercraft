@@ -470,7 +470,7 @@ export class Player {
 
     while (dist <= maxDist) {
       const id = this.world.getBlock(bx, by, bz);
-      if (id !== B.AIR && id !== B.OAK_FENCE && id !== B.IRON_BARS && BLOCKS[id]?.solid) {
+      if (id !== B.AIR && id !== B.OAK_FENCE && id !== B.IRON_BARS && id !== B.LANTERN && BLOCKS[id]?.solid) {
         return dist;
       }
       if (tMaxX < tMaxY) {
@@ -685,17 +685,32 @@ export class Player {
 
   _collidesAt(px, py, pz, height = this.getPlayerHeight()) {
     const rad = this.ridingEntity ? 0.42 : PLAYER_R;
-    const minX = Math.floor(px - rad);
-    const maxX = Math.floor(px + rad);
-    const minY = Math.floor(py);
-    const maxY = Math.floor(py + height - 0.02);
-    const minZ = Math.floor(pz - rad);
-    const maxZ = Math.floor(pz + rad);
+    const pMinX = px - rad, pMaxX = px + rad;
+    const pMinY = py, pMaxY = py + height - 0.02;
+    const pMinZ = pz - rad, pMaxZ = pz + rad;
+    const minX = Math.floor(pMinX);
+    const maxX = Math.floor(pMaxX);
+    const minY = Math.floor(pMinY);
+    const maxY = Math.floor(pMaxY);
+    const minZ = Math.floor(pMinZ);
+    const maxZ = Math.floor(pMaxZ);
 
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
         for (let x = minX; x <= maxX; x++) {
-          if (isSolidBlock(this.world.getBlock(x, y, z))) return true;
+          const bid = this.world.getBlock(x, y, z);
+          if (!isSolidBlock(bid)) continue;
+          // Exact 3D box collision for Iron Lantern (matches rendered mesh 0.28..0.72, 0.05..0.96, 0.28..0.72)
+          // so lanterns never act as walkable ghost blocks while still leaving true headroom beneath them!
+          if (bid === B.LANTERN) {
+            if (pMaxX > x + 0.28 && pMinX < x + 0.72 &&
+                pMaxY > y + 0.05 && pMinY < y + 0.96 &&
+                pMaxZ > z + 0.28 && pMinZ < z + 0.72) {
+              return true;
+            }
+            continue;
+          }
+          return true;
         }
       }
     }
@@ -1344,6 +1359,13 @@ export class Player {
           this.vy = 0;
         }
       } else {
+        let lo = this.y, hi = ny;
+        for (let it = 0; it < 4; it++) {
+          const mid = (lo + hi) * 0.5;
+          if (!this._collidesAt(this.x, mid, this.z)) lo = mid;
+          else hi = mid;
+        }
+        this.y = lo;
         this.vy = 0;
       }
     }

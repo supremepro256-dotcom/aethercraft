@@ -2152,13 +2152,9 @@ export class UIManager {
 
   _travelToStruct(s) {
     if (!s) return false;
-    const zOff = (s.type === STRUCT_TYPE.VILLAGE || s.type === STRUCT_TYPE.DESERT_VILLAGE) ? 14
-      : s.type === STRUCT_TYPE.WITCH_HUT ? 7
-      : (s.type === STRUCT_TYPE.MINESHAFT || s.type === STRUCT_TYPE.SURFACE_MINE) ? 5
-      : s.type === STRUCT_TYPE.DUNGEON ? 0 : 10;
+    const p = this.game.player;
+    const world = this.game.world;
     if (s.type === STRUCT_TYPE.DUNGEON) {
-      const p = this.game.player;
-      const world = this.game.world;
       const tcx = Math.floor(s.x / 16), tcz = Math.floor(s.z / 16);
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) world.generateChunk(tcx + dx, tcz + dz);
@@ -2168,6 +2164,27 @@ export class UIManager {
       this.showToast(`Arrived at ${s.type} (Y=${s.y})`);
       return true;
     }
+    if (s.type === STRUCT_TYPE.MINESHAFT || s.type === STRUCT_TYPE.SURFACE_MINE) {
+      const layout = world.structures._planMineshaftLayout(s);
+      const par = layout.parlors?.[0] || { x: s.x, z: s.z, y: layout.upperY || 18 };
+      const tcx = Math.floor(par.x / 16), tcz = Math.floor(par.z / 16);
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) world.generateChunk(tcx + dx, tcz + dz);
+      }
+      p.teleportTo(par.x, par.y + 0.1, par.z);
+      this.closeModal();
+      this.showToast(`Arrived at ${(s.mineSize || 'medium').toUpperCase()} ${s.type} (Y=${par.y})`);
+      return true;
+    }
+    if (s.type === STRUCT_TYPE.RAVINE) {
+      const rimOff = Math.ceil((s.maxHalfW || 4) + 3);
+      const rx = Math.round(s.x + (s.px || 0) * rimOff);
+      const rz = Math.round(s.z + (s.pz || 1) * rimOff);
+      this._safeTravelTo(rx, rz, `Arrived at ${s.kind || 'surface'} Canyon Ravine`, Math.PI);
+      return true;
+    }
+    const zOff = (s.type === STRUCT_TYPE.VILLAGE || s.type === STRUCT_TYPE.DESERT_VILLAGE) ? 14
+      : s.type === STRUCT_TYPE.WITCH_HUT ? 7 : 10;
     this._safeTravelTo(s.x, s.z + zOff, `Arrived at ${s.type}`, Math.PI);
     return true;
   }
@@ -2696,7 +2713,7 @@ export class UIManager {
             <span>Ground H: <b>${col.height}</b> (raw ${col.rawHeight?.toFixed(1) ?? col.height})</span>
             <span>HP: <b>${p.health.toFixed(1)}/${p.maxHealth}</b></span>
             <span>Armor: <b>${armorPts}/${maxArmor}</b> (Tough ${inv.getArmorToughness().toFixed(1)}, Prot ${inv.getProtectionEPF()})</span>
-            <span>10-DMG Hit → <b>${mit10.finalDamage} HP</b> (${Math.round(mit10.totalDR * 100)}% DR)</span>
+            <span>10-DMG Hit → <b>${mit10.finalDmg} HP</b> (${Math.round(mit10.totalDR * 100)}% DR)</span>
           </div>
         </div>
 
@@ -2757,6 +2774,10 @@ export class UIManager {
           <div class="dev-btn-row">
             <button class="btn-secondary" id="dev-tp-village" style="border-color:rgba(74,222,128,0.5);color:#9ef5bd;">Nearest Village</button>
             <button class="btn-secondary" id="dev-tp-mine" style="border-color:rgba(56,189,248,0.5);color:#bae6fd;">Nearest Mineshaft</button>
+            <button class="btn-secondary" id="dev-tp-mine-small" style="border-color:rgba(56,189,248,0.45);color:#bae6fd;">Small Mineshaft</button>
+            <button class="btn-secondary" id="dev-tp-mine-large" style="border-color:rgba(56,189,248,0.45);color:#bae6fd;">Large Complex</button>
+            <button class="btn-secondary" id="dev-tp-mine-badlands" style="border-color:rgba(245,158,11,0.5);color:#fde68a;">Badlands Mine</button>
+            <button class="btn-secondary" id="dev-tp-ravine" style="border-color:rgba(14,165,233,0.55);color:#7dd3fc;">Surface Ravine</button>
             <button class="btn-secondary" id="dev-tp-landmark" style="border-color:rgba(250,204,21,0.5);color:#fde68a;">Nearest Landmark</button>
           </div>
           <div class="dev-btn-row" style="margin-top:4px;">
@@ -2782,11 +2803,10 @@ export class UIManager {
       el.addEventListener('input', (e) => {
         BALANCE_CONFIG[key] = parseFloat(e.target.value);
         if (lb) lb.textContent = fmt(BALANCE_CONFIG[key]);
-        // Live refresh mitigation preview
         const rEl = document.getElementById('dev-live-readout');
         if (rEl) {
           const m = p.computeDamageMitigation(10, 'mob', 8);
-          rEl.lastElementChild.innerHTML = `10-DMG Hit → <b>${m.finalDamage} HP</b> (${Math.round(m.totalDR * 100)}% DR)`;
+          rEl.lastElementChild.innerHTML = `10-DMG Hit → <b>${m.finalDmg} HP</b> (${Math.round(m.totalDR * 100)}% DR)`;
         }
       });
     };
@@ -2905,6 +2925,22 @@ export class UIManager {
     this.elModal.querySelector('#dev-tp-mine').addEventListener('click', () => {
       const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.MINESHAFT, STRUCT_TYPE.SURFACE_MINE, STRUCT_TYPE.BADLANDS_MINE], 20);
       if (!this._travelToStruct(s)) this.showToast('No Mineshaft found within search radius');
+    });
+    this.elModal.querySelector('#dev-tp-mine-small').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.MINESHAFT, STRUCT_TYPE.SURFACE_MINE], 24, (m) => m.mineSize === 'small');
+      if (!this._travelToStruct(s)) this.showToast('No Small Mineshaft found within search radius');
+    });
+    this.elModal.querySelector('#dev-tp-mine-large').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.MINESHAFT, STRUCT_TYPE.SURFACE_MINE], 24, (m) => m.mineSize === 'large');
+      if (!this._travelToStruct(s)) this.showToast('No Large Mineshaft Complex found within search radius');
+    });
+    this.elModal.querySelector('#dev-tp-mine-badlands').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.BADLANDS_MINE], 28);
+      if (!this._travelToStruct(s)) this.showToast('No Badlands Surface Mineshaft found within search radius');
+    });
+    this.elModal.querySelector('#dev-tp-ravine').addEventListener('click', () => {
+      const r = world.structures.getNearestRavine(p.x, p.z, 'surface', 16);
+      if (!this._travelToStruct(r)) this.showToast('No Surface Ravine found within search radius');
     });
     this.elModal.querySelector('#dev-tp-landmark').addEventListener('click', () => {
       const all = world.structures.getNearbyStructures(p.x, p.z, 8)

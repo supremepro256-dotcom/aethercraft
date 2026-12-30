@@ -306,8 +306,9 @@ export class World {
     const baseZ = cz * CHUNK_SIZE;
     const nCave = this.sampler.nCave;
     const nOre = this.sampler.nOre;
+    const nearbyStructs = this.structures.getNearbyStructures(baseX + 8, baseZ + 8, 2);
 
-    // 1. Base terrain column + 3D caves + mineral veins
+    // 1. Base terrain column + 3D Noise Caves (Spaghetti + Cheese Caves) + mineral veins
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
       const wz = baseZ + lz;
       for (let lx = 0; lx < CHUNK_SIZE; lx++) {
@@ -316,6 +317,12 @@ export class World {
         const surfY = col.height;
         ch.biomeMap[lz * CHUNK_SIZE + lx] = col.biomeId;
         ch.heightMap[lz * CHUNK_SIZE + lx] = surfY;
+
+        const nearSpawn = Math.abs(wx) < 16 && Math.abs(wz) < 16;
+        const inStructReserve = this.structures.isInsideSurfaceReserve(wx, wz, nearbyStructs, 3);
+        const canBreachSurface = !nearSpawn && !inStructReserve && surfY >= SEA_LEVEL + 3;
+        const mouthGate = canBreachSurface && nCave.noise2D(wx * 0.022 + 19.3, wz * 0.022 - 33.7) > 0.36;
+        const cheeseGate = canBreachSurface && surfY >= SEA_LEVEL + 6 && nCave.noise2D(wx * 0.018 - 61.1, wz * 0.018 + 27.4) > 0.42;
 
         blocks[bIdx(lx, 0, lz)] = B.BEDROCK;
 
@@ -379,7 +386,7 @@ export class World {
                 if (y < 30 && oreV2 > (col.biomeId === BIOME.ALPINE || col.biomeId === BIOME.HIGHLANDS ? 0.54 : 0.61)) blk = B.EMERALD_ORE;
                 else if (y < 28 && oreV2 < -0.51) blk = B.REDSTONE_ORE;
                 else if (y < 38 && oreV > 0.54 && oreV2 > 0.12) blk = B.LAPIS_ORE;
-                else if (y < 30 && oreV > 0.53) blk = B.GOLD_ORE;
+                else if (y < (col.biomeId === BIOME.SAVANNA ? 52 : 30) && oreV > (col.biomeId === BIOME.SAVANNA ? 0.49 : 0.53)) blk = B.GOLD_ORE;
                 else if (y < 50 && oreV > 0.45) blk = B.IRON_ORE;
                 else if (y < 64 && oreV < -0.44) blk = B.COAL_ORE;
                 else if (col.biomeId === BIOME.VOLCANIC && y > 18) blk = B.BASALT;
@@ -394,12 +401,26 @@ export class World {
             }
           }
 
-          // 3D Winding Cave Carver (avoid carving directly under water or right at spawn)
-          if (y >= 4 && y < surfY - 2 && !(Math.abs(wx) < 12 && Math.abs(wz) < 12 && y > surfY - 8)) {
-            const c1 = nCave.noise3D(wx * 0.048, y * 0.068, wz * 0.048);
-            const c2 = nCave.noise3D(wx * 0.052 + 73.1, y * 0.072 - 19.4, wz * 0.052 + 41.7);
-            if (c1 * c1 + c2 * c2 < 0.030) {
-              blk = y <= 7 ? B.LAVA : B.AIR;
+          // 3D Natural Noise Caves: Spaghetti Tunnels + Cheese Caverns (with organic surface mouths outside spawn & structures!)
+          if (y >= 4 && !(nearSpawn && y > surfY - 10)) {
+            const spagMaxY = mouthGate ? surfY : (surfY - 3);
+            if (y <= spagMaxY) {
+              const c1 = nCave.noise3D(wx * 0.048, y * 0.068, wz * 0.048);
+              const c2 = nCave.noise3D(wx * 0.052 + 73.1, y * 0.072 - 19.4, wz * 0.052 + 41.7);
+              const spagThresh = (mouthGate && y >= surfY - 4) ? 0.036 : 0.030;
+              if (c1 * c1 + c2 * c2 < spagThresh) {
+                blk = y <= 5 ? B.LAVA : B.AIR;
+              }
+            }
+            if (blk !== B.AIR && blk !== B.LAVA && y >= 5) {
+              const cheeseMaxY = cheeseGate ? surfY : Math.min(28, surfY - 4);
+              if (y <= cheeseMaxY) {
+                const chV = nCave.noise3D(wx * 0.024 - 41.7, y * 0.040 + 17.3, wz * 0.024 + 88.2);
+                const chThresh = y > 24 ? 0.56 : 0.46;
+                if (chV > chThresh) {
+                  blk = y <= 5 ? B.LAVA : B.AIR;
+                }
+              }
             }
           }
 
@@ -435,8 +456,8 @@ export class World {
           }
         }
 
-        // Surface flora & DetailNoise micro-variation (wildflower meadows, pink petals, boulders, reeds, mushrooms)
-        if (surfY >= SEA_LEVEL && surfY < CHUNK_HEIGHT - 4) {
+        // Surface flora & DetailNoise micro-variation (skip inside surface structure reserves & cave mouths!)
+        if (!inStructReserve && surfY >= SEA_LEVEL && surfY < CHUNK_HEIGHT - 4) {
           const top = blocks[bIdx(lx, surfY, lz)];
           const fHash = hashCoords(this.seed, wx, wz, 411);
           const dn = col.detailNoise || 0;
@@ -499,11 +520,14 @@ export class World {
       }
     }
 
-    // 2. Cross-chunk Trees & Natural Boulders (sample anchors in 1-chunk margin so canopies never get sliced!)
-    this._stampTrees(cx, cz, blocks);
+    // 1B. Geological Ravines / Canyons (Surface, Underground & Underwater Ocean Chasms — BEFORE trees & structures!)
+    this.structures.carveRavinesInChunk(cx, cz, blocks, nearbyStructs);
+
+    // 2. Cross-chunk Trees & Natural Boulders (strictly outside surface structure footprints + canopy padding & ravines!)
+    this._stampTrees(cx, cz, blocks, nearbyStructs);
 
     // 3. Cross-chunk Handcrafted Structures (Villages, Landmarks, Branching Mineshafts, Dungeons)
-    this.structures.stampChunk(cx, cz, blocks, (wx, wy, wz, stType) => {
+    this.structures.stampChunk(cx, cz, blocks, ch.meta, (wx, wy, wz, stType) => {
       const k = `${wx},${wy},${wz}`;
       if (!this.chests.has(k)) {
         this.chests.set(k, generateLootForStructure(this.seed, wx, wy, wz, stType));
@@ -620,14 +644,17 @@ export class World {
     if (withBeeNest) setT(tx + leanX, baseY + splitY, tz, B.BEE_NEST, true);
   }
 
-  _stampTrees(cx, cz, blocks) {
+  _stampTrees(cx, cz, blocks, nearbyStructs = null) {
     const minX = cx * CHUNK_SIZE;
     const maxX = minX + CHUNK_SIZE - 1;
     const minZ = cz * CHUNK_SIZE;
     const maxZ = minZ + CHUNK_SIZE - 1;
+    const structs = nearbyStructs || this.structures.getNearbyStructures(minX + 8, minZ + 8, 2);
 
     const setT = (wx, wy, wz, id, overwrite = false) => {
       if (wx < minX || wx > maxX || wz < minZ || wz > maxZ || wy < 1 || wy >= CHUNK_HEIGHT - 1) return;
+      // Strict per-block footprint guard: NO tree leaves, branches, trunks, or boulders EVER clip into a structure!
+      if (this.structures.isInsideSurfaceReserve(wx, wz, structs, 2)) return;
       const idx = bIdx(wx - minX, wy, wz - minZ);
       const cur = blocks[idx];
       if (overwrite || cur === B.AIR || cur === B.TALL_GRASS || cur === B.FLOWER_RED || cur === B.FLOWER_YELLOW || cur === B.FLOWER_BLUE || cur === B.DEAD_BUSH || cur === B.PINK_PETALS) {
@@ -635,15 +662,15 @@ export class World {
       }
     };
 
-    const nearbyStructs = this.structures.getNearbyStructures(minX + 8, minZ + 8, 1);
-
-    // Guarantee two picturesque Cherry Blossom trees right near the starting valley overlooking spawn!
+    // Guarantee two picturesque Cherry Blossom trees right near the starting valley overlooking spawn (outside structures & ravines)!
     const landmarkCherries = [
       { tx: -16, tz: 13, h: 6, lx: 1, lz: 0 },
       { tx: 16, tz: -17, h: 5, lx: -1, lz: 1 },
     ];
     for (const lc of landmarkCherries) {
       if (lc.tx >= minX - 6 && lc.tx <= maxX + 6 && lc.tz >= minZ - 6 && lc.tz <= maxZ + 6) {
+        if (this.structures.isInsideSurfaceReserve(lc.tx, lc.tz, structs, 5)) continue;
+        if (this.structures.isPointInSurfaceRavine(lc.tx, lc.tz)) continue;
         const col = this.sampler.sampleColumn(lc.tx, lc.tz);
         if (col.height >= SEA_LEVEL + 1 && col.height < 74) {
           this._stampCherryTree(setT, lc.tx, col.height + 1, lc.tz, lc.h, lc.lx, lc.lz, 0, true);
@@ -667,21 +694,17 @@ export class World {
         // Keep spawn clearing open for unobstructed first view
         if (tx * tx + tz * tz < 90) continue;
 
-        // Keep Villages, Witch Huts & all biome landmarks cleanly cleared of intersecting wild trees
-        let blockedByStruct = false;
-        for (let si = 0; si < nearbyStructs.length; si++) {
-          const st = nearbyStructs[si];
-          const clearR = st.clearRadius || Math.max(10, Math.min(34, (st.radius || 10) + 2));
-          const sdx = tx - st.x, sdz = tz - st.z;
-          if (sdx * sdx + sdz * sdz < clearR * clearR) {
-            blockedByStruct = true;
-            break;
-          }
-        }
-        if (blockedByStruct) continue;
+        // Reserve structure footprint + 5-block canopy margin so wild trees/boulders NEVER clip walls, roofs, or doorways!
+        if (this.structures.isInsideSurfaceReserve(tx, tz, structs, 5)) continue;
+        if (this.structures.isPointInSurfaceRavine(tx, tz)) continue;
 
         const col = this.sampler.sampleColumn(tx, tz);
         if (col.height > 76) continue;
+        // Skip floating trees over carved surface cave mouths inside this chunk
+        if (tx >= minX && tx <= maxX && tz >= minZ && tz <= maxZ) {
+          const groundB = blocks[bIdx(tx - minX, col.height, tz - minZ)];
+          if (groundB === B.AIR || groundB === B.WATER || groundB === B.LAVA) continue;
+        }
 
         // Secondary DetailNoise natural stone boulders & outcrops (breaks flat biome stretches!)
         const dn = col.detailNoise || 0;
@@ -2018,16 +2041,41 @@ export class World {
           }
 
           if (def.render === RENDER.DOOR) {
-            // 2-Block-Tall Synchronized Oak Door (Bottom + Windowed Top panels!)
+            // 2-Block-Tall Synchronized Oak Door (auto-aligned cleanly to N/S or E/W flanking walls!)
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const isOpen = id === B.DOOR_OPEN || id === B.DOOR_TOP_OPEN;
-            if (isOpen) {
-              pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.18, y + 1.0, wz + 0.98, def.texSide, sky, blk, 0, white);
+            const zFlank = isOccluding(wx, y, wz - 1) || isOccluding(wx, y, wz + 1);
+            const xFlank = isOccluding(wx - 1, y, wz) || isOccluding(wx + 1, y, wz);
+            const isEWWall = zFlank && !xFlank;
+            if (isEWWall) {
+              // Door sits in an East/West wall (spans Z when closed, swings along X when open)
+              if (isOpen) {
+                pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.98, y + 1.0, wz + 0.18, def.texSide, sky, blk, 0, white);
+              } else {
+                pushBox(opaque, wx + 0.42, y, wz + 0.02, wx + 0.58, y + 1.0, wz + 0.98, def.texSide, sky, blk, 0, white);
+              }
             } else {
-              pushBox(opaque, wx + 0.02, y, wz + 0.42, wx + 0.98, y + 1.0, wz + 0.58, def.texSide, sky, blk, 0, white);
+              // Door sits in a North/South wall (spans X when closed, swings along Z when open)
+              if (isOpen) {
+                pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.18, y + 1.0, wz + 0.98, def.texSide, sky, blk, 0, white);
+              } else {
+                pushBox(opaque, wx + 0.02, y, wz + 0.42, wx + 0.98, y + 1.0, wz + 0.58, def.texSide, sky, blk, 0, white);
+              }
             }
+            continue;
+          }
+
+          if (def.render === RENDER.CHAIN) {
+            // Vertical hanging iron chain (alternating perpendicular link segments from ceiling to bridge!)
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const colC = [0.68, 0.72, 0.78];
+            pushBox(opaque, wx + 0.43, y + 0.00, wz + 0.47, wx + 0.57, y + 0.34, wz + 0.53, def.texSide, sky, blk, 0, colC);
+            pushBox(opaque, wx + 0.47, y + 0.30, wz + 0.43, wx + 0.53, y + 0.68, wz + 0.57, def.texSide, sky, blk, 0, colC);
+            pushBox(opaque, wx + 0.43, y + 0.64, wz + 0.47, wx + 0.57, y + 1.00, wz + 0.53, def.texSide, sky, blk, 0, colC);
             continue;
           }
 

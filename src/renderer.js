@@ -987,6 +987,40 @@ export class Renderer {
     };
   }
 
+  // Strict hostile spawn validator: blocks ALL hostile spawns inside safeHouseZones (village houses,
+  // doorways, floors, beds, roofs, igloos) and well-lit rooms while keeping intentional landmarks active!
+  canSpawnHostileAt(world, x, y, z, opts = {}) {
+    if (!world) return false;
+    const bx = Math.floor(x);
+    const by = Math.floor(y);
+    const bz = Math.floor(z);
+    if (by < 2 || by >= CHUNK_HEIGHT - 2) return false;
+
+    if (!opts.allowSafeZone && world.structures?.isInSafeHouseZone(x, y, z, 1)) {
+      return false;
+    }
+
+    if (!opts.aquatic) {
+      const bFloor = world.getBlock(bx, by - 1, bz);
+      const bFeet = world.getBlock(bx, by, bz);
+      const bHead = world.getBlock(bx, by + 1, bz);
+      if (!BLOCKS[bFloor]?.solid) return false;
+      if (bFloor === B.BED_HEAD || bFloor === B.BED_FOOT || bFloor === B.ROOF_SHINGLES || bFloor === B.RED_BRICK_ROOF || bFloor === B.CACTUS) {
+        return false;
+      }
+      if (BLOCKS[bFeet]?.solid || BLOCKS[bHead]?.solid) return false;
+      if (bFeet === B.WATER || bFeet === B.LAVA || bFeet === B.CACTUS || bHead === B.WATER || bHead === B.LAVA) {
+        return false;
+      }
+    }
+
+    if (!opts.allowLit) {
+      const blkLight = world.getLightPacked(bx, by, bz) & 15;
+      if (blkLight >= 8) return false;
+    }
+    return true;
+  }
+
   updateParticlesAndWildlife(dt, playerPos, world, dayFactor, player = null) {
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
 
@@ -1037,7 +1071,6 @@ export class Renderer {
           size: 0.07, color: [0.95, 0.98, 1.0], emissive: 0.1, gravity: 0.0, life: 4.5, maxLife: 4.5,
         });
       } else if (bio.id === BIOME.SWAMP) {
-        // Otherworldly Witchwood Mire glowing emerald & violet arcane fireflies/spores!
         const arcane = Math.random() < 0.45;
         this.particles.push({
           x: px, y: playerPos[1] + (Math.random() - 0.25) * 5.5, z: pz,
@@ -1045,7 +1078,6 @@ export class Renderer {
           size: 0.085, color: arcane ? [0.76, 0.36, 1.0] : [0.46, 0.98, 0.52], emissive: 2.3, gravity: 0.0, life: 3.8, maxLife: 3.8,
         });
       } else if (bio.id === BIOME.DESERT) {
-        // Warm sunlit wind-swept Sahara dust motes skimming across sand dunes
         this.particles.push({
           x: px, y: playerPos[1] + (Math.random() - 0.35) * 4.5, z: pz,
           vx: 1.8 + Math.random() * 1.1, vy: (Math.random() - 0.4) * 0.25, vz: 0.5 + Math.random() * 0.4,
@@ -1079,46 +1111,79 @@ export class Renderer {
       }
     }
 
-    // Guaranteed Village NPC Population & Swamp Witch Hut Guardians!
-    if (!isSubmerged && !isUnderground && Math.random() < dt * 3.5) {
+    // Guaranteed Village NPC Population (Villagers INSIDE houses, livestock in pens) & Intentional Landmark Hostiles!
+    if (Math.random() < dt * 3.5) {
       const nearbyStructs = world.structures.getNearbyStructures(playerPos[0], playerPos[2], 1);
       for (const st of nearbyStructs) {
         const dSt = Math.hypot(st.x - playerPos[0], st.z - playerPos[2]);
         if (dSt > 58) continue;
-        if (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE) {
+
+        if (!isSubmerged && !isUnderground && (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE)) {
+          const { houses, pens } = world.structures.getVillageSpawnAnchors(st);
           let vCount = 0;
           for (const e of this.entities) {
-            if (e.kind === 'villager' && Math.hypot(e.x - st.x, e.z - st.z) < 34) vCount++;
+            if (e.kind === 'villager' && Math.hypot(e.x - st.x, e.z - st.z) < 38) vCount++;
           }
-          if (vCount < 5) {
-            const roles = [
-              { role: 'Farmer', name: 'Village Farmer' },
-              { role: 'Blacksmith', name: 'Village Blacksmith' },
-              { role: 'Alchemist', name: 'Village Alchemist' },
-            ];
-            const pickRole = roles[vCount % roles.length];
-            const ang = (vCount * 1.35 + Math.random() * 0.7) % (Math.PI * 2);
-            const rad = 4.5 + Math.random() * 11.5;
-            const vx = Math.floor(st.x + Math.cos(ang) * rad) + 0.5;
-            const vz = Math.floor(st.z + Math.sin(ang) * rad) + 0.5;
-            // Find exact clear surface Y inside the village
-            let vy = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(vx), Math.floor(vz)).height + 1);
-            for (let ty = vy + 6; ty >= Math.max(SEA_LEVEL, vy - 5); ty--) {
-              if (BLOCKS[world.getBlock(Math.floor(vx), ty - 1, Math.floor(vz))]?.solid &&
-                  !BLOCKS[world.getBlock(Math.floor(vx), ty, Math.floor(vz))]?.solid &&
-                  !BLOCKS[world.getBlock(Math.floor(vx), ty + 1, Math.floor(vz))]?.solid) {
-                vy = ty;
-                break;
+          const maxVillagers = Math.max(4, Math.min(7, houses.length + 1));
+          if (vCount < maxVillagers) {
+            if (houses.length > 0 && vCount < houses.length) {
+              // Spawn a Villager directly inside each village house!
+              const h = houses[vCount];
+              let vy = h.y;
+              for (let ty = Math.floor(h.y) + 2; ty >= Math.floor(h.y) - 1; ty--) {
+                if (BLOCKS[world.getBlock(Math.floor(h.x), ty - 1, Math.floor(h.z))]?.solid &&
+                    !BLOCKS[world.getBlock(Math.floor(h.x), ty, Math.floor(h.z))]?.solid &&
+                    !BLOCKS[world.getBlock(Math.floor(h.x), ty + 1, Math.floor(h.z))]?.solid) {
+                  vy = ty;
+                  break;
+                }
               }
+              this.entities.push(this._makeMob('villager', h.x, vy, h.z, {
+                role: h.role,
+                name: h.name,
+                homeX: h.x,
+                homeZ: h.z,
+              }));
+            } else {
+              const roles = [
+                { role: 'Farmer', name: 'Village Farmer' },
+                { role: 'Blacksmith', name: 'Village Blacksmith' },
+                { role: 'Alchemist', name: 'Village Alchemist' },
+              ];
+              const pickRole = roles[vCount % roles.length];
+              const ang = (vCount * 1.35 + Math.random() * 0.7) % (Math.PI * 2);
+              const rad = 4.5 + Math.random() * 10.5;
+              const vx = Math.floor(st.x + Math.cos(ang) * rad) + 0.5;
+              const vz = Math.floor(st.z + Math.sin(ang) * rad) + 0.5;
+              let vy = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(vx), Math.floor(vz)).height + 1);
+              for (let ty = vy + 6; ty >= Math.max(SEA_LEVEL, vy - 5); ty--) {
+                if (BLOCKS[world.getBlock(Math.floor(vx), ty - 1, Math.floor(vz))]?.solid &&
+                    !BLOCKS[world.getBlock(Math.floor(vx), ty, Math.floor(vz))]?.solid &&
+                    !BLOCKS[world.getBlock(Math.floor(vx), ty + 1, Math.floor(vz))]?.solid) {
+                  vy = ty;
+                  break;
+                }
+              }
+              this.entities.push(this._makeMob('villager', vx, vy, vz, {
+                role: pickRole.role,
+                name: pickRole.name,
+                homeX: st.x,
+                homeZ: st.z,
+              }));
             }
-            this.entities.push(this._makeMob('villager', vx, vy, vz, {
-              role: pickRole.role,
-              name: pickRole.name,
-              homeX: st.x,
-              homeZ: st.z,
-            }));
           }
-        } else if (st.type === STRUCT_TYPE.WITCH_HUT) {
+          // Spawn passive farm livestock inside Village Animal Pens!
+          for (const pen of pens) {
+            let pAnimals = 0;
+            for (const e of this.entities) {
+              if ((e.kind === 'sheep' || e.kind === 'cow' || e.kind === 'pig') && Math.hypot(e.x - pen.x, e.z - pen.z) < 5.5) pAnimals++;
+            }
+            if (pAnimals < 2) {
+              const aKind = pAnimals === 0 ? 'sheep' : (Math.random() < 0.5 ? 'cow' : 'pig');
+              this.entities.push(this._makeMob(aKind, pen.x + (pAnimals ? 0.8 : -0.8), pen.y, pen.z, { homeX: pen.x, homeZ: pen.z }));
+            }
+          }
+        } else if (!isSubmerged && !isUnderground && st.type === STRUCT_TYPE.WITCH_HUT) {
           let wCount = 0;
           for (const e of this.entities) {
             if (e.kind === 'witch' && Math.hypot(e.x - st.x, e.z - st.z) < 26) wCount++;
@@ -1129,7 +1194,7 @@ export class Renderer {
               homeZ: st.z,
             }));
           }
-        } else if (st.type === STRUCT_TYPE.PILLAGER_OUTPOST) {
+        } else if (!isSubmerged && !isUnderground && st.type === STRUCT_TYPE.PILLAGER_OUTPOST) {
           let pCount = 0;
           for (const e of this.entities) {
             if ((e.kind === 'skeleton' || e.kind === 'zombie') && Math.hypot(e.x - st.x, e.z - st.z) < 24) pCount++;
@@ -1140,6 +1205,29 @@ export class Renderer {
             const pz = Math.floor(st.z + Math.sin(ang) * 7) + 0.5;
             const py = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(px), Math.floor(pz)).height + 1);
             this.entities.push(this._makeMob('skeleton', px, py, pz, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
+          }
+        } else if (st.type === STRUCT_TYPE.DUNGEON && dSt < 28) {
+          // Intentional Monster Dungeon Spawner mobs
+          let dCount = 0;
+          for (const e of this.entities) {
+            if (e.hostile && Math.hypot(e.x - st.x, e.z - st.z) < 10) dCount++;
+          }
+          if (dCount < 2 && this.canSpawnHostileAt(world, st.x + 1.5, st.y, st.z + 1.5, { allowLit: true })) {
+            const dKind = dCount === 0 ? 'zombie' : 'skeleton';
+            this.entities.push(this._makeMob(dKind, st.x + 1.5, st.y, st.z + 1.5, { homeX: st.x, homeZ: st.z }));
+          }
+        } else if (st.type === STRUCT_TYPE.OCEAN_MONUMENT && dSt < 32) {
+          // Intentional Ocean Monument Guardians
+          let gCount = 0;
+          for (const e of this.entities) {
+            if (e.hostile && e.name === 'Ocean Guardian' && Math.hypot(e.x - st.x, e.z - st.z) < 20) gCount++;
+          }
+          if (gCount < 2) {
+            this.entities.push(this._makeMob('skeleton', st.x + (gCount ? -3 : 3) + 0.5, st.y + 1.5, st.z + 3.5, {
+              name: 'Ocean Guardian',
+              homeX: st.x,
+              homeZ: st.z,
+            }));
           }
         }
       }
@@ -1157,10 +1245,7 @@ export class Renderer {
         for (let dy = -3; dy <= 3; dy++) {
           const sy = Math.floor(playerPos[1] - 1.5) + dy;
           if (sy < 3 || sy > 28) continue;
-          const bFloor = world.getBlock(bx, sy - 1, bz);
-          const bFeet = world.getBlock(bx, sy, bz);
-          const bHead = world.getBlock(bx, sy + 1, bz);
-          if (BLOCKS[bFloor]?.solid && !BLOCKS[bFeet]?.solid && !BLOCKS[bHead]?.solid && bFeet !== B.WATER && bFeet !== B.LAVA) {
+          if (this.canSpawnHostileAt(world, bx + 0.5, sy, bz + 0.5)) {
             const hr = Math.random();
             const hKind = hr < 0.27 ? 'zombie' : hr < 0.52 ? 'creeper' : hr < 0.77 ? 'skeleton' : 'spider';
             this.entities.push(this._makeMob(hKind, bx + 0.5, sy, bz + 0.5));
@@ -1168,7 +1253,8 @@ export class Renderer {
           }
         }
       } else {
-        const col = world.sampler.sampleColumn(Math.floor(ex), Math.floor(ez));
+        const bx = Math.floor(ex), bz = Math.floor(ez);
+        const col = world.sampler.sampleColumn(bx, bz);
         if (col.height <= SEA_LEVEL - 2 && col.biomeId !== BIOME.SWAMP) {
           const fishPalettes = [
             [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]],
@@ -1185,12 +1271,18 @@ export class Renderer {
             accent: pal[1],
           }));
         } else if (!isSubmerged && col.biomeId === BIOME.SWAMP && col.height >= SEA_LEVEL && Math.random() < 0.38) {
-          // Swamp Witches roam Witchwood Mire day and night!
-          this.entities.push(this._makeMob('witch', ex, col.height + 1.0, ez));
+          // Swamp Witches roam Witchwood Mire (still strictly blocked inside village houses!)
+          if (this.canSpawnHostileAt(world, bx + 0.5, col.height + 1, bz + 0.5, { allowLit: true })) {
+            this.entities.push(this._makeMob('witch', bx + 0.5, col.height + 1.0, bz + 0.5));
+          }
         } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.55 && col.height > SEA_LEVEL + 1) {
-          const hr = Math.random();
-          const hKind = hr < 0.28 ? 'zombie' : hr < 0.55 ? 'creeper' : hr < 0.82 ? 'skeleton' : 'spider';
-          this.entities.push(this._makeMob(hKind, ex, col.height + 1.0, ez));
+          // Night surface hostiles: STRICTLY blocked inside safeHouseZones (village houses, doors, beds, roofs, igloos) & lit spaces!
+          const spawnY = col.height + 1;
+          if (this.canSpawnHostileAt(world, bx + 0.5, spawnY, bz + 0.5)) {
+            const hr = Math.random();
+            const hKind = hr < 0.28 ? 'zombie' : hr < 0.55 ? 'creeper' : hr < 0.82 ? 'skeleton' : 'spider';
+            this.entities.push(this._makeMob(hKind, bx + 0.5, spawnY, bz + 0.5));
+          }
         } else if (!isSubmerged && Math.random() < 0.20) {
           this.entities.push(this._makeMob('bird', ex, Math.max(SEA_LEVEL + 15, col.height + 13 + Math.random() * 10), ez, {
             speed: 4.5 + Math.random() * 2.0,
@@ -1198,9 +1290,12 @@ export class Renderer {
             color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
           }));
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
-          const r = Math.random();
-          const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
-          this.entities.push(this._makeMob(kind, ex, col.height + 1.0, ez));
+          // Never spawn random wildlife inside village houses
+          if (!world.structures?.isInSafeHouseZone(bx + 0.5, col.height + 1, bz + 0.5, 1)) {
+            const r = Math.random();
+            const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
+            this.entities.push(this._makeMob(kind, bx + 0.5, col.height + 1.0, bz + 0.5));
+          }
         }
       }
     }
