@@ -2340,6 +2340,136 @@ function makeTile(layerId) {
       }
       break;
     }
+    case TEX.SPRUCE_PLANKS:
+    case TEX.BIRCH_PLANKS:
+    case TEX.CHERRY_PLANKS:
+    case TEX.JUNGLE_PLANKS:
+    case TEX.WITCHWOOD_PLANKS:
+    case TEX.ACACIA_PLANKS: {
+      // Distinct 16x16 Minecraft-style wood plank textures for each species!
+      const plankSpecs = {
+        [TEX.SPRUCE_PLANKS]:    { seam: [56, 38, 22],   pal: [[90, 62, 36], [108, 76, 44], [124, 88, 52]],      joints: [5, 13, 2, 10], seed: 2101 },
+        [TEX.BIRCH_PLANKS]:     { seam: [148, 136, 94], pal: [[196, 182, 128], [214, 200, 144], [230, 216, 162]], joints: [7, 14, 4, 11], seed: 2113 },
+        [TEX.CHERRY_PLANKS]:    { seam: [164, 108, 122],pal: [[212, 148, 162], [228, 168, 180], [244, 190, 202]], joints: [4, 10, 14, 6], seed: 2129 },
+        [TEX.JUNGLE_PLANKS]:    { seam: [108, 70, 52],  pal: [[156, 106, 80], [174, 122, 92], [192, 138, 106]],  joints: [2, 9, 13, 5],  seed: 2141 },
+        [TEX.WITCHWOOD_PLANKS]: { seam: [48, 40, 56],   pal: [[82, 70, 92], [98, 84, 108], [116, 100, 128]],     joints: [6, 12, 3, 14], seed: 2153 },
+        [TEX.ACACIA_PLANKS]:    { seam: [112, 54, 26],  pal: [[166, 86, 44], [188, 100, 52], [208, 116, 62]],    joints: [8, 3, 12, 5],  seed: 2161 },
+      };
+      const sp = plankSpecs[layerId];
+      const plankTints = [0, 7, -6, 4];
+      for (let gy = 0; gy < 16; gy++) {
+        const board = gy >> 2;
+        const ly = gy & 3;
+        const jx = sp.joints[board];
+        const pt = plankTints[board];
+        for (let gx = 0; gx < 16; gx++) {
+          const isSeam = ly === 3 || gx === jx;
+          const h = thash(gx, gy, sp.seed);
+          const streak = thash(gx >> 1, gy, sp.seed + 7);
+          if (isSeam) {
+            set16(gx, gy, sp.seam[0] + (h - 0.5) * 10, sp.seam[1] + (h - 0.5) * 8, sp.seam[2] + (h - 0.5) * 8, 255, 0.28, 0.94, 0.02, 0, 0.74);
+          } else {
+            const bevel = ly === 0 ? 12 : ly === 2 ? -8 : 0;
+            const c = streak < 0.35 ? sp.pal[0] : streak < 0.75 ? sp.pal[1] : sp.pal[2];
+            const j = (h - 0.5) * 11;
+            set16(gx, gy, c[0] + pt + bevel + j, c[1] + pt + bevel + j, c[2] + pt * 0.8 + bevel + j, 255, 0.56, 0.86, 0.04, 0, 0.96);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PRESSURE_PLATE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const border = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+          const inner = gx === 1 || gx === 14 || gy === 1 || gy === 14;
+          const h = thash(gx, gy, 2203);
+          const base = border ? 94 : inner ? 156 : 132 + (h - 0.5) * 16;
+          set16(gx, gy, base, base + 2, base + 5, 255, border ? 0.35 : 0.6, 0.84, 0.08, 0, 0.95);
+        }
+      }
+      break;
+    }
+    case TEX.LEVER: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 2213);
+          if (gy >= 11 && gx >= 4 && gx <= 11) {
+            const s = 108 + (h - 0.5) * 28;
+            set16(gx, gy, s, s, s + 4, 255, 0.55, 0.9, 0.05, 0, 0.92);
+          } else if (gy >= 3 && gy <= 11 && Math.abs((gx - 7.5) - (11 - gy) * 0.32) < 1.15) {
+            const isTip = gy <= 4;
+            set16(gx, gy, isTip ? 196 : 138, isTip ? 54 : 96, isTip ? 46 : 54, 255, 0.65, 0.8, 0.06, isTip ? 0.25 : 0, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.TRAPDOOR: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const frame = gx < 3 || gx > 12 || gy < 3 || gy > 12;
+          const bar = gx === 7 || gx === 8 || gy === 7 || gy === 8;
+          const hinge = gy >= 1 && gy <= 2 && (gx === 4 || gx === 5 || gx === 10 || gx === 11);
+          const h = thash(gx, gy, 2221);
+          if (hinge) {
+            set16(gx, gy, 72, 76, 84, 255, 0.72, 0.45, 0.6, 0, 0.98);
+          } else if (frame || bar) {
+            const j = (h - 0.5) * 18;
+            set16(gx, gy, 148 + j, 108 + j * 0.8, 62 + j * 0.6, 255, 0.6, 0.86, 0.04, 0, 0.95);
+          } else {
+            // Slatted viewing holes with subtle dark backing
+            set16(gx, gy, 56, 38, 22, 225, 0.2, 0.95, 0.0, 0, 0.6);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.CARPET_RED: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const trim = gx === 1 || gx === 14 || gy === 1 || gy === 14;
+          const h = thash(gx, gy, 2237);
+          const weave = ((gx + gy) & 1) ? 8 : -8;
+          if (trim) set16(gx, gy, 214 + weave, 174 + weave, 72, 255, 0.52, 0.92, 0.02, 0, 0.96);
+          else set16(gx, gy, 172 + weave + (h - 0.5) * 14, 34 + (h - 0.5) * 8, 38 + (h - 0.5) * 8, 255, 0.48, 0.95, 0.02, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.BEE_NEST: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const h = thash(gx, gy, 2243);
+          const slot = gy >= 6 && gy <= 8 && gx >= 5 && gx <= 10;
+          const band = gy === 3 || gy === 11;
+          const honey = gy === 9 && (gx === 6 || gx === 9 || gx === 8);
+          if (slot) set16(gx, gy, 42, 28, 14, 255, 0.15, 0.95, 0.0, 0, 0.55);
+          else if (honey) set16(gx, gy, 244, 184, 38, 255, 0.72, 0.35, 0.25, 0.15, 1.0);
+          else if (band) set16(gx, gy, 152 + (h - 0.5) * 14, 108 + (h - 0.5) * 10, 42, 255, 0.42, 0.88, 0.04, 0, 0.85);
+          else set16(gx, gy, 214 + (h - 0.5) * 20, 168 + (h - 0.5) * 16, 72 + (h - 0.5) * 12, 255, 0.56, 0.84, 0.05, 0, 0.95);
+        }
+      }
+      break;
+    }
+    case TEX.PINK_PETALS: {
+      // Scattered cherry blossom petal clusters on alpha-tested ground pad!
+      const centers = [[3, 4], [11, 3], [7, 10], [12, 12], [4, 13]];
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          for (const [cx, cy] of centers) {
+            const d = Math.abs(gx - cx) + Math.abs(gy - cy);
+            if (d === 0) {
+              set16(gx, gy, 252, 224, 122, 255, 0.7, 0.7, 0.05, 0.08, 1);
+            } else if (d <= 2) {
+              const h = thash(gx, gy, 2251);
+              set16(gx, gy, 248, 164 + h * 36, 198 + h * 26, 255, 0.65, 0.75, 0.04, 0.05, 1);
+            }
+          }
+        }
+      }
+      break;
+    }
     default: {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -3401,6 +3531,34 @@ export class TextureAtlas {
           ctx.beginPath(); ctx.ellipse(-0.8, -1, 1.3, 2.4, 0, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
+        break;
+      }
+      case 'boat': {
+        // Crisp sculpted wooden rowing boat + oars icon
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.moveTo(7, 24);
+        ctx.lineTo(41, 24);
+        ctx.lineTo(35, 36);
+        ctx.lineTo(13, 36);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(10, 22);
+        ctx.lineTo(38, 22);
+        ctx.lineTo(33, 32);
+        ctx.lineTo(15, 32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#5c3c1e';
+        ctx.fillRect(15, 25, 18, 4);
+        ctx.strokeStyle = '#e0b878';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(15, 22); ctx.lineTo(29, 11);
+        ctx.moveTo(33, 22); ctx.lineTo(19, 11);
+        ctx.stroke();
         break;
       }
       default: {

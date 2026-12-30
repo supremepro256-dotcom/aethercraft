@@ -4,10 +4,41 @@
 
 import {
   B, ITEM, BLOCKS, ITEMS, getDef, isFuel, isShieldItem,
+  ALL_PLANKS, ALL_LOGS, MAX_ARMOR_POINTS, BALANCE_CONFIG, getEffectiveMaxDurability,
   getEnchantLevel, canApplyEnchantToItem, formatEnchantLabel,
 } from './constants.js';
 
 export const ARMOR_SLOT_NAMES = ['helmet', 'chestplate', 'leggings', 'boots'];
+
+// Universal Ingredient Tags (accepts ANY wood plank or ANY wood log — including mixed types in 2x2/3x3 grids & quick-craft!)
+export const TAG_ANY_PLANKS = 'tag:any_planks';
+export const TAG_ANY_LOG = 'tag:any_log';
+
+export const ITEM_TAGS = {
+  [TAG_ANY_PLANKS]: ALL_PLANKS,
+  [TAG_ANY_LOG]: ALL_LOGS,
+};
+
+export const TAG_LABELS = {
+  [TAG_ANY_PLANKS]: 'Any Planks',
+  [TAG_ANY_LOG]: 'Any Log',
+};
+
+export function isIngredientTag(idOrTag) {
+  return typeof idOrTag === 'string' && Object.prototype.hasOwnProperty.call(ITEM_TAGS, idOrTag);
+}
+
+export function ingredientMatches(actualId, reqIdOrTag) {
+  if (reqIdOrTag == null) return actualId == null;
+  if (actualId == null) return false;
+  if (isIngredientTag(reqIdOrTag)) return ITEM_TAGS[reqIdOrTag].includes(actualId);
+  return actualId === reqIdOrTag;
+}
+
+export function getIngredientLabel(idOrTag) {
+  if (isIngredientTag(idOrTag)) return TAG_LABELS[idOrTag] || idOrTag;
+  return getDef(idOrTag)?.name || String(idOrTag);
+}
 
 // Smelting Recipes for the Furnace: inputId -> { id, count }
 export const SMELTING_RECIPES = {
@@ -195,30 +226,36 @@ export const VILLAGER_TRADES = [
 
 // Complete Crafting Recipes
 export const RECIPES = [
-  // ---- ESSENTIALS & WOOD ----
-  { name: 'Oak Planks (Oak)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.OAK_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Spruce)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SPRUCE_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Birch)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.BIRCH_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Cherry)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SAKURA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Jungle)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.JUNGLE_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Witchwood)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SWAMP_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Oak Planks (Acacia)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.ACACIA_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
-  { name: 'Wooden Sticks', category: 'essentials', gridSize: 2, pattern: [[B.OAK_PLANKS], [B.OAK_PLANKS]], out: { id: ITEM.STICK, count: 4 } },
-  { name: 'Workbench', category: 'essentials', gridSize: 2, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CRAFTING_TABLE, count: 1 } },
+  // ---- ESSENTIALS & 7 DISTINCT WOOD PLANKS ----
+  { name: 'Oak Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.OAK_LOG, count: 1 }], out: { id: B.OAK_PLANKS, count: 4 } },
+  { name: 'Spruce Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SPRUCE_LOG, count: 1 }], out: { id: B.SPRUCE_PLANKS, count: 4 } },
+  { name: 'Birch Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.BIRCH_LOG, count: 1 }], out: { id: B.BIRCH_PLANKS, count: 4 } },
+  { name: 'Cherry Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SAKURA_LOG, count: 1 }], out: { id: B.CHERRY_PLANKS, count: 4 } },
+  { name: 'Jungle Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.JUNGLE_LOG, count: 1 }], out: { id: B.JUNGLE_PLANKS, count: 4 } },
+  { name: 'Witchwood Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.SWAMP_LOG, count: 1 }], out: { id: B.WITCHWOOD_PLANKS, count: 4 } },
+  { name: 'Acacia Planks', category: 'essentials', gridSize: 2, shapeless: [{ id: B.ACACIA_LOG, count: 1 }], out: { id: B.ACACIA_PLANKS, count: 4 } },
+  { name: 'Wooden Sticks', category: 'essentials', gridSize: 2, pattern: [[TAG_ANY_PLANKS], [TAG_ANY_PLANKS]], out: { id: ITEM.STICK, count: 4 } },
+  { name: 'Workbench', category: 'essentials', gridSize: 2, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.CRAFTING_TABLE, count: 1 } },
   { name: 'Torch', category: 'lighting', gridSize: 2, pattern: [[ITEM.COAL], [ITEM.STICK]], out: { id: B.TORCH, count: 4 } },
   { name: 'Smelting Furnace', category: 'essentials', gridSize: 3, pattern: [[B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE], [B.COBBLESTONE, null, B.COBBLESTONE], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.FURNACE, count: 1 } },
-  { name: 'Storage Chest', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, null, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.CHEST, count: 1 } },
-  // Official Minecraft Bed Crafting Recipes (3 Wool across top + 3 Planks across bottom!)
-  { name: 'Cozy Red Bed (White Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_WHITE, B.WOOL_WHITE, B.WOOL_WHITE], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
-  { name: 'Cozy Red Bed (Red Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_RED, B.WOOL_RED, B.WOOL_RED], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
-  { name: 'Cozy Red Bed (Pink Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_PINK, B.WOOL_PINK, B.WOOL_PINK], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
-  { name: 'Timber Door (2-Block)', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
-  { name: 'Oak Stairs', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, null, null], [B.OAK_PLANKS, B.OAK_PLANKS, null], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.OAK_STAIRS, count: 4 } },
+  { name: 'Storage Chest', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.CHEST, count: 1 } },
+  // Official Minecraft Bed Crafting Recipes (3 Wool across top + 3 Any Planks across bottom!)
+  { name: 'Cozy Red Bed (White Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_WHITE, B.WOOL_WHITE, B.WOOL_WHITE], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
+  { name: 'Cozy Red Bed (Red Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_RED, B.WOOL_RED, B.WOOL_RED], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
+  { name: 'Cozy Red Bed (Pink Wool)', category: 'essentials', gridSize: 3, pattern: [[B.WOOL_PINK, B.WOOL_PINK, B.WOOL_PINK], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.BED_FOOT, count: 1 } },
+  { name: 'Wooden Boat', category: 'tools', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BOAT, count: 1 } },
+  { name: 'Timber Door (2-Block)', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
+  { name: 'Oak Trapdoor', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.TRAPDOOR, count: 2 } },
+  { name: 'Oak Stairs', category: 'building', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, null], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, null], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.OAK_STAIRS, count: 4 } },
   { name: 'Cobblestone Stairs', category: 'building', gridSize: 3, pattern: [[B.COBBLESTONE, null, null], [B.COBBLESTONE, B.COBBLESTONE, null], [B.COBBLESTONE, B.COBBLESTONE, B.COBBLESTONE]], out: { id: B.COBBLE_STAIRS, count: 4 } },
   { name: 'Stone Brick Stairs', category: 'building', gridSize: 3, pattern: [[B.STONE_BRICKS, null, null], [B.STONE_BRICKS, B.STONE_BRICKS, null], [B.STONE_BRICKS, B.STONE_BRICKS, B.STONE_BRICKS]], out: { id: B.STONE_BRICK_STAIRS, count: 4 } },
   { name: 'Oak Ladder', category: 'essentials', gridSize: 3, pattern: [[ITEM.STICK, null, ITEM.STICK], [ITEM.STICK, ITEM.STICK, ITEM.STICK], [ITEM.STICK, null, ITEM.STICK]], out: { id: B.LADDER, count: 4 } },
-  { name: 'Oak Fence', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS]], out: { id: B.OAK_FENCE, count: 4 } },
+  { name: 'Oak Fence', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, ITEM.STICK, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, ITEM.STICK, TAG_ANY_PLANKS]], out: { id: B.OAK_FENCE, count: 4 } },
   { name: 'Mineshaft Rail', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.STICK, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT]], out: { id: B.RAIL, count: 16 } },
+  { name: 'Mineshaft Rail (Plank Ties)', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, TAG_ANY_PLANKS, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, null, ITEM.IRON_INGOT]], out: { id: B.RAIL, count: 16 } },
+  { name: 'Stone Pressure Plate', category: 'essentials', gridSize: 2, pattern: [[B.STONE, B.STONE]], out: { id: B.PRESSURE_PLATE, count: 2 } },
+  { name: 'Stone Lever', category: 'essentials', gridSize: 2, pattern: [[ITEM.STICK], [B.COBBLESTONE]], out: { id: B.LEVER, count: 2 } },
+  { name: 'Crimson Carpet', category: 'building', gridSize: 2, pattern: [[B.WOOL_RED, B.WOOL_RED]], out: { id: B.CARPET_RED, count: 3 } },
   { name: 'Iron Bars', category: 'building', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.IRON_BARS, count: 16 } },
   { name: 'Cured Leather (Woven)', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_WHITE, count: 1 }, { id: ITEM.STRING, count: 2 }], out: { id: ITEM.LEATHER, count: 2 } },
   { name: 'Leather Book', category: 'essentials', gridSize: 2, shapeless: [{ id: ITEM.LEATHER, count: 1 }, { id: B.SUGARCANE, count: 3 }], out: { id: ITEM.BOOK, count: 1 } },
@@ -231,10 +268,10 @@ export const RECIPES = [
   { name: 'Heavy Crossbow', category: 'tools', gridSize: 3, pattern: [[ITEM.STICK, ITEM.IRON_INGOT, ITEM.STICK], [ITEM.STRING, ITEM.STICK, ITEM.STRING], [null, ITEM.STICK, null]], out: { id: ITEM.CROSSBOW, count: 1 } },
   { name: 'Arrows (Feathered)', category: 'tools', gridSize: 3, pattern: [[ITEM.FLINT], [ITEM.STICK], [ITEM.FEATHER]], out: { id: ITEM.ARROW, count: 4 } },
   { name: 'Arrows (Strung)', category: 'tools', gridSize: 3, pattern: [[ITEM.FLINT], [ITEM.STICK], [ITEM.STRING]], out: { id: ITEM.ARROW, count: 4 } },
-  { name: 'Wood Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.STICK, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.WOOD_SHIELD, count: 1 } },
-  { name: 'Iron Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.IRON_INGOT, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
-  { name: 'Diamond Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.DIAMOND_SHIELD, count: 1 } },
-  { name: 'Emerald Shield', category: 'armor', gridSize: 3, pattern: [[B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.EMERALD, B.OAK_PLANKS], [null, B.OAK_PLANKS, null]], out: { id: ITEM.EMERALD_SHIELD, count: 1 } },
+  { name: 'Wood Shield', category: 'armor', gridSize: 3, pattern: [[TAG_ANY_PLANKS, ITEM.STICK, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [null, TAG_ANY_PLANKS, null]], out: { id: ITEM.WOOD_SHIELD, count: 1 } },
+  { name: 'Iron Shield', category: 'armor', gridSize: 3, pattern: [[TAG_ANY_PLANKS, ITEM.IRON_INGOT, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [null, TAG_ANY_PLANKS, null]], out: { id: ITEM.SHIELD, count: 1 } },
+  { name: 'Diamond Shield', category: 'armor', gridSize: 3, pattern: [[TAG_ANY_PLANKS, ITEM.DIAMOND, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, ITEM.DIAMOND, TAG_ANY_PLANKS], [null, TAG_ANY_PLANKS, null]], out: { id: ITEM.DIAMOND_SHIELD, count: 1 } },
+  { name: 'Emerald Shield', category: 'armor', gridSize: 3, pattern: [[TAG_ANY_PLANKS, ITEM.EMERALD, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, ITEM.EMERALD, TAG_ANY_PLANKS], [null, TAG_ANY_PLANKS, null]], out: { id: ITEM.EMERALD_SHIELD, count: 1 } },
   { name: 'Iron Bucket', category: 'tools', gridSize: 3, pattern: [[ITEM.IRON_INGOT, null, ITEM.IRON_INGOT], [null, ITEM.IRON_INGOT, null]], out: { id: ITEM.BUCKET, count: 1 } },
 
   // ---- ALCHEMY & POTION INGREDIENTS ----
@@ -254,14 +291,14 @@ export const RECIPES = [
   // ---- VILLAGE FARMING & CULINARY ----
   { name: 'Melon Seeds', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.MELON_SLICE, count: 1 }], out: { id: ITEM.MELON_SEEDS, count: 2 } },
   { name: 'Artisan Bread (Wheat)', category: 'food', gridSize: 3, pattern: [[ITEM.WHEAT, ITEM.WHEAT, ITEM.WHEAT]], out: { id: ITEM.BREAD, count: 2 } },
-  { name: 'Steamed Rice Bowl', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.RICE, count: 3 }, { id: B.OAK_PLANKS, count: 1 }], out: { id: ITEM.RICE_BOWL, count: 1 } },
-  { name: 'Beetroot Stew', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.BEETROOT, count: 3 }, { id: B.OAK_PLANKS, count: 1 }], out: { id: ITEM.BEETROOT_SOUP, count: 1 } },
+  { name: 'Steamed Rice Bowl', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.RICE, count: 3 }, { id: TAG_ANY_PLANKS, count: 1 }], out: { id: ITEM.RICE_BOWL, count: 1 } },
+  { name: 'Beetroot Stew', category: 'food', gridSize: 2, shapeless: [{ id: ITEM.BEETROOT, count: 3 }, { id: TAG_ANY_PLANKS, count: 1 }], out: { id: ITEM.BEETROOT_SOUP, count: 1 } },
   { name: 'Hay Bale (Wheat)', category: 'building', gridSize: 2, pattern: [[ITEM.WHEAT, ITEM.WHEAT], [ITEM.WHEAT, ITEM.WHEAT]], out: { id: B.HAY_BALE, count: 1 } },
 
-  // ---- ARMOR SETS (5 Tiers: Leather, Iron, Gold, Diamond, and Superior Emerald!) ----
+  // ---- ARMOR SETS (5 Tiers: Leather, Gold, Iron, Diamond, and Superior Emerald!) ----
   ...buildArmorRecipes('Leather', ITEM.LEATHER, [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]),
-  ...buildArmorRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS]),
   ...buildArmorRecipes('Gold', ITEM.GOLD_INGOT, [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS]),
+  ...buildArmorRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS]),
   ...buildArmorRecipes('Diamond', ITEM.DIAMOND, [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS]),
   ...buildArmorRecipes('Emerald', ITEM.EMERALD, [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS]),
 
@@ -272,16 +309,16 @@ export const RECIPES = [
   { name: 'Quarry Charge (Gunpowder)', category: 'tools', gridSize: 2, shapeless: [{ id: ITEM.GUNPOWDER, count: 1 }, { id: B.SAND, count: 1 }, { id: ITEM.REDSTONE, count: 1 }], out: { id: ITEM.EXCAVATOR_CHARGE, count: 4 } },
 
   // ---- TOOLS & GEAR (All 6 Tiers incl. Hoes & Superior Emerald Tier!) ----
-  ...buildToolRecipes('Wood', B.OAK_PLANKS, [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE]),
+  ...buildToolRecipes('Wood', TAG_ANY_PLANKS, [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE]),
   ...buildToolRecipes('Stone', B.COBBLESTONE, [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE]),
-  ...buildToolRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE]),
   ...buildToolRecipes('Gold', ITEM.GOLD_INGOT, [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE]),
+  ...buildToolRecipes('Iron', ITEM.IRON_INGOT, [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE]),
   ...buildToolRecipes('Diamond', ITEM.DIAMOND, [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE]),
   ...buildToolRecipes('Emerald', ITEM.EMERALD, [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE]),
 
   // ---- LIGHTING & ATMOSPHERE ----
   { name: 'Iron Lantern', category: 'lighting', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, B.TORCH, ITEM.IRON_INGOT], [ITEM.IRON_INGOT, ITEM.IRON_INGOT, ITEM.IRON_INGOT]], out: { id: B.LANTERN, count: 2 } },
-  { name: 'Campfire', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.STICK, null], [ITEM.STICK, ITEM.COAL, ITEM.STICK], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG]], out: { id: B.CAMPFIRE, count: 1 } },
+  { name: 'Campfire', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.STICK, null], [ITEM.STICK, ITEM.COAL, ITEM.STICK], [TAG_ANY_LOG, TAG_ANY_LOG, TAG_ANY_LOG]], out: { id: B.CAMPFIRE, count: 1 } },
   { name: 'Solar Glowstone', category: 'lighting', gridSize: 2, pattern: [[B.TORCH, ITEM.GOLD_INGOT], [ITEM.GOLD_INGOT, B.TORCH]], out: { id: B.GLOWSTONE, count: 2 } },
   { name: 'Redstone Lamp', category: 'lighting', gridSize: 3, pattern: [[null, ITEM.REDSTONE, null], [ITEM.REDSTONE, B.GLOWSTONE, ITEM.REDSTONE], [null, ITEM.REDSTONE, null]], out: { id: B.REDSTONE_LAMP, count: 2 } },
   { name: "Jack o'Lantern", category: 'lighting', gridSize: 2, pattern: [[B.PUMPKIN], [B.TORCH]], out: { id: B.JACK_O_LANTERN, count: 1 } },
@@ -292,8 +329,8 @@ export const RECIPES = [
   // ---- CLASSIC MINECRAFT UTILITY & SPECIAL BLOCKS ----
   { name: 'Enchanting Table', category: 'essentials', gridSize: 3, pattern: [[null, ITEM.BOOK, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
   { name: 'Enchanting Table (Scholar)', category: 'essentials', gridSize: 3, pattern: [[null, B.BOOKSHELF, null], [ITEM.DIAMOND, B.OBSIDIAN, ITEM.DIAMOND], [B.OBSIDIAN, B.OBSIDIAN, B.OBSIDIAN]], out: { id: B.ENCHANT_TABLE, count: 1 } },
-  { name: 'Jukebox', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.DIAMOND, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.JUKEBOX, count: 1 } },
-  { name: 'Note Block', category: 'essentials', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_PLANKS, ITEM.REDSTONE, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.NOTE_BLOCK, count: 1 } },
+  { name: 'Jukebox', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, ITEM.DIAMOND, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.JUKEBOX, count: 1 } },
+  { name: 'Note Block', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, ITEM.REDSTONE, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.NOTE_BLOCK, count: 1 } },
   { name: 'Bouncy Slime Block', category: 'essentials', gridSize: 2, shapeless: [{ id: B.TALL_GRASS, count: 2 }, { id: ITEM.EMERALD, count: 1 }], out: { id: B.SLIME_BLOCK, count: 2 } },
   { name: 'Absorbent Sponge', category: 'essentials', gridSize: 2, shapeless: [{ id: B.WOOL_YELLOW, count: 1 }, { id: B.SAND, count: 2 }], out: { id: B.SPONGE, count: 2 } },
   { name: 'Hay Bale', category: 'building', gridSize: 2, pattern: [[B.TALL_GRASS, B.TALL_GRASS], [B.TALL_GRASS, B.TALL_GRASS]], out: { id: B.HAY_BALE, count: 2 } },
@@ -311,7 +348,7 @@ export const RECIPES = [
   { name: 'Moss Stone', category: 'building', gridSize: 2, shapeless: [{ id: B.COBBLESTONE, count: 1 }, { id: B.TALL_GRASS, count: 1 }], out: { id: B.MOSS_STONE, count: 2 } },
   { name: 'Carved Runestone', category: 'building', gridSize: 2, pattern: [[B.STONE_BRICKS, ITEM.AMETHYST_SHARD], [B.STONE_BRICKS, B.STONE_BRICKS]], out: { id: B.CARVED_STONE, count: 4 } },
   { name: 'Mossy Stone Bricks', category: 'building', gridSize: 2, shapeless: [{ id: B.STONE_BRICKS, count: 1 }, { id: B.TALL_GRASS, count: 1 }], out: { id: B.MOSSY_BRICKS, count: 2 } },
-  { name: 'Timber Frame Wall', category: 'building', gridSize: 2, pattern: [[B.OAK_LOG, B.OAK_PLANKS], [B.OAK_PLANKS, B.OAK_LOG]], out: { id: B.TIMBER_FRAME, count: 4 } },
+  { name: 'Timber Frame Wall', category: 'building', gridSize: 2, pattern: [[TAG_ANY_LOG, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_LOG]], out: { id: B.TIMBER_FRAME, count: 4 } },
   { name: 'Slate Roof Shingles', category: 'building', gridSize: 2, pattern: [[B.COBBLESTONE, B.BASALT], [B.BASALT, B.COBBLESTONE]], out: { id: B.ROOF_SHINGLES, count: 4 } },
   { name: 'Pagoda Red Tiles', category: 'building', gridSize: 2, pattern: [[B.TERRACOTTA, B.TERRACOTTA], [B.TERRACOTTA, B.TERRACOTTA]], out: { id: B.RED_BRICK_ROOF, count: 4 } },
   { name: 'Kiln Bricks', category: 'building', gridSize: 2, pattern: [[B.CLAY, B.CLAY], [B.CLAY, B.CLAY]], out: { id: B.BRICKS, count: 4 } },
@@ -321,8 +358,8 @@ export const RECIPES = [
   { name: 'Quartz Block', category: 'building', gridSize: 2, pattern: [[B.DIORITE, B.DIORITE], [B.DIORITE, B.DIORITE]], out: { id: B.QUARTZ_BLOCK, count: 4 } },
   { name: 'Bone Block', category: 'building', gridSize: 2, pattern: [[ITEM.BONE, ITEM.BONE], [ITEM.BONE, ITEM.BONE]], out: { id: B.BONE_BLOCK, count: 2 } },
   { name: 'Packed Ice', category: 'building', gridSize: 2, pattern: [[B.ICE, B.ICE], [B.ICE, B.ICE]], out: { id: B.PACKED_ICE, count: 2 } },
-  { name: 'Scholar Bookshelf', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [ITEM.BOOK, ITEM.BOOK, ITEM.BOOK], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
-  { name: 'Scholar Bookshelf (Wood)', category: 'building', gridSize: 3, pattern: [[B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS], [B.OAK_LOG, B.OAK_LOG, B.OAK_LOG], [B.OAK_PLANKS, B.OAK_PLANKS, B.OAK_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
+  { name: 'Scholar Bookshelf', category: 'building', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [ITEM.BOOK, ITEM.BOOK, ITEM.BOOK], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
+  { name: 'Scholar Bookshelf (Wood)', category: 'building', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_LOG, TAG_ANY_LOG, TAG_ANY_LOG], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.BOOKSHELF, count: 2 } },
   { name: 'Block of Coal', category: 'building', gridSize: 2, pattern: [[ITEM.COAL, ITEM.COAL], [ITEM.COAL, ITEM.COAL]], out: { id: B.COAL_BLOCK, count: 1 } },
   { name: 'Lapis Lazuli Block', category: 'building', gridSize: 2, pattern: [[ITEM.LAPIS, ITEM.LAPIS], [ITEM.LAPIS, ITEM.LAPIS]], out: { id: B.LAPIS_BLOCK, count: 1 } },
   { name: 'Redstone Block', category: 'building', gridSize: 2, pattern: [[ITEM.REDSTONE, ITEM.REDSTONE], [ITEM.REDSTONE, ITEM.REDSTONE]], out: { id: B.REDSTONE_BLOCK, count: 1 } },
@@ -421,8 +458,8 @@ function matchPattern(trimmed, pat) {
   const cols = pat[0].length;
   for (let r = 0; r < pat.length; r++) {
     for (let c = 0; c < cols; c++) {
-      if (trimmed[r][c] !== pat[r][c]) normalOk = false;
-      if (trimmed[r][c] !== pat[r][cols - 1 - c]) mirrorOk = false;
+      if (!ingredientMatches(trimmed[r][c], pat[r][c])) normalOk = false;
+      if (!ingredientMatches(trimmed[r][c], pat[r][cols - 1 - c])) mirrorOk = false;
     }
   }
   return normalOk || mirrorOk;
@@ -443,12 +480,33 @@ export function matchCraftingGrid(grid, size) {
   for (const rec of RECIPES) {
     if (rec.shapeless) {
       let needTotal = 0;
+      for (const req of rec.shapeless) needTotal += req.count;
+      if (needTotal !== totalItems) continue;
+      // Exact IDs first, then tag requirements (supports mixed planks/logs in shapeless grids!)
+      const rem = new Map(counts);
       let ok = true;
       for (const req of rec.shapeless) {
-        needTotal += req.count;
-        if ((counts.get(req.id) || 0) !== req.count) { ok = false; break; }
+        if (isIngredientTag(req.id)) continue;
+        const have = rem.get(req.id) || 0;
+        if (have < req.count) { ok = false; break; }
+        rem.set(req.id, have - req.count);
       }
-      if (ok && needTotal === totalItems) return rec;
+      if (ok) {
+        for (const req of rec.shapeless) {
+          if (!isIngredientTag(req.id)) continue;
+          let need = req.count;
+          for (const [itemId, qty] of rem.entries()) {
+            if (qty > 0 && ingredientMatches(itemId, req.id)) {
+              const take = Math.min(need, qty);
+              rem.set(itemId, qty - take);
+              need -= take;
+              if (need === 0) break;
+            }
+          }
+          if (need > 0) { ok = false; break; }
+        }
+      }
+      if (ok) return rec;
     } else if (rec.pattern && trimmed) {
       if (matchPattern(trimmed, rec.pattern)) return rec;
     }
@@ -506,7 +564,8 @@ export class Inventory {
     const def = getDef(id);
     if (!def) return null;
     const item = { id, count };
-    if (def.maxDurability) item.durability = def.maxDurability;
+    const maxD = getEffectiveMaxDurability(def);
+    if (maxD > 0) item.durability = maxD;
     if (enchants && Object.keys(enchants).length > 0) item.enchants = { ...enchants };
     return item;
   }
@@ -562,16 +621,16 @@ export class Inventory {
     return true;
   }
 
-  countOf(id) {
+  countOf(idOrTag) {
     let total = 0;
     for (const s of this.slots) {
-      if (s && s.id === id) total += s.count;
+      if (s && ingredientMatches(s.id, idOrTag)) total += s.count;
     }
-    if (this.offhand && this.offhand.id === id) total += this.offhand.count;
+    if (this.offhand && ingredientMatches(this.offhand.id, idOrTag)) total += this.offhand.count;
     return total;
   }
 
-  // Raw armor points (Emerald full set = 24, Diamond full set = 20)
+  // Raw armor points across all 4 worn slots (Leather=10, Gold=20, Iron=30, Diamond=40, Emerald=50)
   getRawArmorPoints() {
     let pts = 0;
     for (const key of ARMOR_SLOT_NAMES) {
@@ -581,25 +640,30 @@ export class Inventory {
     return pts;
   }
 
-  // Authentic Minecraft Armor Defense Points (0..20) — returns 0 when no armor is worn!
+  // Proportional Armor Defense Points (0..50) — equal +10 tier jumps, returns 0 when no armor is worn!
   getArmorPoints() {
-    return Math.min(20, this.getRawArmorPoints());
+    return Math.min(BALANCE_CONFIG.armorMaxPoints || MAX_ARMOR_POINTS, this.getRawArmorPoints());
   }
 
-  // Armor toughness bonus (Emerald > Diamond) for superior mitigation against heavy hits & explosions
+  // Armor toughness bonus per tier (Leather 0, Gold 2, Iron 4, Diamond 8, Emerald 12 for full set)
   getArmorToughness() {
     let t = 0;
     for (const key of ARMOR_SLOT_NAMES) {
       const piece = this.armor[key];
       if (!piece) continue;
       const tier = ITEMS[piece.id]?.armorTier;
-      if (tier === 'emerald') t += 3;
-      else if (tier === 'diamond') t += 2;
+      const cfg = tier ? BALANCE_CONFIG.armorTiers?.[tier] : null;
+      if (cfg && typeof cfg.toughnessPerPiece === 'number') {
+        t += cfg.toughnessPerPiece;
+      } else if (tier === 'emerald') t += 3.0;
+      else if (tier === 'diamond') t += 2.0;
+      else if (tier === 'iron') t += 1.0;
+      else if (tier === 'gold') t += 0.5;
     }
     return t;
   }
 
-  // Total Protection enchantment EPF across all 4 worn armor pieces (each level = +4% damage reduction, capped at 64%)
+  // Total Protection enchantment EPF across all 4 worn armor pieces (0..16, multiplicative headroom!)
   getProtectionEPF() {
     let total = 0;
     for (const key of ARMOR_SLOT_NAMES) {
@@ -619,8 +683,8 @@ export class Inventory {
       const piece = this.armor[key];
       if (!piece) continue;
       const def = ITEMS[piece.id];
-      const maxD = def?.maxDurability || 1;
-      sumCur += Math.max(0, piece.durability ?? maxD);
+      const maxD = getEffectiveMaxDurability(def) || 1;
+      sumCur += Math.max(0, Math.min(maxD, piece.durability ?? maxD));
       sumMax += maxD;
     }
     return sumMax > 0 ? sumCur / sumMax : 0;
@@ -650,8 +714,9 @@ export class Inventory {
     return false;
   }
 
-  // Apply durability wear respecting Unbreaking (1..3)! Returns true if item broke.
+  // Apply durability wear respecting Unbreaking (1..3) and Dev Infinite Durability toggle! Returns true if item broke.
   damageItemStack(stack, amount = 1, isArmor = false) {
+    if (BALANCE_CONFIG.infiniteDurability) return false;
     if (!stack || stack.durability == null || amount <= 0) return false;
     const unb = getEnchantLevel(stack, 'unbreaking');
     let actualLoss = 0;
@@ -697,7 +762,7 @@ export class Inventory {
     const check = (st) => {
       if (!st || st.durability == null) return;
       if (getEnchantLevel(st, 'mending') <= 0) return;
-      const maxD = ITEMS[st.id]?.maxDurability || 0;
+      const maxD = getEffectiveMaxDurability(ITEMS[st.id]) || 0;
       if (maxD > 0 && st.durability < maxD) candidates.push({ st, maxD });
     };
     check(this.slots[this.selected]);
@@ -832,18 +897,18 @@ export class Inventory {
     return rem < count;
   }
 
-  remove(id, count = 1) {
+  remove(idOrTag, count = 1) {
     let rem = count;
     for (let i = 35; i >= 0 && rem > 0; i--) {
       const s = this.slots[i];
-      if (s && s.id === id) {
+      if (s && ingredientMatches(s.id, idOrTag)) {
         const take = Math.min(rem, s.count);
         s.count -= take;
         rem -= take;
         if (s.count <= 0) this.slots[i] = null;
       }
     }
-    if (rem > 0 && this.offhand && this.offhand.id === id) {
+    if (rem > 0 && this.offhand && ingredientMatches(this.offhand.id, idOrTag)) {
       const take = Math.min(rem, this.offhand.count);
       this.offhand.count -= take;
       rem -= take;
@@ -901,9 +966,10 @@ export class Inventory {
     const norm = (it) => {
       if (!it) return null;
       const def = getDef(it.id);
-      if (def?.maxDurability) {
-        if (it.durability == null || it.durability > def.maxDurability) {
-          it.durability = def.maxDurability;
+      const maxD = getEffectiveMaxDurability(def);
+      if (maxD > 0) {
+        if (it.durability == null || it.durability > maxD) {
+          it.durability = maxD;
         }
       }
       return it;

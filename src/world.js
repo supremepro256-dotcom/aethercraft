@@ -435,10 +435,12 @@ export class World {
           }
         }
 
-        // Surface flora (biome-authentic crops, reeds, desert bushes, witch wart, mushrooms, flowers)
+        // Surface flora & DetailNoise micro-variation (wildflower meadows, pink petals, boulders, reeds, mushrooms)
         if (surfY >= SEA_LEVEL && surfY < CHUNK_HEIGHT - 4) {
           const top = blocks[bIdx(lx, surfY, lz)];
           const fHash = hashCoords(this.seed, wx, wz, 411);
+          const dn = col.detailNoise || 0;
+          const isMeadowPatch = dn > 0.16;
           if (col.biomeId === BIOME.SWAMP && (top === B.GRASS || top === B.MUD)) {
             if (surfY <= SEA_LEVEL + 1 && fHash > 0.89 && fHash <= 0.94) {
               const sh = 2 + ((fHash * 100) | 0) % 2;
@@ -462,14 +464,23 @@ export class World {
               blocks[bIdx(lx, surfY + 1, lz)] = B.DEAD_BUSH;
             }
           } else if (top === B.GRASS && surfY > SEA_LEVEL + 1) {
-            if (col.biomeId === BIOME.SAKURA && fHash > 0.93) {
+            if (col.biomeId === BIOME.SAKURA && fHash > 0.945) {
               const bh = 3 + ((fHash * 100) | 0) % 4;
               for (let k = 1; k <= bh && surfY + k < CHUNK_HEIGHT - 2; k++) {
                 blocks[bIdx(lx, surfY + k, lz)] = B.BAMBOO;
               }
+            } else if (col.biomeId === BIOME.SAKURA && fHash > (isMeadowPatch ? 0.66 : 0.80) && fHash <= 0.91) {
+              blocks[bIdx(lx, surfY + 1, lz)] = B.PINK_PETALS;
             } else if (fHash > 0.996) {
               blocks[bIdx(lx, surfY + 1, lz)] = col.biomeId === BIOME.LAGOON ? B.MELON : B.PUMPKIN;
-            } else if (fHash > 0.80 && fHash <= 0.92) {
+            } else if (isMeadowPatch && fHash > 0.86 && fHash <= 0.945) {
+              // Lush DetailNoise wildflower meadows breaking biome repetition!
+              const fl = col.biomeId === BIOME.AUTUMN
+                ? (fHash > 0.91 ? B.FLOWER_YELLOW : B.MUSHROOM_GLOW)
+                : fHash > 0.918 ? B.FLOWER_BLUE
+                : fHash > 0.89 ? B.FLOWER_RED : B.FLOWER_YELLOW;
+              blocks[bIdx(lx, surfY + 1, lz)] = fl;
+            } else if (fHash > 0.78 && fHash <= 0.88) {
               blocks[bIdx(lx, surfY + 1, lz)] = B.TALL_GRASS;
             } else if (fHash > 0.955) {
               const fl = col.biomeId === BIOME.AUTUMN ? B.MUSHROOM_GLOW
@@ -478,7 +489,7 @@ export class World {
               blocks[bIdx(lx, surfY + 1, lz)] = fl;
             }
           } else if (top === B.SAND && surfY === SEA_LEVEL + 1 && fHash > 0.955 && col.biomeId !== BIOME.DESERT) {
-            // Wild coastal sugarcane along rivers & beaches
+            // Wild coastal sugarcane along rivers, ponds & beaches
             const sh = 2 + ((fHash * 100) | 0) % 2;
             for (let k = 1; k <= sh; k++) blocks[bIdx(lx, surfY + k, lz)] = B.SUGARCANE;
           } else if (top === B.BASALT && fHash > 0.985) {
@@ -488,10 +499,10 @@ export class World {
       }
     }
 
-    // 2. Cross-chunk Trees (sample tree anchors in a 1-chunk margin around this chunk so canopies never get sliced!)
+    // 2. Cross-chunk Trees & Natural Boulders (sample anchors in 1-chunk margin so canopies never get sliced!)
     this._stampTrees(cx, cz, blocks);
 
-    // 3. Cross-chunk Handcrafted Structures (Villages, Witch Huts, Mineshafts, Pyramids, etc.)
+    // 3. Cross-chunk Handcrafted Structures (Villages, Landmarks, Branching Mineshafts, Dungeons)
     this.structures.stampChunk(cx, cz, blocks, (wx, wy, wz, stType) => {
       const k = `${wx},${wy},${wz}`;
       if (!this.chests.has(k)) {
@@ -540,26 +551,8 @@ export class World {
     return ch;
   }
 
-  _stampCherryTree(setT, tx, baseY, tz, h, leanX, leanZ) {
-    // Authentic Minecraft Cherry Blossom Tree: forked angled boughs + lush multi-tiered pink petal clouds!
-    const splitY = Math.max(2, Math.floor(h * 0.52));
-    for (let y = 0; y <= splitY; y++) {
-      setT(tx, baseY + y, tz, B.SAKURA_LOG, true);
-    }
-    // Primary curved bough
-    const bx1 = tx + leanX * 2;
-    const bz1 = tz + leanZ;
-    for (let y = splitY; y < h; y++) {
-      const ox = y >= splitY + 1 ? leanX * Math.min(2, y - splitY) : 0;
-      const oz = y >= splitY + 2 ? leanZ : 0;
-      setT(tx + ox, baseY + y, tz + oz, B.SAKURA_LOG, true);
-    }
-    // Secondary counter-branch
-    const bx2 = tx - leanX;
-    const bz2 = tz - leanZ;
-    setT(bx2, baseY + splitY + 1, bz2, B.SAKURA_LOG, true);
-    setT(bx2 - leanX, baseY + splitY + 2, bz2, B.SAKURA_LOG, true);
-
+  _stampCherryTree(setT, tx, baseY, tz, h, leanX, leanZ, variant = 0, withBeeNest = false) {
+    // 3 Distinct Cherry Blossom Tree variants: 0=Classic Forked, 1=Grand Triple-Bough Ancient, 2=Compact Weeping Bonsai
     const stampPetalCloud = (cxT, cyT, czT, maxRad) => {
       for (let dy = -1; dy <= 2; dy++) {
         const rad = dy === 2 ? Math.max(1, maxRad - 2) : (dy === -1 ? maxRad - 1 : maxRad);
@@ -568,7 +561,6 @@ export class World {
             const d2 = dx * dx + dz * dz;
             if (d2 <= rad * rad + 1) {
               setT(cxT + dx, cyT + dy, czT + dz, B.SAKURA_LEAVES);
-              // Hanging blossom fringes along canopy perimeter
               if (dy === -1 && d2 >= (rad - 1) * (rad - 1) && ((cxT + dx + czT + dz) & 3) === 0) {
                 setT(cxT + dx, cyT - 2, czT + dz, B.SAKURA_LEAVES);
               }
@@ -577,8 +569,55 @@ export class World {
         }
       }
     };
+
+    if (variant === 1) {
+      // Grand Spreading Ancient Sakura (taller trunk + 3 sweeping blossom boughs!)
+      const tallH = h + 2;
+      const splitY = Math.max(3, Math.floor(tallH * 0.48));
+      for (let y = 0; y <= splitY; y++) setT(tx, baseY + y, tz, B.SAKURA_LOG, true);
+      for (let y = splitY; y < tallH; y++) {
+        const step = Math.min(2, y - splitY);
+        setT(tx + leanX * step, baseY + y, tz + leanZ * (step > 0 ? 1 : 0), B.SAKURA_LOG, true);
+      }
+      setT(tx - leanX, baseY + splitY + 1, tz - leanZ, B.SAKURA_LOG, true);
+      setT(tx - leanX * 2, baseY + splitY + 2, tz - leanZ, B.SAKURA_LOG, true);
+      setT(tx, baseY + splitY + 1, tz + leanZ * 2, B.SAKURA_LOG, true);
+      setT(tx, baseY + splitY + 2, tz + leanZ * 2, B.SAKURA_LOG, true);
+      stampPetalCloud(tx + leanX * 2, baseY + tallH, tz + leanZ, 3);
+      stampPetalCloud(tx - leanX * 2, baseY + splitY + 3, tz - leanZ, 3);
+      stampPetalCloud(tx, baseY + splitY + 3, tz + leanZ * 2, 2);
+      if (withBeeNest) setT(tx + leanX, baseY + splitY + 1, tz, B.BEE_NEST, true);
+      return;
+    }
+
+    if (variant === 2) {
+      // Compact Low Weeping Cherry Blossom (broad low canopy with extra trailing fringes)
+      const shortH = Math.max(4, h - 1);
+      for (let y = 0; y < shortH; y++) {
+        setT(tx + (y >= 2 ? leanX : 0), baseY + y, tz, B.SAKURA_LOG, true);
+      }
+      stampPetalCloud(tx + leanX, baseY + shortH, tz, 3);
+      if (withBeeNest) setT(tx + leanX, baseY + shortH - 2, tz + 1, B.BEE_NEST, true);
+      return;
+    }
+
+    // Variant 0: Classic Forked Minecraft Cherry Blossom
+    const splitY = Math.max(2, Math.floor(h * 0.52));
+    for (let y = 0; y <= splitY; y++) setT(tx, baseY + y, tz, B.SAKURA_LOG, true);
+    const bx1 = tx + leanX * 2;
+    const bz1 = tz + leanZ;
+    for (let y = splitY; y < h; y++) {
+      const ox = y >= splitY + 1 ? leanX * Math.min(2, y - splitY) : 0;
+      const oz = y >= splitY + 2 ? leanZ : 0;
+      setT(tx + ox, baseY + y, tz + oz, B.SAKURA_LOG, true);
+    }
+    const bx2 = tx - leanX;
+    const bz2 = tz - leanZ;
+    setT(bx2, baseY + splitY + 1, bz2, B.SAKURA_LOG, true);
+    setT(bx2 - leanX, baseY + splitY + 2, bz2, B.SAKURA_LOG, true);
     stampPetalCloud(bx1, baseY + h, bz1, 3);
     stampPetalCloud(bx2 - leanX, baseY + splitY + 3, bz2, 2);
+    if (withBeeNest) setT(tx + leanX, baseY + splitY, tz, B.BEE_NEST, true);
   }
 
   _stampTrees(cx, cz, blocks) {
@@ -591,7 +630,7 @@ export class World {
       if (wx < minX || wx > maxX || wz < minZ || wz > maxZ || wy < 1 || wy >= CHUNK_HEIGHT - 1) return;
       const idx = bIdx(wx - minX, wy, wz - minZ);
       const cur = blocks[idx];
-      if (overwrite || cur === B.AIR || cur === B.TALL_GRASS || cur === B.FLOWER_RED || cur === B.FLOWER_YELLOW || cur === B.FLOWER_BLUE || cur === B.DEAD_BUSH) {
+      if (overwrite || cur === B.AIR || cur === B.TALL_GRASS || cur === B.FLOWER_RED || cur === B.FLOWER_YELLOW || cur === B.FLOWER_BLUE || cur === B.DEAD_BUSH || cur === B.PINK_PETALS) {
         blocks[idx] = id;
       }
     };
@@ -607,7 +646,7 @@ export class World {
       if (lc.tx >= minX - 6 && lc.tx <= maxX + 6 && lc.tz >= minZ - 6 && lc.tz <= maxZ + 6) {
         const col = this.sampler.sampleColumn(lc.tx, lc.tz);
         if (col.height >= SEA_LEVEL + 1 && col.height < 74) {
-          this._stampCherryTree(setT, lc.tx, col.height + 1, lc.tz, lc.h, lc.lx, lc.lz);
+          this._stampCherryTree(setT, lc.tx, col.height + 1, lc.tz, lc.h, lc.lx, lc.lz, 0, true);
         }
       }
     }
@@ -628,11 +667,11 @@ export class World {
         // Keep spawn clearing open for unobstructed first view
         if (tx * tx + tz * tz < 90) continue;
 
-        // Keep Villages, Witch Huts & surface landmarks cleanly cleared of intersecting wild trees
+        // Keep Villages, Witch Huts & all biome landmarks cleanly cleared of intersecting wild trees
         let blockedByStruct = false;
         for (let si = 0; si < nearbyStructs.length; si++) {
           const st = nearbyStructs[si];
-          const clearR = (st.type === 'Frontier Village' || st.type === 'Oasis Sandstone Village') ? 25 : 9;
+          const clearR = st.clearRadius || Math.max(10, Math.min(34, (st.radius || 10) + 2));
           const sdx = tx - st.x, sdz = tz - st.z;
           if (sdx * sdx + sdz * sdz < clearR * clearR) {
             blockedByStruct = true;
@@ -643,69 +682,111 @@ export class World {
 
         const col = this.sampler.sampleColumn(tx, tz);
         if (col.height > 76) continue;
+
+        // Secondary DetailNoise natural stone boulders & outcrops (breaks flat biome stretches!)
+        const dn = col.detailNoise || 0;
+        const boulderRoll = hashCoords(this.seed, gx, gz, 719);
+        if (col.height >= SEA_LEVEL + 1 && !col.isOasis && !col.isPond && dn < -0.18 && boulderRoll > 0.915) {
+          const rockB = col.biomeId === BIOME.VOLCANIC ? B.BASALT
+            : col.biomeId === BIOME.DESERT ? B.SANDSTONE
+            : col.biomeId === BIOME.SAVANNA ? B.TERRACOTTA
+            : (col.biomeId === BIOME.SWAMP || col.biomeId === BIOME.LAGOON || col.biomeId === BIOME.HIGHLANDS) ? B.MOSS_STONE
+            : (boulderRoll > 0.96 ? B.GRANITE : B.ANDESITE);
+          const bRad = boulderRoll > 0.965 ? 2 : 1;
+          const by0 = col.height;
+          for (let dy = 0; dy <= bRad; dy++) {
+            const rr = dy === bRad ? Math.max(0, bRad - 1) : bRad;
+            for (let dx = -rr; dx <= rr; dx++) {
+              for (let dz = -rr; dz <= rr; dz++) {
+                if (dx * dx + dz * dz <= rr * rr + (dy === 0 ? 1 : 0)) {
+                  setT(tx + dx, by0 + dy, tz + dz, rockB, true);
+                }
+              }
+            }
+          }
+          continue;
+        }
+
         // Allow swamp cypresses to root right at bog waterline; other trees above sea level
         const minH = col.biomeId === BIOME.SWAMP ? SEA_LEVEL - 1 : SEA_LEVEL + 1;
         if (col.height < minH) continue;
 
         const prob = hashCoords(this.seed, gx, gz, 613);
         const isOasisPalm = col.biomeId === BIOME.DESERT && col.isOasisRim;
-        const density = isOasisPalm ? 0.42 : col.info.treeDensity * (cell * cell);
+        // DetailNoise modulates tree density into dense groves vs sunlit glades!
+        const groveFactor = 0.45 + Math.max(0, Math.min(1, (dn + 0.50) / 1.0)) * 1.15;
+        const density = isOasisPalm ? 0.42 : col.info.treeDensity * (cell * cell) * groveFactor;
         if (prob > density) continue;
 
         const baseY = col.height + 1;
         const varH = Math.floor(hashCoords(this.seed, gx, gz, 619) * 3);
+        const variant = Math.floor(hashCoords(this.seed, gx, gz, 691) * 3); // 3+ distinct canopy/height variants per wood type!
         let kind = isOasisPalm ? 'palm' : col.info.treeKind;
-        // Scatter scenic Cherry Blossom trees through Meadows as well as dense Sakura Groves!
-        if (kind === 'oak' && col.biomeId === BIOME.MEADOW && hashCoords(this.seed, gx, gz, 647) > 0.84) {
+        // Scatter scenic Cherry Blossom trees through Emerald Highlands as well as spacious Sakura Groves!
+        if (kind === 'oak' && col.biomeId === BIOME.HIGHLANDS && hashCoords(this.seed, gx, gz, 647) > 0.87) {
           kind = 'sakura';
         }
 
         if (kind === 'palm') {
-          // Graceful curving Desert Oasis Date Palm!
-          const h = 5 + varH;
+          const h = 5 + varH + (variant === 1 ? 2 : 0);
           const leanX = hashCoords(this.seed, gx, gz, 623) > 0.5 ? 1 : -1;
+          const leanZ = variant === 2 ? (hashCoords(this.seed, gx, gz, 627) > 0.5 ? 1 : -1) : 0;
           for (let y = 0; y < h; y++) {
             const ox = y >= 2 ? leanX * (y >= h - 1 ? 2 : 1) : 0;
-            setT(tx + ox, baseY + y, tz, B.JUNGLE_LOG, true);
+            const oz = y >= 3 ? leanZ : 0;
+            setT(tx + ox, baseY + y, tz + oz, B.JUNGLE_LOG, true);
           }
-          const topX = tx + leanX * 2;
-          const topY = baseY + h;
-          setT(topX, topY, tz, B.JUNGLE_LEAVES);
+          const topX = tx + leanX * 2, topZ = tz + leanZ, topY = baseY + h;
+          setT(topX, topY, topZ, B.JUNGLE_LEAVES);
           for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-            setT(topX + fx, topY, tz + fz, B.JUNGLE_LEAVES);
-            setT(topX + fx * 2, topY, tz + fz * 2, B.JUNGLE_LEAVES);
-            setT(topX + fx * 2, topY - 1, tz + fz * 2, B.JUNGLE_LEAVES);
+            setT(topX + fx, topY, topZ + fz, B.JUNGLE_LEAVES);
+            setT(topX + fx * 2, topY, topZ + fz * 2, B.JUNGLE_LEAVES);
+            setT(topX + fx * 2, topY - 1, topZ + fz * 2, B.JUNGLE_LEAVES);
             if (Math.abs(fx) + Math.abs(fz) === 1) {
-              setT(topX + fx * 3, topY - 1, tz + fz * 3, B.JUNGLE_LEAVES);
+              setT(topX + fx * 3, topY - 1, topZ + fz * 3, B.JUNGLE_LEAVES);
             }
           }
         } else if (kind === 'cactus') {
           if (col.isMesa) continue;
-          // Realistic Saguaro Desert Cactus with occasional classic side arm!
-          const ch = 3 + varH;
+          const ch = 3 + varH + (variant === 1 ? 1 : 0);
           for (let y = 0; y < ch; y++) setT(tx, baseY + y, tz, B.CACTUS, true);
-          if (ch >= 4 && hashCoords(this.seed, gx, gz, 629) > 0.48) {
+          if (variant === 0 && ch >= 4) {
             const armDir = hashCoords(this.seed, gx, gz, 633) > 0.5 ? 1 : -1;
             setT(tx + armDir, baseY + 2, tz, B.CACTUS, true);
             setT(tx + armDir, baseY + 3, tz, B.CACTUS, true);
+          } else if (variant === 1 && ch >= 4) {
+            setT(tx + 1, baseY + 1, tz, B.CACTUS, true);
+            setT(tx + 1, baseY + 2, tz, B.CACTUS, true);
+            setT(tx + 1, baseY + 3, tz, B.CACTUS, true);
+            setT(tx - 1, baseY + 2, tz, B.CACTUS, true);
+            setT(tx - 1, baseY + 3, tz, B.CACTUS, true);
+          } else if (variant === 2) {
+            setT(tx, baseY, tz + 1, B.CACTUS, true);
+            setT(tx, baseY + 1, tz + 1, B.CACTUS, true);
           }
         } else if (kind === 'swamp') {
-          // Wide-canopied Witchwood Swamp Cypress draped in hanging mossy Vines!
-          const h = 4 + varH;
-          for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.SWAMP_LOG, true);
-          for (let dy = -1; dy <= 1; dy++) {
-            const rad = dy === 1 ? 2 : 3;
-            for (let dx = -rad; dx <= rad; dx++) {
-              for (let dz = -rad; dz <= rad; dz++) {
-                if (Math.abs(dx) === rad && Math.abs(dz) === rad) continue;
-                setT(tx + dx, baseY + h + dy - 1, tz + dz, B.SWAMP_LEAVES);
-                // Drape hanging swamp vines down from canopy outer perimeter!
-                if (dy === -1 && (Math.abs(dx) === rad || Math.abs(dz) === rad)) {
-                  const vh = hashCoords(this.seed, tx + dx, tz + dz, 677);
-                  if (vh > 0.58) {
-                    const vLen = 1 + ((vh * 10) | 0) % 3;
-                    for (let vy = 1; vy <= vLen; vy++) {
-                      setT(tx + dx, baseY + h + dy - 1 - vy, tz + dz, B.VINE);
+          // 3 Witchwood Swamp Cypress variants (0=Wide Cypress, 1=Gnarled Leaning Willow, 2=Tall Twin-Tiered)
+          const h = (variant === 2 ? 6 : 4) + varH;
+          const lx = variant === 1 ? (hashCoords(this.seed, gx, gz, 673) > 0.5 ? 1 : -1) : 0;
+          for (let y = 0; y < h; y++) {
+            setT(tx + (y >= h - 2 ? lx : 0), baseY + y, tz, B.SWAMP_LOG, true);
+          }
+          const cxT = tx + lx;
+          const tiers = variant === 2 ? [h - 2, h] : [h];
+          for (const ty of tiers) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const rad = dy === 1 ? 2 : (variant === 1 ? 3 : 3);
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (Math.abs(dx) === rad && Math.abs(dz) === rad) continue;
+                  setT(cxT + dx, baseY + ty + dy - 1, tz + dz, B.SWAMP_LEAVES);
+                  if (dy === -1 && (Math.abs(dx) === rad || Math.abs(dz) === rad)) {
+                    const vh = hashCoords(this.seed, cxT + dx, tz + dz, 677);
+                    if (vh > (variant === 1 ? 0.45 : 0.58)) {
+                      const vLen = 1 + ((vh * 10) | 0) % (variant === 1 ? 4 : 3);
+                      for (let vy = 1; vy <= vLen; vy++) {
+                        setT(cxT + dx, baseY + ty + dy - 1 - vy, tz + dz, B.VINE);
+                      }
                     }
                   }
                 }
@@ -714,33 +795,71 @@ export class World {
           }
         } else if (kind === 'acacia') {
           if (col.isMesa) continue;
-          // Authentic diagonal-trunk flat-topped Savanna Acacia Tree!
-          const h = 5 + varH;
+          // 3 Savanna Acacia variants (0=Diagonal Classic, 1=Twin-Forked Umbrella, 2=Compact Windswept)
+          const h = (variant === 2 ? 4 : 5) + varH;
           const leanX = hashCoords(this.seed, gx, gz, 651) > 0.5 ? 1 : -1;
           for (let y = 0; y < h; y++) {
             const ox = y >= 2 ? leanX * Math.min(2, y - 1) : 0;
             setT(tx + ox, baseY + y, tz, B.ACACIA_LOG, true);
           }
-          const cxT = tx + leanX * 2;
-          for (let dy = 0; dy <= 1; dy++) {
-            const rad = dy === 0 ? 3 : 2;
-            for (let dx = -rad; dx <= rad; dx++) {
-              for (let dz = -rad; dz <= rad; dz++) {
-                if (dx * dx + dz * dz <= rad * rad + 1) {
-                  setT(cxT + dx, baseY + h + dy - 1, tz + dz, B.ACACIA_LEAVES);
+          const stampAcaciaCap = (cxT, cyT, czT, r0) => {
+            for (let dy = 0; dy <= 1; dy++) {
+              const rad = dy === 0 ? r0 : Math.max(1, r0 - 1);
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (dx * dx + dz * dz <= rad * rad + 1) setT(cxT + dx, cyT + dy, czT + dz, B.ACACIA_LEAVES);
                 }
               }
             }
+          };
+          stampAcaciaCap(tx + leanX * 2, baseY + h - 1, tz, variant === 2 ? 2 : 3);
+          if (variant === 1) {
+            setT(tx - leanX, baseY + h - 2, tz + 1, B.ACACIA_LOG, true);
+            setT(tx - leanX * 2, baseY + h - 1, tz + 2, B.ACACIA_LOG, true);
+            stampAcaciaCap(tx - leanX * 2, baseY + h, tz + 2, 2);
           }
         } else if (kind === 'spruce') {
-          const h = 6 + varH * 2;
-          for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.SPRUCE_LOG, true);
-          for (let y = 2; y <= h + 1; y++) {
-            const rad = y === h + 1 ? 0 : y >= h - 1 ? 1 : (y % 2 === 0 ? 2 : 1);
-            for (let dx = -rad; dx <= rad; dx++) {
-              for (let dz = -rad; dz <= rad; dz++) {
-                if (Math.abs(dx) === rad && Math.abs(dz) === rad && rad > 1) continue;
-                setT(tx + dx, baseY + y, tz + dz, B.SPRUCE_LEAVES);
+          // 3 Spruce variants (0=Classic Layered Pine, 1=Tall 2x2 Old-Growth Giant, 2=Matchstick Boreal)
+          if (variant === 1 && baseY < 60) {
+            const h = 10 + varH * 2;
+            for (let y = 0; y < h; y++) {
+              setT(tx, baseY + y, tz, B.SPRUCE_LOG, true);
+              setT(tx + 1, baseY + y, tz, B.SPRUCE_LOG, true);
+              setT(tx, baseY + y, tz + 1, B.SPRUCE_LOG, true);
+              setT(tx + 1, baseY + y, tz + 1, B.SPRUCE_LOG, true);
+            }
+            for (let y = 3; y <= h + 2; y++) {
+              const prog = (y - 3) / (h - 1);
+              const rad = y >= h + 1 ? 1 : (prog > 0.7 ? 2 : (y % 2 === 0 ? 3 : 2));
+              for (let dx = -rad; dx <= rad + 1; dx++) {
+                for (let dz = -rad; dz <= rad + 1; dz++) {
+                  const d2 = (dx - 0.5) * (dx - 0.5) + (dz - 0.5) * (dz - 0.5);
+                  if (d2 <= (rad + 0.4) * (rad + 0.4)) setT(tx + dx, baseY + y, tz + dz, B.SPRUCE_LEAVES);
+                }
+              }
+            }
+          } else if (variant === 2) {
+            const h = 7 + varH;
+            for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.SPRUCE_LOG, true);
+            for (let dy = -1; dy <= 2; dy++) {
+              const rad = dy === 2 ? 0 : (dy === 1 ? 1 : 2);
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && rad > 1) continue;
+                  setT(tx + dx, baseY + h + dy, tz + dz, B.SPRUCE_LEAVES);
+                }
+              }
+            }
+          } else {
+            const h = 6 + varH * 2;
+            for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.SPRUCE_LOG, true);
+            for (let y = 2; y <= h + 1; y++) {
+              const rad = y === h + 1 ? 0 : y >= h - 1 ? 1 : (y % 2 === 0 ? 2 : 1);
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && rad > 1) continue;
+                  setT(tx + dx, baseY + y, tz + dz, B.SPRUCE_LEAVES);
+                }
               }
             }
           }
@@ -748,34 +867,111 @@ export class World {
           const h = 5 + varH;
           const leanX = hashCoords(this.seed, gx, gz, 631) > 0.5 ? 1 : -1;
           const leanZ = hashCoords(this.seed, gx, gz, 637) > 0.5 ? 1 : -1;
-          this._stampCherryTree(setT, tx, baseY, tz, h, leanX, leanZ);
+          const hasNest = hashCoords(this.seed, gx, gz, 683) > 0.86;
+          this._stampCherryTree(setT, tx, baseY, tz, h, leanX, leanZ, variant, hasNest);
         } else if (kind === 'jungle') {
-          const h = 7 + varH * 2;
-          for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.JUNGLE_LOG, true);
-          for (let dy = -1; dy <= 1; dy++) {
-            const rad = dy === 1 ? 2 : 3;
-            for (let dx = -rad; dx <= rad; dx++) {
-              for (let dz = -rad; dz <= rad; dz++) {
-                if (dx * dx + dz * dz <= rad * rad + 1) {
-                  setT(tx + dx, baseY + h + dy, tz + dz, B.JUNGLE_LEAVES);
+          // 3 Jungle variants (0=Tall Vine Canopy, 1=2x2 Rainforest Emergent, 2=Compact Jungle Bush)
+          if (variant === 1 && baseY < 58) {
+            const h = 11 + varH * 2;
+            for (let y = 0; y < h; y++) {
+              setT(tx, baseY + y, tz, B.JUNGLE_LOG, true);
+              setT(tx + 1, baseY + y, tz, B.JUNGLE_LOG, true);
+              setT(tx, baseY + y, tz + 1, B.JUNGLE_LOG, true);
+              setT(tx + 1, baseY + y, tz + 1, B.JUNGLE_LOG, true);
+            }
+            for (let dy = -1; dy <= 1; dy++) {
+              const rad = dy === 1 ? 3 : 4;
+              for (let dx = -rad; dx <= rad + 1; dx++) {
+                for (let dz = -rad; dz <= rad + 1; dz++) {
+                  const d2 = (dx - 0.5) * (dx - 0.5) + (dz - 0.5) * (dz - 0.5);
+                  if (d2 <= (rad + 0.5) * (rad + 0.5)) {
+                    setT(tx + dx, baseY + h + dy, tz + dz, B.JUNGLE_LEAVES);
+                    if (dy === -1 && d2 >= (rad - 0.5) * (rad - 0.5) && hashCoords(this.seed, tx + dx, tz + dz, 689) > 0.65) {
+                      for (let vy = 1; vy <= 4; vy++) setT(tx + dx, baseY + h - 1 - vy, tz + dz, B.VINE);
+                    }
+                  }
+                }
+              }
+            }
+          } else if (variant === 2) {
+            setT(tx, baseY, tz, B.JUNGLE_LOG, true);
+            setT(tx, baseY + 1, tz, B.JUNGLE_LOG, true);
+            for (let dy = 0; dy <= 1; dy++) {
+              const rad = dy === 0 ? 2 : 1;
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (dx * dx + dz * dz <= rad * rad + 1) setT(tx + dx, baseY + 1 + dy, tz + dz, B.JUNGLE_LEAVES);
+                }
+              }
+            }
+          } else {
+            const h = 7 + varH * 2;
+            for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, B.JUNGLE_LOG, true);
+            for (let dy = -1; dy <= 1; dy++) {
+              const rad = dy === 1 ? 2 : 3;
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (dx * dx + dz * dz <= rad * rad + 1) {
+                    setT(tx + dx, baseY + h + dy, tz + dz, B.JUNGLE_LEAVES);
+                    if (dy === -1 && (Math.abs(dx) === rad || Math.abs(dz) === rad) && hashCoords(this.seed, tx + dx, tz + dz, 687) > 0.72) {
+                      for (let vy = 1; vy <= 3; vy++) setT(tx + dx, baseY + h - 1 - vy, tz + dz, B.VINE);
+                    }
+                  }
                 }
               }
             }
           }
         } else if (kind === 'oak' || kind === 'autumn') {
-          const isBirch = hashCoords(this.seed, gx, gz, 641) > 0.65;
+          const isBirch = hashCoords(this.seed, gx, gz, 641) > (kind === 'autumn' ? 0.52 : 0.65);
           const logB = isBirch ? B.BIRCH_LOG : B.OAK_LOG;
           const leafB = kind === 'autumn' ? B.AUTUMN_LEAVES : (isBirch ? B.BIRCH_LEAVES : B.OAK_LEAVES);
-          const h = 4 + varH;
-          for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, logB, true);
-          for (let dy = -1; dy <= 2; dy++) {
-            const rad = dy === 2 ? 1 : 2;
-            for (let dx = -rad; dx <= rad; dx++) {
-              for (let dz = -rad; dz <= rad; dz++) {
-                if (Math.abs(dx) === rad && Math.abs(dz) === rad && (dy >= 1 || hashCoords(this.seed, tx + dx, tz + dz, dy + 9) > 0.5)) continue;
-                setT(tx + dx, baseY + h + dy - 1, tz + dz, leafB);
+          const hasNest = !isBirch && hashCoords(this.seed, gx, gz, 685) > 0.90;
+
+          if (variant === 1) {
+            // Tall Great Oak / Slender High Birch (height 7-9, branching wide crown)
+            const h = 7 + varH;
+            for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, logB, true);
+            if (!isBirch) {
+              setT(tx + 1, baseY + h - 3, tz, logB, true);
+              setT(tx - 1, baseY + h - 2, tz + 1, logB, true);
+            }
+            const maxR = isBirch ? 2 : 3;
+            for (let dy = -2; dy <= 2; dy++) {
+              const rad = dy === 2 ? 1 : (dy === 1 || dy === -2 ? maxR - 1 : maxR);
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (dx * dx + dz * dz <= rad * rad + 1) setT(tx + dx, baseY + h + dy - 1, tz + dz, leafB);
+                }
               }
             }
+            if (hasNest) setT(tx + 1, baseY + h - 4, tz, B.BEE_NEST, true);
+          } else if (variant === 2) {
+            // Compact Bushy Oak / Young Birch (height 3-4, wide low foliage)
+            const h = 3 + (varH % 2);
+            for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, logB, true);
+            for (let dy = 0; dy <= 2; dy++) {
+              const rad = dy === 2 ? 1 : 2;
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && dy > 0) continue;
+                  setT(tx + dx, baseY + h + dy - 1, tz + dz, leafB);
+                }
+              }
+            }
+          } else {
+            // Classic Oak / Birch (height 4-6)
+            const h = 4 + varH;
+            for (let y = 0; y < h; y++) setT(tx, baseY + y, tz, logB, true);
+            for (let dy = -1; dy <= 2; dy++) {
+              const rad = dy === 2 ? 1 : 2;
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && (dy >= 1 || hashCoords(this.seed, tx + dx, tz + dz, dy + 9) > 0.5)) continue;
+                  setT(tx + dx, baseY + h + dy - 1, tz + dz, leafB);
+                }
+              }
+            }
+            if (hasNest) setT(tx + 1, baseY + h - 2, tz, B.BEE_NEST, true);
           }
         }
       }
@@ -1725,15 +1921,16 @@ export class World {
           }
 
           if (def.render === RENDER.PAD) {
-            // Flat floating Swamp Lily Pad right atop water surface (double-sided alpha-tested cutout pass)
+            // Flat pad: Lily Pad floats slightly above water surface; Pressure Plate / Carpet / Pink Petals sit cleanly on floor!
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
-            const py = y - 0.08;
-            const p0 = [wx + 0.06, py, wz + 0.06], p1 = [wx + 0.06, py, wz + 0.94];
-            const p2 = [wx + 0.94, py, wz + 0.94], p3 = [wx + 0.94, py, wz + 0.06];
+            const py = id === B.LILY_PAD ? (y - 0.08) : (y + 0.05);
+            const inset = id === B.PRESSURE_PLATE ? 0.12 : (id === B.CARPET_RED ? 0.0 : 0.06);
+            const p0 = [wx + inset, py, wz + inset], p1 = [wx + inset, py, wz + 1 - inset];
+            const p2 = [wx + 1 - inset, py, wz + 1 - inset], p3 = [wx + 1 - inset, py, wz + inset];
             pushQuad(cutout, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
             continue;
           }

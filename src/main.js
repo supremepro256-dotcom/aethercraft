@@ -241,8 +241,10 @@ export class AethercraftGame {
         this.ui.showToast('AETHERCRAFT Installed — Launch Fullscreen from Home Screen!');
       }
     });
-    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && !window.location.pathname.includes('/dist/') && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg && reg.update) reg.update().catch(() => {});
+      }).catch(() => {});
     }
   }
 

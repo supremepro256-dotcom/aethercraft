@@ -5,7 +5,8 @@
 
 import {
   B, BLOCKS, ITEM, ITEMS, TEX, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
-  getDef, isShieldItem, isItemEnchanted, getEnchantGlintColor,
+  BALANCE_CONFIG, getDef, isShieldItem, isBedBlock, isTorchBlock,
+  isItemEnchanted, getEnchantGlintColor,
 } from './constants.js';
 import { BIOME } from './biomes.js';
 import { STRUCT_TYPE } from './structures.js';
@@ -16,6 +17,90 @@ import {
   CRACK_VERT, CRACK_FRAG,
   BRIGHT_FRAG, BLUR_FRAG, COMPOSITE_FRAG,
 } from './shaders.js';
+
+// Shared symmetric viewmodel specification used identically by BOTH Right Hand (side=+1) and Left Hand (side=-1).
+// Left-hand mirrors ONLY X offset (offset[0] * side) and Y/Z rotation (rotation[1] * side, rotation[2] * side).
+export function getViewmodelSpec(itemId) {
+  const def = itemId != null ? getDef(itemId) : null;
+  if (!def) {
+    return {
+      category: 'FLAT_ITEM',
+      meshType: 'hand',
+      scale: [1, 1, 1],
+      offset: [0.56, -0.44, -0.98],
+      rotation: [-0.25, -0.42, 0.24],
+    };
+  }
+  if (isBedBlock(itemId)) {
+    return {
+      category: 'BED',
+      meshType: 'bed',
+      scale: [1, 1, 1],
+      offset: [0.54, -0.46, -1.04],
+      rotation: [0.24, -0.56, 0.08],
+    };
+  }
+  if (isTorchBlock(itemId) || itemId === B.LANTERN) {
+    return {
+      category: 'TORCH',
+      meshType: itemId === B.LANTERN ? 'lantern' : 'torch',
+      scale: [1, 1, 1],
+      offset: [0.54, -0.42, -0.98],
+      rotation: [0.16, -0.46, 0.14],
+    };
+  }
+  if (isShieldItem(itemId)) {
+    return {
+      category: 'SHIELD',
+      meshType: 'shield',
+      scale: [1, 1, 1],
+      offset: [0.56, -0.38, -0.94],
+      rotation: [0.0, -0.52, 0.08],
+      blockOffset: [0.26, -0.19, -0.78],
+      blockRotation: [0.0, -0.22, 0.05],
+    };
+  }
+  if (def.isBlock) {
+    return {
+      category: 'BLOCK',
+      meshType: 'block',
+      scale: [1, 1, 1],
+      offset: [0.56, -0.46, -1.05],
+      rotation: [0.22, -0.58, 0.0],
+    };
+  }
+  if (def.toolType === 'crossbow') {
+    return {
+      category: 'TOOL',
+      meshType: 'crossbow',
+      scale: [1, 1, 1],
+      offset: [0.38, -0.36, -0.82],
+      rotation: [0.0, -0.12, 0.0],
+    };
+  }
+  if (
+    def.toolType ||
+    def.special === 'scanner' || def.special === 'excavator' || def.special === 'flint_steel' ||
+    def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket' ||
+    def.special === 'saddle' || def.special === 'boat'
+  ) {
+    return {
+      category: 'TOOL',
+      meshType: def.toolType || def.special,
+      scale: [1, 1, 1],
+      offset: [0.56, -0.44, -0.98],
+      rotation: [-0.25, -0.42, 0.24],
+    };
+  }
+  return {
+    category: 'FLAT_ITEM',
+    meshType: (def.special === 'xp_bottle' || def.potionEffect) ? 'potion'
+      : (itemId === ITEM.ENCHANTED_BOOK ? 'book' : 'flat'),
+    scale: [1, 1, 1],
+    offset: [0.56, -0.44, -0.98],
+    rotation: [-0.20, -0.44, 0.20],
+  };
+}
 
 // ---- Minimal Fast Mat4 Library (column-major Float32Array) ----
 export const M4 = {
@@ -486,7 +571,7 @@ export class Renderer {
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
     gl.bindVertexArray(null);
 
-    // Viewmodel textured cube buffer (updated dynamically when held block changes)
+    // Viewmodel textured cube buffers (separate Right/Left hand caches so both hands render textured blocks identically!)
     this.vmVao = gl.createVertexArray();
     gl.bindVertexArray(this.vmVao);
     this.vmVbo = gl.createBuffer();
@@ -499,6 +584,21 @@ export class Renderer {
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
     gl.bindVertexArray(null);
     this._vmCachedBlock = -1;
+
+    this.vmVaoL = gl.createVertexArray();
+    gl.bindVertexArray(this.vmVaoL);
+    this.vmVboL = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vmVboL);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+    this._vmCachedBlockL = -1;
+    this.getViewmodelSpec = getViewmodelSpec;
+    this._lastViewmodelDebug = { right: null, left: null };
 
     // 10-stage progressive mining crack cube VAO (pos3 + uv2)
     this.crackVao = gl.createVertexArray();
@@ -783,7 +883,9 @@ export class Renderer {
     const map = {
       [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.FARMLAND]: [0.34, 0.21, 0.12],
       [B.STONE]: [0.55, 0.57, 0.60], [B.SAND]: [0.88, 0.80, 0.58], [B.OAK_LOG]: [0.48, 0.34, 0.20],
-      [B.OAK_PLANKS]: [0.68, 0.50, 0.30], [B.OAK_STAIRS]: [0.68, 0.50, 0.30], [B.COBBLE_STAIRS]: [0.52, 0.54, 0.56],
+      [B.OAK_PLANKS]: [0.68, 0.50, 0.30], [B.SPRUCE_PLANKS]: [0.42, 0.29, 0.18], [B.BIRCH_PLANKS]: [0.84, 0.78, 0.56],
+      [B.CHERRY_PLANKS]: [0.90, 0.66, 0.72], [B.JUNGLE_PLANKS]: [0.68, 0.47, 0.36], [B.WITCHWOOD_PLANKS]: [0.38, 0.32, 0.42],
+      [B.ACACIA_PLANKS]: [0.74, 0.39, 0.20], [B.OAK_STAIRS]: [0.68, 0.50, 0.30], [B.COBBLE_STAIRS]: [0.52, 0.54, 0.56],
       [B.STONE_BRICK_STAIRS]: [0.58, 0.60, 0.63], [B.SAKURA_LEAVES]: [0.96, 0.64, 0.78], [B.CHERRY_SAPLING]: [0.98, 0.68, 0.82],
       [B.AUTUMN_LEAVES]: [0.88, 0.44, 0.16], [B.SNOW_BLOCK]: [0.94, 0.97, 1.0], [B.AMETHYST_BLOCK]: [0.76, 0.42, 0.98],
       [B.GOLD_BLOCK]: [0.98, 0.80, 0.24], [B.DIAMOND_ORE]: [0.35, 0.92, 0.95], [B.TNT]: [0.86, 0.22, 0.18],
@@ -792,6 +894,8 @@ export class Renderer {
       [B.MELON_STEM]: [0.44, 0.72, 0.24], [B.WOOL_PINK]: [0.96, 0.62, 0.76], [B.BED_FOOT]: [0.82, 0.20, 0.22],
       [B.BED_HEAD]: [0.92, 0.88, 0.86], [B.FIRE]: [1.0, 0.56, 0.12], [B.ENCHANT_TABLE]: [0.16, 0.12, 0.26],
       [B.NETHERRACK]: [0.58, 0.22, 0.20], [B.END_STONE]: [0.88, 0.86, 0.62], [B.PURPUR]: [0.70, 0.48, 0.74],
+      [B.PRESSURE_PLATE]: [0.60, 0.62, 0.65], [B.LEVER]: [0.52, 0.46, 0.38], [B.TRAPDOOR]: [0.58, 0.42, 0.24],
+      [B.CARPET_RED]: [0.78, 0.18, 0.20], [B.BEE_NEST]: [0.86, 0.66, 0.24], [B.PINK_PETALS]: [0.98, 0.72, 0.84],
     };
     return map[id] || [0.62, 0.62, 0.66];
   }
@@ -807,9 +911,9 @@ export class Renderer {
       fish:     { name: 'Tropical Reef Fish', hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
       villager: { name: 'Village Farmer',     hp: 20, hostile: false, radius: 0.54, height: 1.92, color: [0.58, 0.40, 0.24] },
       witch:    { name: 'Swamp Witch',        hp: 24, hostile: true,  radius: 0.56, height: 1.98, color: [0.34, 0.18, 0.48] },
-      zombie:   { name: 'Cave Zombie',        hp: 18, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
-      spider:   { name: 'Cave Spider',        hp: 12, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
-      skeleton: { name: 'Skeleton Archer',    hp: 16, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+      zombie:   { name: 'Cave Zombie',        hp: 20, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
+      spider:   { name: 'Cave Spider',        hp: 14, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
+      skeleton: { name: 'Skeleton Archer',    hp: 18, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
       creeper:  { name: 'Creeper',            hp: 20, hostile: true,  radius: 0.54, height: 1.72, color: [0.24, 0.72, 0.22] },
     };
     const sp = specs[kind] || specs.sheep;
@@ -872,6 +976,7 @@ export class Renderer {
       walkTimer: 2 + Math.random() * 4,
       moving: true,
       hurtTimer: 0,
+      cactusCooldown: 0,
       fleeTimer: 0,
       attackCooldown: 0,
       color: sp.color,
@@ -1024,6 +1129,18 @@ export class Renderer {
               homeZ: st.z,
             }));
           }
+        } else if (st.type === STRUCT_TYPE.PILLAGER_OUTPOST) {
+          let pCount = 0;
+          for (const e of this.entities) {
+            if ((e.kind === 'skeleton' || e.kind === 'zombie') && Math.hypot(e.x - st.x, e.z - st.z) < 24) pCount++;
+          }
+          if (pCount < 2) {
+            const ang = pCount * 2.4 + 0.6;
+            const px = Math.floor(st.x + Math.cos(ang) * 7) + 0.5;
+            const pz = Math.floor(st.z + Math.sin(ang) * 7) + 0.5;
+            const py = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(px), Math.floor(pz)).height + 1);
+            this.entities.push(this._makeMob('skeleton', px, py, pz, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
+          }
         }
       }
     }
@@ -1100,7 +1217,7 @@ export class Renderer {
     };
     const lerpAngle = (cur, target, alpha) => cur + wrapAngle(target - cur) * Math.min(1, Math.max(0, alpha));
     const isSolid = (bx, by, bz) => Boolean(BLOCKS[world.getBlock(bx, by, bz)]?.solid);
-    const isHazard = (b) => b === B.WATER || b === B.LAVA;
+    const isHazard = (b) => b === B.WATER || b === B.LAVA || b === B.CACTUS;
     const isBodyBlocked = (wx, wy, wz, rad, h) => {
       const y0 = Math.floor(wy + 0.12);
       const y1 = Math.floor(wy + Math.min(h - 0.14, 1.05));
@@ -1125,6 +1242,7 @@ export class Renderer {
           continue;
         }
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+        if (e.cactusCooldown > 0) e.cactusCooldown = Math.max(0, e.cactusCooldown - mdt);
         if (e.rider) continue;
         if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
         if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
@@ -1248,7 +1366,7 @@ export class Renderer {
               }
               if (e.fuseTimer >= 1.5) {
                 if (player?.explodeAt) {
-                  player.explodeAt(e.x, e.y + 0.5, e.z, 3.2, 13, 'explosion');
+                  player.explodeAt(e.x, e.y + 0.5, e.z, 3.2, 14, 'explosion');
                 }
                 e.hp = 0;
                 this.entities.splice(i, 1);
@@ -1307,7 +1425,7 @@ export class Renderer {
                     vx: dx3 * invD * spd + (Math.random() - 0.5) * 0.9,
                     vy: aimVy + (Math.random() - 0.5) * 0.45,
                     vz: dz3 * invD * spd + (Math.random() - 0.5) * 0.9,
-                    damage: 4,
+                    damage: 5,
                     piercingLeft: 0,
                     retrievable: false,
                     age: 0,
@@ -1340,9 +1458,9 @@ export class Renderer {
                   const atkPos = { x: e.x, y: mobChestY, z: e.z };
                   if (isWitch) {
                     this.spawnHitParticles(playerPos[0], playerTorsoY, playerPos[2], [0.76, 0.26, 0.98], 14);
-                    player.takeDamage(3, 'magic', atkPos);
+                    player.takeDamage(4, 'magic', atkPos);
                   } else {
-                    player.takeDamage(e.kind === 'zombie' ? 3 : 2, 'melee', atkPos);
+                    player.takeDamage(e.kind === 'zombie' ? 4 : 3, 'melee', atkPos);
                   }
                 }
               }
@@ -1539,6 +1657,42 @@ export class Renderer {
 
           if (isSolid(Math.floor(e.x), Math.floor(e.y + 0.05), Math.floor(e.z)) && !isSolid(Math.floor(e.x), Math.floor(e.y + 1.05), Math.floor(e.z))) {
             e.y += mdt * 8.0;
+          }
+
+          // Reliable Cactus Contact Damage for Mobs (expanded contact box so horizontal pushback never skips it!)
+          if (e.cactusCooldown <= 0) {
+            const cRad = physR + 0.14;
+            const cMinX = Math.floor(e.x - cRad), cMaxX = Math.floor(e.x + cRad);
+            const cMinY = Math.floor(e.y - 0.08), cMaxY = Math.floor(e.y + e.height);
+            const cMinZ = Math.floor(e.z - cRad), cMaxZ = Math.floor(e.z + cRad);
+            let hitCactus = null;
+            for (let cy = cMinY; cy <= cMaxY && !hitCactus; cy++) {
+              for (let cz = cMinZ; cz <= cMaxZ && !hitCactus; cz++) {
+                for (let cx = cMinX; cx <= cMaxX && !hitCactus; cx++) {
+                  if (world.getBlock(cx, cy, cz) === B.CACTUS) {
+                    hitCactus = { x: cx + 0.5, y: cy + 0.5, z: cz + 0.5 };
+                  }
+                }
+              }
+            }
+            if (hitCactus) {
+              const cDmg = Math.max(0.5, (BALANCE_CONFIG.cactusDamage || 2.0) * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
+              e.hp = Math.max(0, e.hp - cDmg);
+              e.cactusCooldown = BALANCE_CONFIG.cactusCooldown || 0.6;
+              e.hurtTimer = 0.34;
+              const kdx = e.x - hitCactus.x;
+              const kdz = e.z - hitCactus.z;
+              const klen = Math.hypot(kdx, kdz) || 1;
+              e.vx = (kdx / klen) * 5.2;
+              e.vz = (kdz / klen) * 5.2;
+              e.vy = Math.max(e.vy, 3.2);
+              if (!e.hostile) e.fleeTimer = 2.5;
+              this.spawnHitParticles(e.x, e.y + (e.height || 1.0) * 0.5, e.z, [0.96, 0.24, 0.20], 8);
+              if (e.hp <= 0) {
+                this.entities.splice(i, 1);
+                continue;
+              }
+            }
           }
 
           if (Math.abs(e.y - e.visualY) > 2.5) e.visualY = e.y;
@@ -2810,9 +2964,13 @@ export class Renderer {
 
           if (oDef?.isBlock) {
             const bc = this._blockApproxColor(offhandItem.id);
-            if (oDef.id === B.TORCH) {
+            if (isTorchBlock(oDef.id)) {
               pPart(verts, lx, lyH + 0.12, lzH + 0.06, 0.07, 0.36, 0.07, [0.55, 0.36, 0.18]);
               pPart(emVerts, lx, lyH + 0.32, lzH + 0.06, 0.11, 0.11, 0.11, [1.0, 0.78, 0.24]);
+            } else if (isBedBlock(oDef.id)) {
+              pPart(verts, lx, lyH + 0.05, lzH + 0.08, 0.18, 0.08, 0.32, [0.56, 0.38, 0.20], -0.35);
+              pPart(verts, lx, lyH + 0.11, lzH + 0.12, 0.18, 0.06, 0.21, [0.82, 0.16, 0.18], -0.35);
+              pPart(verts, lx, lyH + 0.11, lzH - 0.03, 0.18, 0.07, 0.10, [0.96, 0.95, 0.93], -0.35);
             } else {
               pPart(verts, lx, lyH + 0.05, lzH + 0.08, 0.22, 0.22, 0.22, bc, -0.4);
             }
@@ -2872,9 +3030,13 @@ export class Renderer {
 
         if (hDef?.isBlock) {
           const bc = this._blockApproxColor(heldItem.id);
-          if (hDef.id === B.TORCH) {
+          if (isTorchBlock(hDef.id)) {
             pPart(verts, hx, hyH + 0.12, hzH + 0.06, 0.07, 0.36, 0.07, [0.55, 0.36, 0.18]);
             pPart(emVerts, hx, hyH + 0.32, hzH + 0.06, 0.11, 0.11, 0.11, [1.0, 0.78, 0.24]);
+          } else if (isBedBlock(hDef.id)) {
+            pPart(verts, hx, hyH + 0.05, hzH + 0.08, 0.18, 0.08, 0.32, [0.56, 0.38, 0.20], 0.35);
+            pPart(verts, hx, hyH + 0.11, hzH + 0.12, 0.18, 0.06, 0.21, [0.82, 0.16, 0.18], 0.35);
+            pPart(verts, hx, hyH + 0.11, hzH - 0.03, 0.18, 0.07, 0.10, [0.96, 0.95, 0.93], 0.35);
           } else {
             pPart(verts, hx, hyH + 0.05, hzH + 0.08, 0.22, 0.22, 0.22, bc, 0.4);
           }
@@ -3009,6 +3171,213 @@ export class Renderer {
     gl.bindVertexArray(null);
   }
 
+  computeViewmodelTransform(itemId, side = 1, state = {}) {
+    const spec = getViewmodelSpec(itemId);
+    const s = side < 0 ? -1 : 1;
+    const sw = s > 0 ? Math.sin((state.swingProg || 0) * Math.PI) : 0;
+    const walkBob = state.walkBob || 0;
+    const crouchOffset = state.crouchOffset || 0;
+    const bobX = Math.cos(walkBob) * 0.028;
+    const bobY = Math.abs(Math.sin(walkBob)) * 0.032 + crouchOffset * 0.14;
+    const blocking = Boolean(state.shieldBlocking && spec.category === 'SHIELD');
+    const off = blocking && spec.blockOffset ? spec.blockOffset : spec.offset;
+    const rot = blocking && spec.blockRotation ? spec.blockRotation : spec.rotation;
+    const bobScale = blocking ? 0.38 : 1.0;
+
+    let tx, ty, tz, rx, ry, rz;
+    if (spec.category === 'BLOCK' || spec.category === 'BED') {
+      tx = (off[0] + bobX * bobScale - sw * 0.24) * s;
+      ty = off[1] - bobY * bobScale + sw * 0.12;
+      tz = off[2] - sw * 0.22;
+      ry = (rot[1] - sw * 0.45) * s;
+      rz = rot[2] * s;
+      rx = rot[0] + sw * 0.72;
+    } else if (spec.meshType === 'crossbow') {
+      tx = (off[0] + bobX * bobScale) * s;
+      ty = off[1] - bobY * bobScale + sw * 0.08;
+      tz = off[2] - sw * 0.14;
+      ry = rot[1] * s;
+      rz = rot[2] * s;
+      rx = rot[0];
+    } else if (spec.category === 'SHIELD') {
+      tx = (off[0] + bobX * bobScale) * s;
+      ty = off[1] - bobY * bobScale;
+      tz = off[2];
+      ry = rot[1] * s;
+      rz = rot[2] * s;
+      rx = rot[0];
+    } else {
+      tx = (off[0] + bobX * bobScale - sw * 0.28) * s;
+      ty = off[1] - bobY * bobScale + sw * 0.14;
+      tz = off[2] - sw * 0.25;
+      ry = (rot[1] - sw * 0.35) * s;
+      rz = (rot[2] + sw * 0.45) * s;
+      rx = rot[0] - sw * 0.85;
+    }
+
+    let model = M4.identity(M4.create());
+    model = M4.translate(model, model, tx, ty, tz);
+    model = M4.rotateY(model, model, ry);
+    model = M4.rotateZ(model, model, rz);
+    model = M4.rotateX(model, model, rx);
+    model = M4.scale(model, model, spec.scale[0], spec.scale[1], spec.scale[2]);
+
+    return {
+      spec,
+      side: s,
+      model,
+      translation: [tx, ty, tz],
+      rotation: [rx, ry, rz],
+      scale: [...spec.scale],
+    };
+  }
+
+  _buildViewmodelParts(item, spec, state = {}) {
+    const def = item ? getDef(item.id) : null;
+    const hexToRgb = (hex) => {
+      const n = parseInt((hex || '#d8dee9').slice(1), 16);
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
+    const parts = [];
+    const mt = spec.meshType;
+
+    if (mt === 'bed') {
+      // Sculpted 3D Cozy Red Bed (wood frame, 4 legs, crimson quilt, crisp white pillow)
+      parts.push({ pos: [0, -0.06, 0], scale: [0.34, 0.11, 0.56], col: [0.56, 0.38, 0.20] });
+      parts.push({ pos: [-0.14, -0.14, -0.24], scale: [0.055, 0.09, 0.055], col: [0.46, 0.30, 0.15] });
+      parts.push({ pos: [0.14, -0.14, -0.24], scale: [0.055, 0.09, 0.055], col: [0.46, 0.30, 0.15] });
+      parts.push({ pos: [-0.14, -0.14, 0.24], scale: [0.055, 0.09, 0.055], col: [0.46, 0.30, 0.15] });
+      parts.push({ pos: [0.14, -0.14, 0.24], scale: [0.055, 0.09, 0.055], col: [0.46, 0.30, 0.15] });
+      parts.push({ pos: [0, 0.025, 0.08], scale: [0.34, 0.095, 0.39], col: [0.82, 0.16, 0.18] });
+      parts.push({ pos: [0, 0.03, -0.105], scale: [0.345, 0.098, 0.035], col: [0.94, 0.90, 0.86] });
+      parts.push({ pos: [0, 0.035, -0.19], scale: [0.33, 0.105, 0.17], col: [0.96, 0.95, 0.93] });
+    } else if (mt === 'torch') {
+      parts.push({ pos: [0, -0.04, 0], scale: [0.085, 0.44, 0.085], col: [0.52, 0.34, 0.16] });
+      parts.push({ pos: [0, 0.18, 0], scale: [0.095, 0.055, 0.095], col: [0.24, 0.16, 0.10] });
+      parts.push({ pos: [0, 0.24, 0], scale: [0.115, 0.115, 0.115], col: [1.0, 0.72, 0.18], em: 1.55 });
+      parts.push({ pos: [0, 0.26, 0], scale: [0.065, 0.075, 0.065], col: [1.0, 0.96, 0.78], em: 2.0 });
+    } else if (mt === 'lantern') {
+      parts.push({ pos: [0, -0.08, 0], scale: [0.22, 0.05, 0.22], col: [0.24, 0.27, 0.32] });
+      parts.push({ pos: [0, 0.14, 0], scale: [0.20, 0.05, 0.20], col: [0.24, 0.27, 0.32] });
+      parts.push({ pos: [0, 0.03, 0], scale: [0.16, 0.18, 0.16], col: [1.0, 0.76, 0.24], em: 1.6 });
+      parts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.08, 0.04], col: [0.34, 0.38, 0.44] });
+    } else if (mt === 'shield' && def) {
+      const bodyCol = hexToRgb(def.color);
+      const rimCol = hexToRgb(def.accent);
+      const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
+      parts.push({ pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: bodyCol });
+      parts.push({ pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: rimCol });
+      parts.push({ pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: bossCol });
+    } else if (mt === 'scanner') {
+      parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.30, 0.10], col: [0.14, 0.20, 0.28] });
+      parts.push({ pos: [0, 0.03, 0.05], scale: [0.16, 0.16, 0.025], col: [0.05, 0.78, 0.92], em: 0.55 });
+      parts.push({ pos: [0, 0.03, 0.065], scale: [0.04, 0.04, 0.015], col: [0.95, 0.82, 0.22], em: 0.65 });
+      parts.push({ pos: [0.09, 0.22, 0], scale: [0.03, 0.18, 0.03], col: [0.68, 0.74, 0.80] });
+      parts.push({ pos: [0.09, 0.32, 0], scale: [0.055, 0.055, 0.055], col: [0.96, 0.16, 0.14], em: 0.45 });
+    } else if (mt === 'excavator') {
+      parts.push({ pos: [-0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+      parts.push({ pos: [0.0, 0.02, 0], scale: [0.08, 0.34, 0.08], col: [0.88, 0.24, 0.20] });
+      parts.push({ pos: [0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
+      parts.push({ pos: [0.0, 0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+      parts.push({ pos: [0.0, -0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
+      parts.push({ pos: [0.03, 0.22, 0], scale: [0.055, 0.055, 0.055], col: [1.0, 0.72, 0.16], em: 1.8 });
+    } else if (mt === 'flint_steel') {
+      parts.push({ pos: [-0.07, 0.08, 0], scale: [0.055, 0.26, 0.055], col: [0.76, 0.80, 0.85] });
+      parts.push({ pos: [0.02, 0.20, 0], scale: [0.20, 0.055, 0.055], col: [0.76, 0.80, 0.85] });
+      parts.push({ pos: [0.02, -0.04, 0], scale: [0.20, 0.055, 0.055], col: [0.64, 0.68, 0.74] });
+      parts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26], rotZ: -0.25 });
+      parts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
+    } else if (mt === 'bucket' || mt === 'water_bucket' || mt === 'lava_bucket') {
+      parts.push({ pos: [0, -0.06, 0], scale: [0.24, 0.24, 0.24], col: [0.74, 0.79, 0.85] });
+      parts.push({ pos: [0, 0.07, 0], scale: [0.28, 0.06, 0.28], col: [0.84, 0.88, 0.93] });
+      parts.push({ pos: [0, -0.18, 0], scale: [0.20, 0.04, 0.20], col: [0.56, 0.61, 0.68] });
+      if (mt === 'water_bucket') parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.04, 0.23], col: [0.16, 0.68, 0.96], em: 0.22 });
+      else if (mt === 'lava_bucket') parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.045, 0.23], col: [1.0, 0.48, 0.08], em: 1.45 });
+      else parts.push({ pos: [0, 0.085, 0], scale: [0.22, 0.03, 0.22], col: [0.26, 0.30, 0.36] });
+    } else if (mt === 'saddle') {
+      parts.push({ pos: [0, 0.0, 0], scale: [0.28, 0.10, 0.32], col: [0.54, 0.26, 0.11] });
+      parts.push({ pos: [0, 0.08, -0.12], scale: [0.26, 0.09, 0.09], col: [0.38, 0.17, 0.07] });
+      parts.push({ pos: [0, 0.07, 0.12], scale: [0.24, 0.08, 0.08], col: [0.38, 0.17, 0.07] });
+      parts.push({ pos: [0, -0.06, 0], scale: [0.31, 0.05, 0.08], col: [0.88, 0.72, 0.26] });
+    } else if (mt === 'boat') {
+      parts.push({ pos: [0, -0.06, 0], scale: [0.28, 0.07, 0.44], col: [0.62, 0.42, 0.22] });
+      parts.push({ pos: [-0.14, 0.02, 0], scale: [0.05, 0.12, 0.44], col: [0.52, 0.34, 0.17] });
+      parts.push({ pos: [0.14, 0.02, 0], scale: [0.05, 0.12, 0.44], col: [0.52, 0.34, 0.17] });
+      parts.push({ pos: [0, 0.02, -0.20], scale: [0.26, 0.12, 0.06], col: [0.48, 0.31, 0.15] });
+      parts.push({ pos: [0, 0.02, 0.20], scale: [0.26, 0.12, 0.06], col: [0.48, 0.31, 0.15] });
+    } else if (mt === 'potion' && def) {
+      parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: hexToRgb(def.color), em: def.special === 'xp_bottle' ? 0.78 : 0.65 });
+      parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.82, 0.90, 0.96] });
+      parts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.58, 0.38, 0.22] });
+    } else if (mt === 'book') {
+      parts.push({ pos: [0, 0.04, 0], scale: [0.28, 0.34, 0.08], col: [0.52, 0.22, 0.78] });
+      parts.push({ pos: [0.02, 0.04, 0], scale: [0.25, 0.30, 0.06], col: [0.94, 0.90, 0.78] });
+      parts.push({ pos: [0, 0.04, 0.045], scale: [0.29, 0.06, 0.02], col: [0.96, 0.78, 0.24], em: 0.35 });
+    } else if (mt === 'shears') {
+      parts.push({ pos: [-0.07, -0.06, 0], scale: [0.08, 0.18, 0.05], col: [0.45, 0.48, 0.54], rotZ: 0.28 });
+      parts.push({ pos: [0.07, -0.06, 0], scale: [0.08, 0.18, 0.05], col: [0.45, 0.48, 0.54], rotZ: -0.28 });
+      parts.push({ pos: [-0.04, 0.15, 0.015], scale: [0.065, 0.32, 0.032], col: [0.82, 0.86, 0.92], rotZ: -0.18 });
+      parts.push({ pos: [0.04, 0.15, -0.015], scale: [0.065, 0.32, 0.032], col: [0.76, 0.80, 0.86], rotZ: 0.18 });
+    } else if (mt === 'bow') {
+      const wood = [0.54, 0.34, 0.16];
+      parts.push({ pos: [0, 0.04, -0.08], scale: [0.055, 0.36, 0.055], col: wood });
+      parts.push({ pos: [0, 0.28, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: 0.55 });
+      parts.push({ pos: [0, -0.20, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: -0.55 });
+      parts.push({ pos: [0, 0.04, 0.07], scale: [0.016, 0.64, 0.016], col: [0.92, 0.90, 0.86] });
+      parts.push({ pos: [0.03, 0.05, -0.08], scale: [0.025, 0.025, 0.48], col: [0.66, 0.48, 0.26] });
+      parts.push({ pos: [0.03, 0.05, -0.32], scale: [0.05, 0.05, 0.08], col: [0.42, 0.46, 0.52] });
+    } else if (mt === 'crossbow') {
+      const wood = [0.52, 0.33, 0.16];
+      const steel = [0.66, 0.72, 0.78];
+      const loaded = Boolean(state.crossbowLoaded);
+      const charge = state.crossbowCharge || 0;
+      parts.push({ pos: [0, 0.0, 0.0], scale: [0.08, 0.08, 0.54], col: wood });
+      parts.push({ pos: [0, 0.02, -0.22], scale: [0.48, 0.05, 0.065], col: steel });
+      parts.push({ pos: [-0.24, 0.02, -0.17], scale: [0.05, 0.05, 0.14], col: wood });
+      parts.push({ pos: [0.24, 0.02, -0.17], scale: [0.05, 0.05, 0.14], col: wood });
+      const pullZ = loaded ? 0.08 : (-0.18 + charge * 0.26);
+      parts.push({ pos: [0, 0.03, pullZ], scale: [0.44, 0.016, 0.016], col: [0.92, 0.90, 0.86] });
+      if (loaded || charge > 0.2) {
+        parts.push({ pos: [0, 0.06, -0.10 + (1 - (loaded ? 1 : charge)) * 0.12], scale: [0.035, 0.035, 0.46], col: [0.64, 0.44, 0.24] });
+        parts.push({ pos: [0, 0.06, -0.34], scale: [0.06, 0.06, 0.09], col: [0.42, 0.94, 1.0], em: loaded ? 0.9 : 0.1 });
+      }
+    } else if (def && def.toolType) {
+      const headCol = hexToRgb(def.color).map((v) => v * 0.78);
+      const accentCol = hexToRgb(def.accent).map((v) => v * 0.72);
+      const woodCol = [0.44, 0.27, 0.14];
+      const gripCol = [0.28, 0.17, 0.09];
+      parts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: woodCol });
+      parts.push({ pos: [0, -0.18, 0], scale: [0.068, 0.14, 0.068], col: gripCol });
+      parts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
+      if (mt === 'pickaxe') {
+        parts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
+        parts.push({ pos: [-0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
+        parts.push({ pos: [0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
+      } else if (mt === 'axe') {
+        parts.push({ pos: [0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
+        parts.push({ pos: [0.20, 0.19, 0], scale: [0.04, 0.24, 0.045], col: accentCol });
+      } else if (mt === 'shovel') {
+        parts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
+      } else if (mt === 'hoe') {
+        parts.push({ pos: [0.12, 0.25, 0], scale: [0.28, 0.07, 0.062], col: headCol });
+        parts.push({ pos: [0.23, 0.19, 0], scale: [0.065, 0.13, 0.056], col: accentCol });
+      } else if (mt === 'sword') {
+        parts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
+        parts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
+      }
+    } else if (mt === 'flat' && def) {
+      const ic = def.color ? hexToRgb(def.color) : [0.82, 0.80, 0.72];
+      const ac = def.accent ? hexToRgb(def.accent) : [0.55, 0.52, 0.48];
+      parts.push({ pos: [0, 0.02, 0], scale: [0.22, 0.22, 0.08], col: ic });
+      parts.push({ pos: [0, -0.08, 0.01], scale: [0.12, 0.10, 0.06], col: ac });
+    } else {
+      // Bare arm when empty right hand
+      parts.push({ pos: [0.02, -0.18, 0.04], scale: [0.16, 0.22, 0.16], col: [0.22, 0.44, 0.56] });
+      parts.push({ pos: [0.02, 0.04, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45] });
+    }
+    return parts;
+  }
+
   _renderViewmodel(aspect, heldItem, swingProg, walkBob, sky, time, offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0, crouchOffset = 0) {
     const gl = this.gl;
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -3016,16 +3385,11 @@ export class Renderer {
     gl.disable(gl.BLEND);
 
     const vmProj = M4.perspective(M4.create(), (56 * Math.PI) / 180, aspect, 0.05, 10.0);
-    const bobX = Math.cos(walkBob) * 0.028;
-    const bobY = Math.abs(Math.sin(walkBob)) * 0.032 + crouchOffset * 0.14;
-    const sw = Math.sin(swingProg * Math.PI);
-
-    const def = heldItem ? (BLOCKS[heldItem.id] || ITEMS[heldItem.id]) : null;
     const amb = 0.35 + 0.45 * sky.dayFactor;
     const vmSunScale = Math.min(0.82, sky.sunIntensity * 0.54);
     const vmAmbScale = 0.25 + 0.28 * sky.dayFactor;
 
-    const drawParts = (parts, baseMat, rimPow, glintRgb, glintStr) => {
+    const drawParts = (parts, baseMat, side, rimPow, glintRgb, glintStr) => {
       gl.useProgram(this.progSolid.program);
       const su = this.progSolid.u;
       gl.uniformMatrix4fv(su.uViewProj, false, vmProj);
@@ -3041,12 +3405,13 @@ export class Renderer {
       if (su.uTime) gl.uniform1f(su.uTime, time);
       gl.bindVertexArray(this.cubeVao);
 
+      const s = side < 0 ? -1 : 1;
       for (const part of parts) {
-        let m = M4.translate(M4.create(), baseMat, ...part.pos);
-        if (part.rotZ) m = M4.rotateZ(m, m, part.rotZ);
-        if (part.rotY) m = M4.rotateY(m, m, part.rotY);
+        let m = M4.translate(M4.create(), baseMat, part.pos[0] * s, part.pos[1], part.pos[2]);
+        if (part.rotZ) m = M4.rotateZ(m, m, part.rotZ * s);
+        if (part.rotY) m = M4.rotateY(m, m, part.rotY * s);
         if (part.rotX) m = M4.rotateX(m, m, part.rotX);
-        m = M4.scale(m, m, ...part.scale);
+        m = M4.scale(m, m, part.scale[0], part.scale[1], part.scale[2]);
         gl.uniformMatrix4fv(su.uModel, false, m);
         gl.uniform1f(su.uEmissive, part.em || 0.0);
         gl.uniform3fv(su.uSkyHorizon, [
@@ -3066,15 +3431,13 @@ export class Renderer {
       gl.bindVertexArray(null);
     };
 
-    const hexToRgb = (hex) => {
-      const n = parseInt((hex || '#d8dee9').slice(1), 16);
-      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-    };
-
-    // 1. Right-Hand Main Held Block OR Sculpted 3D Tool/Weapon
-    if (def && def.isBlock) {
-      if (this._vmCachedBlock !== def.id) {
-        this._vmCachedBlock = def.id;
+    const drawTexturedBlock = (def, side, model) => {
+      const isLeft = side < 0;
+      const cacheKey = isLeft ? '_vmCachedBlockL' : '_vmCachedBlock';
+      const vbo = isLeft ? this.vmVboL : this.vmVbo;
+      const vao = isLeft ? this.vmVaoL : this.vmVao;
+      if (this[cacheKey] !== def.id) {
+        this[cacheKey] = def.id;
         const verts = [];
         const addFace = (pts, n, layer) => {
           const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
@@ -3082,24 +3445,16 @@ export class Renderer {
             verts.push(...pts[k], ...n, uvs[k][0], uvs[k][1], layer);
           }
         };
-        const s = 0.26;
-        addFace([[-s, s, -s], [-s, s, s], [s, s, s], [s, s, -s]], [0, 1, 0], def.texTop);
-        addFace([[-s, -s, s], [-s, -s, -s], [s, -s, -s], [s, -s, s]], [0, -1, 0], def.texBottom);
-        addFace([[s, s, s], [s, -s, s], [s, -s, -s], [s, s, -s]], [1, 0, 0], def.texSide);
-        addFace([[-s, s, -s], [-s, -s, -s], [-s, -s, s], [-s, s, s]], [-1, 0, 0], def.texSide);
-        addFace([[-s, s, s], [-s, -s, s], [s, -s, s], [s, s, s]], [0, 0, 1], def.texFront ?? def.texSide);
-        addFace([[s, s, -s], [s, -s, -s], [-s, -s, -s], [-s, s, -s]], [0, 0, -1], def.texSide);
+        const half = 0.26;
+        addFace([[-half, half, -half], [-half, half, half], [half, half, half], [half, half, -half]], [0, 1, 0], def.texTop);
+        addFace([[-half, -half, half], [-half, -half, -half], [half, -half, -half], [half, -half, half]], [0, -1, 0], def.texBottom);
+        addFace([[half, half, half], [half, -half, half], [half, -half, -half], [half, half, -half]], [1, 0, 0], def.texSide);
+        addFace([[-half, half, -half], [-half, -half, -half], [-half, -half, half], [-half, half, half]], [-1, 0, 0], def.texSide);
+        addFace([[-half, half, half], [-half, -half, half], [half, -half, half], [half, half, half]], [0, 0, 1], def.texFront ?? def.texSide);
+        addFace([[half, half, -half], [half, -half, -half], [-half, -half, -half], [-half, half, -half]], [0, 0, -1], def.texSide);
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.vmVbo);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
-      }
-
-      let model = M4.identity(M4.create());
-      model = M4.translate(model, model, 0.56 + bobX - sw * 0.24, -0.46 - bobY + sw * 0.12, -1.05 - sw * 0.22);
-      model = M4.rotateY(model, model, -0.58 - sw * 0.45);
-      model = M4.rotateX(model, model, 0.22 + sw * 0.72);
-      if (def.id === B.TORCH || def.id === B.LANTERN) {
-        model = M4.scale(model, model, 0.35, 1.15, 0.35);
       }
 
       gl.useProgram(this.progViewmodel.program);
@@ -3111,241 +3466,38 @@ export class Renderer {
       gl.uniform3fv(vu.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
       gl.uniform3fv(vu.uAmbient, [amb, amb, amb * 1.06]);
       gl.uniform3fv(vu.uTint, def.tintGrass || def.tintFoliage ? [0.48, 0.76, 0.34] : [1, 1, 1]);
-      gl.bindVertexArray(this.vmVao);
+      gl.bindVertexArray(vao);
       gl.drawArrays(gl.TRIANGLES, 0, 36);
       gl.bindVertexArray(null);
-    } else {
-      const parts = [];
-      let customBase = null;
-      if (def && def.special === 'scanner') {
-        parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.30, 0.10], col: [0.14, 0.20, 0.28] });
-        parts.push({ pos: [0, 0.03, 0.05], scale: [0.16, 0.16, 0.025], col: [0.05, 0.78, 0.92], em: 0.55 });
-        parts.push({ pos: [0, 0.03, 0.065], scale: [0.04, 0.04, 0.015], col: [0.95, 0.82, 0.22], em: 0.65 });
-        parts.push({ pos: [0.09, 0.22, 0], scale: [0.03, 0.18, 0.03], col: [0.68, 0.74, 0.80] });
-        parts.push({ pos: [0.09, 0.32, 0], scale: [0.055, 0.055, 0.055], col: [0.96, 0.16, 0.14], em: 0.45 });
-      } else if (def && def.special === 'excavator') {
-        parts.push({ pos: [-0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
-        parts.push({ pos: [0.0, 0.02, 0], scale: [0.08, 0.34, 0.08], col: [0.88, 0.24, 0.20] });
-        parts.push({ pos: [0.07, 0.0, 0], scale: [0.08, 0.32, 0.08], col: [0.82, 0.20, 0.18] });
-        parts.push({ pos: [0.0, 0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
-        parts.push({ pos: [0.0, -0.06, 0], scale: [0.25, 0.05, 0.11], col: [0.20, 0.24, 0.28] });
-        parts.push({ pos: [0.03, 0.22, 0], scale: [0.055, 0.055, 0.055], col: [1.0, 0.72, 0.16], em: 1.8 });
-      } else if (def && def.special === 'flint_steel') {
-        // Curved steel C-striker + dark razor flint stone + glowing ember glint!
-        parts.push({ pos: [-0.07, 0.08, 0], scale: [0.055, 0.26, 0.055], col: [0.76, 0.80, 0.85] });
-        parts.push({ pos: [0.02, 0.20, 0], scale: [0.20, 0.055, 0.055], col: [0.76, 0.80, 0.85] });
-        parts.push({ pos: [0.02, -0.04, 0], scale: [0.20, 0.055, 0.055], col: [0.64, 0.68, 0.74] });
-        parts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26], rotZ: -0.25 });
-        parts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
-      } else if (def && (def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket')) {
-        // 3D Forged Iron Bucket with glowing Lava / crystal Water fill & top rim!
-        parts.push({ pos: [0, -0.06, 0], scale: [0.24, 0.24, 0.24], col: [0.74, 0.79, 0.85] });
-        parts.push({ pos: [0, 0.07, 0], scale: [0.28, 0.06, 0.28], col: [0.84, 0.88, 0.93] });
-        parts.push({ pos: [0, -0.18, 0], scale: [0.20, 0.04, 0.20], col: [0.56, 0.61, 0.68] });
-        if (def.special === 'water_bucket') {
-          parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.04, 0.23], col: [0.16, 0.68, 0.96], em: 0.22 });
-        } else if (def.special === 'lava_bucket') {
-          parts.push({ pos: [0, 0.09, 0], scale: [0.23, 0.045, 0.23], col: [1.0, 0.48, 0.08], em: 1.45 });
-        } else {
-          parts.push({ pos: [0, 0.085, 0], scale: [0.22, 0.03, 0.22], col: [0.26, 0.30, 0.36] });
-        }
-      } else if (def && def.special === 'saddle') {
-        // Sculpted Leather Saddle with raised cantle, pommel & gold buckle!
-        parts.push({ pos: [0, 0.0, 0], scale: [0.28, 0.10, 0.32], col: [0.54, 0.26, 0.11] });
-        parts.push({ pos: [0, 0.08, -0.12], scale: [0.26, 0.09, 0.09], col: [0.38, 0.17, 0.07] });
-        parts.push({ pos: [0, 0.07, 0.12], scale: [0.24, 0.08, 0.08], col: [0.38, 0.17, 0.07] });
-        parts.push({ pos: [0, -0.06, 0], scale: [0.31, 0.05, 0.08], col: [0.88, 0.72, 0.26] });
-      } else if (def && def.special === 'xp_bottle') {
-        parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: [0.66, 0.98, 0.32], em: 0.78 });
-        parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.80, 0.92, 0.98] });
-        parts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.62, 0.42, 0.24] });
-      } else if (def && def.potionEffect) {
-        parts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: hexToRgb(def.color), em: 0.65 });
-        parts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.82, 0.90, 0.96] });
-        parts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.58, 0.38, 0.22] });
-      } else if (heldItem && heldItem.id === ITEM.ENCHANTED_BOOK) {
-        parts.push({ pos: [0, 0.04, 0], scale: [0.28, 0.34, 0.08], col: [0.52, 0.22, 0.78] });
-        parts.push({ pos: [0.02, 0.04, 0], scale: [0.25, 0.30, 0.06], col: [0.94, 0.90, 0.78] });
-        parts.push({ pos: [0, 0.04, 0.045], scale: [0.29, 0.06, 0.02], col: [0.96, 0.78, 0.24], em: 0.35 });
-      } else if (def && def.toolType === 'shears') {
-        parts.push({ pos: [-0.07, -0.06, 0], scale: [0.08, 0.18, 0.05], col: [0.45, 0.48, 0.54], rotZ: 0.28 });
-        parts.push({ pos: [0.07, -0.06, 0], scale: [0.08, 0.18, 0.05], col: [0.45, 0.48, 0.54], rotZ: -0.28 });
-        parts.push({ pos: [-0.04, 0.15, 0.015], scale: [0.065, 0.32, 0.032], col: [0.82, 0.86, 0.92], rotZ: -0.18 });
-        parts.push({ pos: [0.04, 0.15, -0.015], scale: [0.065, 0.32, 0.032], col: [0.76, 0.80, 0.86], rotZ: 0.18 });
-      } else if (def && def.toolType === 'bow') {
-        const wood = [0.54, 0.34, 0.16];
-        parts.push({ pos: [0, 0.04, -0.08], scale: [0.055, 0.36, 0.055], col: wood });
-        parts.push({ pos: [0, 0.28, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: 0.55 });
-        parts.push({ pos: [0, -0.20, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: -0.55 });
-        parts.push({ pos: [0, 0.04, 0.07], scale: [0.016, 0.64, 0.016], col: [0.92, 0.90, 0.86] });
-        parts.push({ pos: [0.03, 0.05, -0.08], scale: [0.025, 0.025, 0.48], col: [0.66, 0.48, 0.26] }); // Notched arrow
-        parts.push({ pos: [0.03, 0.05, -0.32], scale: [0.05, 0.05, 0.08], col: [0.42, 0.46, 0.52] });
-      } else if (def && def.toolType === 'crossbow') {
-        const wood = [0.52, 0.33, 0.16];
-        const steel = [0.66, 0.72, 0.78];
-        parts.push({ pos: [0, 0.0, 0.0], scale: [0.08, 0.08, 0.54], col: wood });
-        parts.push({ pos: [0, 0.02, -0.22], scale: [0.48, 0.05, 0.065], col: steel });
-        parts.push({ pos: [-0.24, 0.02, -0.17], scale: [0.05, 0.05, 0.14], col: wood });
-        parts.push({ pos: [0.24, 0.02, -0.17], scale: [0.05, 0.05, 0.14], col: wood });
-        const pullZ = crossbowLoaded ? 0.08 : (-0.18 + crossbowCharge * 0.26);
-        parts.push({ pos: [0, 0.03, pullZ], scale: [0.44, 0.016, 0.016], col: [0.92, 0.90, 0.86] });
-        if (crossbowLoaded || crossbowCharge > 0.2) {
-          parts.push({ pos: [0, 0.06, -0.10 + (1 - (crossbowLoaded ? 1 : crossbowCharge)) * 0.12], scale: [0.035, 0.035, 0.46], col: [0.64, 0.44, 0.24] });
-          parts.push({ pos: [0, 0.06, -0.34], scale: [0.06, 0.06, 0.09], col: [0.42, 0.94, 1.0], em: crossbowLoaded ? 0.9 : 0.1 });
-        }
-        customBase = M4.identity(M4.create());
-        customBase = M4.translate(customBase, customBase, 0.38 + bobX, -0.36 - bobY + sw * 0.08, -0.82 - sw * 0.14);
-        customBase = M4.rotateY(customBase, customBase, -0.12);
-      } else if (def && def.toolType === 'shield') {
-        const bodyCol = hexToRgb(def.color);
-        const rimCol = hexToRgb(def.accent);
-        const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
-        parts.push({ pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: bodyCol });
-        parts.push({ pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: rimCol });
-        parts.push({ pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: bossCol });
-        customBase = M4.identity(M4.create());
-        if (shieldBlocking) {
-          customBase = M4.translate(customBase, customBase, 0.24 + bobX * 0.4, -0.18 - bobY * 0.4, -0.78);
-          customBase = M4.rotateY(customBase, customBase, -0.22);
-        } else {
-          customBase = M4.translate(customBase, customBase, 0.56 + bobX, -0.36 - bobY, -0.92);
-          customBase = M4.rotateY(customBase, customBase, -0.52);
-        }
-      } else if (def && def.toolType) {
-        const headCol = hexToRgb(def.color).map((v) => v * 0.78);
-        const accentCol = hexToRgb(def.accent).map((v) => v * 0.72);
-        const woodCol = [0.44, 0.27, 0.14];
-        const gripCol = [0.28, 0.17, 0.09];
-        parts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: woodCol });
-        parts.push({ pos: [0, -0.18, 0], scale: [0.068, 0.14, 0.068], col: gripCol });
-        parts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
-        if (def.toolType === 'pickaxe') {
-          parts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
-          parts.push({ pos: [-0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
-          parts.push({ pos: [0.20, 0.185, 0], scale: [0.075, 0.13, 0.064], col: accentCol });
-        } else if (def.toolType === 'axe') {
-          parts.push({ pos: [0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
-          parts.push({ pos: [0.20, 0.19, 0], scale: [0.04, 0.24, 0.045], col: accentCol });
-        } else if (def.toolType === 'shovel') {
-          parts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
-        } else if (def.toolType === 'hoe') {
-          parts.push({ pos: [0.12, 0.25, 0], scale: [0.28, 0.07, 0.062], col: headCol });
-          parts.push({ pos: [0.23, 0.19, 0], scale: [0.065, 0.13, 0.056], col: accentCol });
-        } else if (def.toolType === 'sword') {
-          parts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
-          parts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
-        }
-      } else {
-        parts.push({ pos: [0.02, -0.18, 0.04], scale: [0.16, 0.22, 0.16], col: [0.22, 0.44, 0.56] });
-        parts.push({ pos: [0.02, 0.04, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45] });
+    };
+
+    const renderHand = (side, item) => {
+      const itemId = item ? item.id : null;
+      const def = itemId != null ? getDef(itemId) : null;
+      const xform = this.computeViewmodelTransform(itemId, side, {
+        swingProg, walkBob, crouchOffset, shieldBlocking,
+      });
+      const { spec, model } = xform;
+
+      if (spec.meshType === 'block' && def && def.isBlock) {
+        drawTexturedBlock(def, side, model);
+        return { ...xform, partCount: 1, blockHalfExtent: 0.26 };
       }
+      const parts = this._buildViewmodelParts(item, spec, {
+        crossbowLoaded: side > 0 ? crossbowLoaded : false,
+        crossbowCharge: side > 0 ? crossbowCharge : 0,
+      });
+      const isEnch = Boolean(item && (isItemEnchanted(item) || item.id === ITEM.ENCHANTED_BOOK));
+      const glintRgb = isEnch ? parseColorToRgb(getEnchantGlintColor(item.id)) : null;
+      const rimPow = spec.category === 'TOOL' || spec.category === 'SHIELD' ? 0.16 : 0.08;
+      drawParts(parts, model, side, rimPow, glintRgb, isEnch ? 0.85 : 0.0);
+      return { ...xform, partCount: parts.length, parts };
+    };
 
-      let base = customBase;
-      if (!base) {
-        base = M4.identity(M4.create());
-        base = M4.translate(base, base, 0.56 + bobX - sw * 0.28, -0.44 - bobY + sw * 0.14, -0.98 - sw * 0.25);
-        base = M4.rotateY(base, base, -0.42 - sw * 0.35);
-        base = M4.rotateZ(base, base, 0.24 + sw * 0.45);
-        base = M4.rotateX(base, base, -0.25 - sw * 0.85);
-      }
+    // 1. Right Hand (+1): always rendered (shows bare arm if empty)
+    this._lastViewmodelDebug.right = renderHand(+1, heldItem);
 
-      const isEnch = Boolean(heldItem && (isItemEnchanted(heldItem) || heldItem.id === ITEM.ENCHANTED_BOOK));
-      const glintRgb = isEnch ? parseColorToRgb(getEnchantGlintColor(heldItem.id)) : null;
-      drawParts(parts, base, def && def.toolType ? 0.16 : 0.06, glintRgb, isEnch ? 0.85 : 0.0);
-    }
-
-    // 2. Dedicated Left-Hand (Off-Hand) Item rendered in 1st-Person (Shield raises to block, or ANY item held in Left Hand!)
-    if (offhandItem) {
-      const oDef = getDef(offhandItem.id);
-      const offEnch = Boolean(isItemEnchanted(offhandItem) || offhandItem.id === ITEM.ENCHANTED_BOOK);
-      const offGlint = offEnch ? parseColorToRgb(getEnchantGlintColor(offhandItem.id)) : null;
-
-      if (isShieldItem(offhandItem.id)) {
-        const bodyCol = hexToRgb(oDef.color);
-        const rimCol = hexToRgb(oDef.accent);
-        const bossCol = rimCol.map((v) => Math.min(1, v * 1.12));
-        const shieldParts = [
-          { pos: [0, 0, 0], scale: [0.42, 0.62, 0.055], col: bodyCol },
-          { pos: [0, 0, -0.008], scale: [0.46, 0.66, 0.04], col: rimCol },
-          { pos: [0, 0.02, 0.03], scale: [0.16, 0.18, 0.035], col: bossCol },
-        ];
-        let offBase = M4.identity(M4.create());
-        if (shieldBlocking) {
-          offBase = M4.translate(offBase, offBase, -0.28 - bobX * 0.35, -0.20 - bobY * 0.35, -0.78);
-          offBase = M4.rotateY(offBase, offBase, 0.24);
-          offBase = M4.rotateZ(offBase, offBase, -0.06);
-        } else {
-          offBase = M4.translate(offBase, offBase, -0.60 - bobX * 0.75, -0.42 - bobY * 0.75, -0.96);
-          offBase = M4.rotateY(offBase, offBase, 0.56);
-          offBase = M4.rotateZ(offBase, offBase, -0.10);
-        }
-        drawParts(shieldParts, offBase, 0.16, offGlint, offEnch ? 0.85 : 0.0);
-      } else if (oDef) {
-        const offParts = [];
-        if (oDef.isBlock) {
-          if (oDef.id === B.TORCH) {
-            offParts.push({ pos: [0, -0.04, 0], scale: [0.08, 0.42, 0.08], col: [0.52, 0.34, 0.16] });
-            offParts.push({ pos: [0, 0.21, 0], scale: [0.12, 0.12, 0.12], col: [1.0, 0.78, 0.24], em: 1.5 });
-          } else {
-            const bc = this._blockApproxColor(offhandItem.id);
-            offParts.push({ pos: [0, 0, 0], scale: [0.32, 0.32, 0.32], col: bc });
-          }
-        } else if (oDef.special === 'flint_steel') {
-          offParts.push({ pos: [-0.07, 0.08, 0], scale: [0.055, 0.26, 0.055], col: [0.76, 0.80, 0.85] });
-          offParts.push({ pos: [0.02, 0.20, 0], scale: [0.20, 0.055, 0.055], col: [0.76, 0.80, 0.85] });
-          offParts.push({ pos: [0.10, 0.08, 0.02], scale: [0.13, 0.16, 0.08], col: [0.20, 0.22, 0.26] });
-          offParts.push({ pos: [0.05, 0.12, 0.06], scale: [0.045, 0.045, 0.045], col: [1.0, 0.66, 0.18], em: 1.4 });
-        } else if (oDef.special === 'xp_bottle' || oDef.potionEffect) {
-          offParts.push({ pos: [0, 0.0, 0], scale: [0.20, 0.24, 0.20], col: hexToRgb(oDef.color), em: 0.7 });
-          offParts.push({ pos: [0, 0.16, 0], scale: [0.10, 0.10, 0.10], col: [0.82, 0.90, 0.96] });
-          offParts.push({ pos: [0, 0.23, 0], scale: [0.08, 0.06, 0.08], col: [0.58, 0.38, 0.22] });
-        } else if (offhandItem.id === ITEM.ENCHANTED_BOOK) {
-          offParts.push({ pos: [0, 0.04, 0], scale: [0.28, 0.34, 0.08], col: [0.52, 0.22, 0.78] });
-          offParts.push({ pos: [0, 0.04, 0.045], scale: [0.29, 0.06, 0.02], col: [0.96, 0.78, 0.24], em: 0.35 });
-        } else if (oDef.toolType === 'bow') {
-          const wood = [0.54, 0.34, 0.16];
-          offParts.push({ pos: [0, 0.04, -0.08], scale: [0.055, 0.36, 0.055], col: wood });
-          offParts.push({ pos: [0, 0.28, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: 0.55 });
-          offParts.push({ pos: [0, -0.20, -0.01], scale: [0.05, 0.22, 0.05], col: wood, rotX: -0.55 });
-          offParts.push({ pos: [0, 0.04, 0.07], scale: [0.016, 0.64, 0.016], col: [0.92, 0.90, 0.86] });
-        } else if (oDef.toolType === 'crossbow') {
-          offParts.push({ pos: [0, 0.0, 0.0], scale: [0.08, 0.08, 0.54], col: [0.52, 0.33, 0.16] });
-          offParts.push({ pos: [0, 0.02, -0.22], scale: [0.48, 0.05, 0.065], col: [0.66, 0.72, 0.78] });
-        } else if (oDef.toolType === 'shears') {
-          offParts.push({ pos: [-0.04, 0.15, 0.015], scale: [0.065, 0.32, 0.032], col: [0.82, 0.86, 0.92], rotZ: -0.18 });
-          offParts.push({ pos: [0.04, 0.15, -0.015], scale: [0.065, 0.32, 0.032], col: [0.76, 0.80, 0.86], rotZ: 0.18 });
-        } else if (oDef.toolType) {
-          const headCol = hexToRgb(oDef.color).map((v) => v * 0.78);
-          const accentCol = hexToRgb(oDef.accent).map((v) => v * 0.72);
-          offParts.push({ pos: [0, -0.02, 0], scale: [0.058, 0.56, 0.058], col: [0.44, 0.27, 0.14] });
-          offParts.push({ pos: [0, 0.20, 0], scale: [0.09, 0.065, 0.09], col: accentCol });
-          if (oDef.toolType === 'pickaxe') {
-            offParts.push({ pos: [0, 0.25, 0], scale: [0.42, 0.075, 0.072], col: headCol });
-          } else if (oDef.toolType === 'axe') {
-            offParts.push({ pos: [-0.10, 0.19, 0], scale: [0.22, 0.22, 0.065], col: headCol });
-          } else if (oDef.toolType === 'shovel') {
-            offParts.push({ pos: [0, 0.34, 0], scale: [0.17, 0.22, 0.052], col: headCol });
-          } else if (oDef.toolType === 'hoe') {
-            offParts.push({ pos: [-0.12, 0.25, 0], scale: [0.28, 0.07, 0.062], col: headCol });
-          } else if (oDef.toolType === 'sword') {
-            offParts.push({ pos: [0, 0.02, 0], scale: [0.24, 0.055, 0.075], col: accentCol });
-            offParts.push({ pos: [0, 0.35, 0], scale: [0.085, 0.60, 0.036], col: headCol });
-          }
-        } else {
-          // Any food, gem, ingot, material, or armor piece held cleanly in Left Hand
-          const ic = oDef.color ? hexToRgb(oDef.color) : [0.82, 0.80, 0.72];
-          const ac = oDef.accent ? hexToRgb(oDef.accent) : [0.55, 0.52, 0.48];
-          offParts.push({ pos: [0, 0.02, 0], scale: [0.22, 0.22, 0.08], col: ic });
-          offParts.push({ pos: [0, -0.08, 0.01], scale: [0.12, 0.10, 0.06], col: ac });
-        }
-
-        let offBase = M4.identity(M4.create());
-        offBase = M4.translate(offBase, offBase, -0.58 - bobX * 0.75, -0.44 - bobY * 0.75, -0.98);
-        offBase = M4.rotateY(offBase, offBase, 0.44);
-        offBase = M4.rotateZ(offBase, offBase, -0.22);
-        offBase = M4.rotateX(offBase, offBase, -0.20);
-        drawParts(offParts, offBase, oDef.toolType ? 0.16 : 0.08, offGlint, offEnch ? 0.85 : 0.0);
-      }
-    }
+    // 2. Left Hand (-1): rendered identically when holding any off-hand item
+    this._lastViewmodelDebug.left = offhandItem ? renderHand(-1, offhandItem) : null;
   }
 }

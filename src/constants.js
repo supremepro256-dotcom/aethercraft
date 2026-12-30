@@ -166,7 +166,23 @@ export const B = {
   BED_HEAD: 202,
   MELON_STEM: 203,
   CHERRY_SAPLING: 204,
+  // 6 Additional Wood Plank Species (205..210) + Authentic Landmark & Trap Blocks (211..216)
+  SPRUCE_PLANKS: 205,
+  BIRCH_PLANKS: 206,
+  CHERRY_PLANKS: 207,
+  JUNGLE_PLANKS: 208,
+  WITCHWOOD_PLANKS: 209,
+  ACACIA_PLANKS: 210,
+  PRESSURE_PLATE: 211,
+  LEVER: 212,
+  TRAPDOOR: 213,
+  CARPET_RED: 214,
+  BEE_NEST: 215,
+  PINK_PETALS: 216,
 };
+
+export const WORLD_HALF_SIZE = 1024; // 2048x2048m core atlas/world extent with seamless chunk streaming
+export const MAX_ARMOR_POINTS = 50;  // Proportional 5-tier scale: Leather 10, Gold 20, Iron 30, Diamond 40, Emerald 50
 
 // Non-block Item IDs (128..170 original, 260..360 expanded — disjoint from Uint8Array block IDs)
 export const ITEM = {
@@ -293,6 +309,7 @@ export const ITEM = {
   WATER_BUCKET: 350,
   LAVA_BUCKET: 351,
   SADDLE: 352,
+  BOAT: 353,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -473,9 +490,22 @@ export const TEX = {
   CRACK_7: 170,
   CRACK_8: 171,
   CRACK_9: 172,
+  // 6 Distinct Wood Planks + Landmark/Trap Textures (173..184)
+  SPRUCE_PLANKS: 173,
+  BIRCH_PLANKS: 174,
+  CHERRY_PLANKS: 175,
+  JUNGLE_PLANKS: 176,
+  WITCHWOOD_PLANKS: 177,
+  ACACIA_PLANKS: 178,
+  PRESSURE_PLATE: 179,
+  LEVER: 180,
+  TRAPDOOR: 181,
+  CARPET_RED: 182,
+  BEE_NEST: 183,
+  PINK_PETALS: 184,
 };
 
-export const NUM_TEXTURES = 173;
+export const NUM_TEXTURES = 185;
 
 // Render types
 export const RENDER = {
@@ -709,6 +739,20 @@ const registerBlocks = [
   defBlock(B.BED_HEAD, 'Cozy Red Bed', { texTop: TEX.BED_TOP_HEAD, texSide: TEX.BED_SIDE, texBottom: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.BED, hardness: 0.2, tool: 'any', drop: B.BED_FOOT, interactive: true, mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.MELON_STEM, 'Melon Vine', { tex: TEX.MELON_STEM, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', drop: ITEM.MELON_SEEDS, dropCount: 1, wind: true, mat: MAT.LEAVES, category: 'nature' }),
   defBlock(B.CHERRY_SAPLING, 'Cherry Blossom Sapling', { tex: TEX.CHERRY_SAPLING, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.05, tool: 'any', wind: true, mat: MAT.LEAVES, category: 'nature' }),
+  // 6 Distinct Wood Planks (plus Oak Planks = 7 total!)
+  defBlock(B.SPRUCE_PLANKS, 'Spruce Planks', { tex: TEX.SPRUCE_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.BIRCH_PLANKS, 'Birch Planks', { tex: TEX.BIRCH_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.CHERRY_PLANKS, 'Cherry Planks', { tex: TEX.CHERRY_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.JUNGLE_PLANKS, 'Jungle Planks', { tex: TEX.JUNGLE_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.WITCHWOOD_PLANKS, 'Witchwood Planks', { tex: TEX.WITCHWOOD_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.ACACIA_PLANKS, 'Acacia Planks', { tex: TEX.ACACIA_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  // Landmark & Interactive Trap / Decoration Blocks
+  defBlock(B.PRESSURE_PLATE, 'Stone Pressure Plate', { tex: TEX.PRESSURE_PLATE, solid: false, opaque: false, render: RENDER.PAD, hardness: 0.5, tool: 'pickaxe', mat: MAT.STONE, category: 'utility' }),
+  defBlock(B.LEVER, 'Stone Lever', { tex: TEX.LEVER, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.5, tool: 'any', interactive: true, mat: MAT.STONE, category: 'utility' }),
+  defBlock(B.TRAPDOOR, 'Oak Trapdoor', { tex: TEX.TRAPDOOR, solid: true, opaque: false, render: RENDER.SOLID, hardness: 1.5, tool: 'axe', interactive: true, mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.CARPET_RED, 'Crimson Carpet', { tex: TEX.CARPET_RED, solid: false, opaque: false, render: RENDER.PAD, hardness: 0.1, tool: 'any', mat: MAT.LEAVES, category: 'blocks' }),
+  defBlock(B.BEE_NEST, 'Bee Nest', { texTop: TEX.OAK_PLANKS, texBottom: TEX.OAK_PLANKS, texSide: TEX.BEE_NEST, hardness: 0.3, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
+  defBlock(B.PINK_PETALS, 'Cherry Pink Petals', { tex: TEX.PINK_PETALS, solid: false, opaque: false, render: RENDER.PAD, hardness: 0.0, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
 ];
 
 for (const b of registerBlocks) {
@@ -828,39 +872,105 @@ defItem(ITEM.POTION_WATER_BREATH, 'Potion of Water Breathing', {
   potionEffect: 'water_breathing', potionDuration: 240, potionDesc: 'Infinite Underwater Oxygen (4:00)',
 });
 
+// ============================================================================
+// CENTRAL MUTABLE BALANCE CONFIG (Tunable live via isolated Dev tab & exportable!)
+// ============================================================================
+export const DEFAULT_BALANCE_CONFIG = {
+  durabilityMultiplier: 1.0,
+  weaponDamageMultiplier: 1.0,
+  armorMitigationScale: 1.0,
+  maxArmorDR: 0.68,          // Max base DR from 50/50 Emerald armor (before Protection)
+  maxTotalDR: 0.85,          // Hard DR cap with Protection IV x4 (never invincible!)
+  protectionPerLevel: 0.03,  // +3% multiplicative reduction per Protection level (max 16 = 48% on remainder)
+  armorMaxPoints: MAX_ARMOR_POINTS,
+  cactusDamage: 2.0,
+  cactusCooldown: 0.6,
+  hazardDamageMultiplier: 1.0,
+  godMode: false,
+  infiniteDurability: false,
+  showFloatingDamage: false,
+  armorTiers: {
+    leather: { totalDef: 10, slots: [2, 4, 3, 1], toughnessPerPiece: 0.0, dur: [55, 80, 75, 65] },
+    gold:    { totalDef: 20, slots: [4, 8, 6, 2], toughnessPerPiece: 0.5, dur: [85, 120, 110, 95] },
+    iron:    { totalDef: 30, slots: [6, 12, 9, 3], toughnessPerPiece: 1.0, dur: [165, 240, 225, 195] },
+    diamond: { totalDef: 40, slots: [8, 16, 12, 4], toughnessPerPiece: 2.0, dur: [330, 480, 450, 390] },
+    emerald: { totalDef: 50, slots: [10, 20, 15, 5], toughnessPerPiece: 3.0, dur: [520, 760, 700, 600] },
+  },
+  toolTiers: {
+    wood:    { speed: 2.0, dur: [45, 42, 40, 45, 40], dmg: [2.5, 4.0, 2.0, 4.5, 2.0] },
+    stone:   { speed: 4.0, dur: [95, 90, 85, 95, 85], dmg: [3.5, 5.0, 2.5, 5.5, 2.5] },
+    gold:    { speed: 12.0, dur: [65, 60, 55, 65, 55], dmg: [3.0, 4.5, 2.5, 5.0, 2.5] },
+    iron:    { speed: 6.0, dur: [180, 170, 160, 180, 160], dmg: [4.5, 6.5, 3.5, 7.0, 3.5] },
+    diamond: { speed: 8.5, dur: [420, 400, 380, 420, 380], dmg: [5.5, 8.0, 4.0, 9.0, 4.0] },
+    emerald: { speed: 11.0, dur: [720, 680, 650, 720, 650], dmg: [6.5, 9.5, 5.0, 11.0, 5.0] },
+  },
+  shieldTiers: {
+    wood:    { dur: 90, power: 5, baseBlock: 0.72 },
+    iron:    { dur: 180, power: 8, baseBlock: 0.85 },
+    diamond: { dur: 360, power: 12, baseBlock: 0.94 },
+    emerald: { dur: 600, power: 18, baseBlock: 1.0 },
+  },
+};
+
+export const BALANCE_CONFIG = JSON.parse(JSON.stringify(DEFAULT_BALANCE_CONFIG));
+
+export function resetBalanceConfig() {
+  const fresh = JSON.parse(JSON.stringify(DEFAULT_BALANCE_CONFIG));
+  Object.assign(BALANCE_CONFIG, fresh);
+}
+
+export function getEffectiveMaxDurability(defOrId) {
+  const def = typeof defOrId === 'object' ? defOrId : ITEMS[defOrId];
+  if (!def || !def.maxDurability) return 0;
+  return Math.max(1, Math.round(def.maxDurability * Math.max(0.1, BALANCE_CONFIG.durabilityMultiplier || 1.0)));
+}
+
+export function getItemEffectiveDamage(defOrId) {
+  const def = typeof defOrId === 'object' ? defOrId : ITEMS[defOrId];
+  const base = def?.damage ?? 2;
+  return Math.round(base * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0) * 10) / 10;
+}
+
+// Update Ore Scanner durability to match balanced progression
+ITEMS[ITEM.ORE_SCANNER].maxDurability = 96;
+
 // Combat, Utility, Ranged Weapons, Shield & Enchanting Items
 defItem(ITEM.FLINT, 'Flint', { icon: 'flint', color: '#4c525e', accent: '#232730', category: 'materials' });
 defItem(ITEM.FLINT_AND_STEEL, 'Flint and Steel', {
-  toolType: 'flint_steel', special: 'flint_steel', durability: 16,
+  toolType: 'flint_steel', special: 'flint_steel', durability: 48,
   icon: 'flint_steel', color: '#dfe6ee', accent: '#ff8a2b', category: 'tools',
 });
 defItem(ITEM.SHEARS, 'Iron Shears', {
-  toolType: 'shears', tier: 3, speed: 6.0, durability: 24,
+  toolType: 'shears', tier: 3, speed: 6.0, durability: 120,
   icon: 'shears', color: '#e4ebf2', accent: '#b83c32', category: 'tools',
 });
 defItem(ITEM.BOW, 'Recurve Bow', {
-  toolType: 'bow', durability: 45, damage: 7,
+  toolType: 'bow', durability: 140, damage: 7.5,
   icon: 'bow', color: '#9c6838', accent: '#eef2f6', category: 'tools',
 });
 defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
-  toolType: 'crossbow', durability: 55, damage: 9,
+  toolType: 'crossbow', durability: 180, damage: 9.5,
   icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
 });
 defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
 defItem(ITEM.WOOD_SHIELD, 'Wood Shield', {
-  toolType: 'shield', special: 'shield', durability: 20, shieldTier: 1, shieldPower: 4, baseBlock: 0.72,
+  toolType: 'shield', special: 'shield', durability: DEFAULT_BALANCE_CONFIG.shieldTiers.wood.dur, shieldTier: 1,
+  shieldPower: DEFAULT_BALANCE_CONFIG.shieldTiers.wood.power, baseBlock: DEFAULT_BALANCE_CONFIG.shieldTiers.wood.baseBlock,
   icon: 'shield', color: '#a37140', accent: '#6b4522', category: 'armor',
 });
 defItem(ITEM.SHIELD, 'Iron Shield', {
-  toolType: 'shield', special: 'shield', durability: 40, shieldTier: 2, shieldPower: 7, baseBlock: 0.85,
+  toolType: 'shield', special: 'shield', durability: DEFAULT_BALANCE_CONFIG.shieldTiers.iron.dur, shieldTier: 2,
+  shieldPower: DEFAULT_BALANCE_CONFIG.shieldTiers.iron.power, baseBlock: DEFAULT_BALANCE_CONFIG.shieldTiers.iron.baseBlock,
   icon: 'shield', color: '#b5844e', accent: '#cfd8e6', category: 'armor',
 });
 defItem(ITEM.DIAMOND_SHIELD, 'Diamond Shield', {
-  toolType: 'shield', special: 'shield', durability: 75, shieldTier: 3, shieldPower: 11, baseBlock: 0.94,
+  toolType: 'shield', special: 'shield', durability: DEFAULT_BALANCE_CONFIG.shieldTiers.diamond.dur, shieldTier: 3,
+  shieldPower: DEFAULT_BALANCE_CONFIG.shieldTiers.diamond.power, baseBlock: DEFAULT_BALANCE_CONFIG.shieldTiers.diamond.baseBlock,
   icon: 'shield', color: '#2b5166', accent: '#4af0ec', category: 'armor',
 });
 defItem(ITEM.EMERALD_SHIELD, 'Emerald Shield', {
-  toolType: 'shield', special: 'shield', durability: 130, shieldTier: 4, shieldPower: 16, baseBlock: 1.0,
+  toolType: 'shield', special: 'shield', durability: DEFAULT_BALANCE_CONFIG.shieldTiers.emerald.dur, shieldTier: 4,
+  shieldPower: DEFAULT_BALANCE_CONFIG.shieldTiers.emerald.power, baseBlock: DEFAULT_BALANCE_CONFIG.shieldTiers.emerald.baseBlock,
   icon: 'shield', color: '#1b4f32', accent: '#22e068', category: 'armor',
 });
 export function isShieldItem(id) {
@@ -889,28 +999,31 @@ defItem(ITEM.LAVA_BUCKET, 'Lava Bucket', {
 defItem(ITEM.SADDLE, 'Leather Saddle', {
   icon: 'saddle', special: 'saddle', stackSize: 1, color: '#8f4f24', accent: '#e0b85c', category: 'tools',
 });
+defItem(ITEM.BOAT, 'Wooden Boat', {
+  icon: 'boat', special: 'boat', stackSize: 1, color: '#b5844e', accent: '#7a5229', category: 'tools',
+});
 
-// Calibrated 6-Tier Tools & Weapons (Pickaxe, Axe, Shovel, Sword, Hoe):
-// ~10 uses Wood, ~15 Stone, ~14 Gold, ~20 Iron, ~50 Diamond, ~100 Emerald (Gemstone)!
+// Rebalanced 6-Tier Tools & Weapons (Pickaxe, Axe, Shovel, Sword, Hoe)
 const toolTiers = [
-  { prefix: 'Wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, speed: 2.0, dur: [12, 11, 10, 10, 10], dmg: [3, 4, 2, 5, 2], color: '#b5844e', accent: '#7a5229' },
-  { prefix: 'Stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, speed: 4.0, dur: [16, 15, 14, 14, 14], dmg: [4, 5, 3, 6, 3], color: '#9aa0a8', accent: '#62676f' },
-  { prefix: 'Iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, speed: 6.0, dur: [22, 21, 20, 20, 20], dmg: [5, 6, 4, 7, 4], color: '#e4ebf2', accent: '#8d99a6' },
-  { prefix: 'Gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, speed: 12.0, dur: [14, 13, 12, 12, 12], dmg: [3, 4, 2, 5, 2], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, speed: 8.0, dur: [54, 52, 50, 50, 48], dmg: [6, 8, 5, 9, 5], color: '#5ff5f0', accent: '#1ba3b8' },
-  { prefix: 'Emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, speed: 10.5, dur: [108, 104, 100, 100, 96], dmg: [7, 10, 6, 11, 6], color: '#39f279', accent: '#0f9442' },
+  { prefix: 'Wood', key: 'wood', ids: [ITEM.WOOD_PICKAXE, ITEM.WOOD_AXE, ITEM.WOOD_SHOVEL, ITEM.WOOD_SWORD, ITEM.WOOD_HOE], tier: 1, color: '#b5844e', accent: '#7a5229' },
+  { prefix: 'Stone', key: 'stone', ids: [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_SWORD, ITEM.STONE_HOE], tier: 2, color: '#9aa0a8', accent: '#62676f' },
+  { prefix: 'Gold', key: 'gold', ids: [ITEM.GOLD_PICKAXE, ITEM.GOLD_AXE, ITEM.GOLD_SHOVEL, ITEM.GOLD_SWORD, ITEM.GOLD_HOE], tier: 1, color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Iron', key: 'iron', ids: [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_SWORD, ITEM.IRON_HOE], tier: 3, color: '#e4ebf2', accent: '#8d99a6' },
+  { prefix: 'Diamond', key: 'diamond', ids: [ITEM.DIAMOND_PICKAXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SHOVEL, ITEM.DIAMOND_SWORD, ITEM.DIAMOND_HOE], tier: 4, color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', key: 'emerald', ids: [ITEM.EMERALD_PICKAXE, ITEM.EMERALD_AXE, ITEM.EMERALD_SHOVEL, ITEM.EMERALD_SWORD, ITEM.EMERALD_HOE], tier: 5, color: '#39f279', accent: '#0f9442' },
 ];
 const toolKinds = ['pickaxe', 'axe', 'shovel', 'sword', 'hoe'];
 const toolLabels = ['Pickaxe', 'Axe', 'Shovel', 'Sword', 'Hoe'];
 
 for (const t of toolTiers) {
+  const cfg = DEFAULT_BALANCE_CONFIG.toolTiers[t.key];
   for (let i = 0; i < 5; i++) {
     defItem(t.ids[i], `${t.prefix} ${toolLabels[i]}`, {
       toolType: toolKinds[i],
       tier: t.tier,
-      speed: t.speed,
-      damage: t.dmg[i],
-      durability: t.dur[i],
+      speed: cfg.speed,
+      damage: cfg.dmg[i],
+      durability: cfg.dur[i],
       icon: toolKinds[i],
       color: t.color,
       accent: t.accent,
@@ -919,24 +1032,25 @@ for (const t of toolTiers) {
   }
 }
 
-// 5-Tier Armor Sets (Helmet, Chestplate, Leggings, Boots) scaled proportionally to the tool durability curve!
+// Proportional 5-Tier Armor Sets on 0..50 Scale (Equal +10 jumps: 10/20/30/40/50; exact 20%/40%/30%/10% slot ratio!)
 const armorTiers = [
-  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], def: [1, 3, 2, 1], dur: [10, 14, 12, 10], color: '#a86438', accent: '#6b3b1c' },
-  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], def: [2, 6, 5, 2], dur: [20, 28, 24, 22], color: '#e2e8f0', accent: '#8e9aa8' },
-  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], def: [2, 5, 3, 1], dur: [14, 20, 18, 15], color: '#ffd954', accent: '#c98817' },
-  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], def: [3, 8, 6, 3], dur: [48, 64, 58, 52], color: '#5ff5f0', accent: '#1ba3b8' },
-  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], def: [4, 9, 7, 4], dur: [95, 120, 110, 100], color: '#18c958', accent: '#096e2f' },
+  { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], color: '#a86438', accent: '#6b3b1c' },
+  { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], color: '#ffd954', accent: '#c98817' },
+  { prefix: 'Iron', tierKey: 'iron', ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS], color: '#e2e8f0', accent: '#8e9aa8' },
+  { prefix: 'Diamond', tierKey: 'diamond', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS], color: '#5ff5f0', accent: '#1ba3b8' },
+  { prefix: 'Emerald', tierKey: 'emerald', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], color: '#18c958', accent: '#096e2f' },
 ];
 const armorSlots = ['helmet', 'chestplate', 'leggings', 'boots'];
 const armorLabels = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
 
 for (const at of armorTiers) {
+  const cfg = DEFAULT_BALANCE_CONFIG.armorTiers[at.tierKey];
   for (let i = 0; i < 4; i++) {
     defItem(at.ids[i], `${at.prefix} ${armorLabels[i]}`, {
       armorSlot: armorSlots[i],
-      armor: at.def[i],
+      armor: cfg.slots[i],
       armorTier: at.tierKey,
-      durability: at.dur[i],
+      durability: cfg.dur[i],
       icon: armorSlots[i],
       color: at.color,
       accent: at.accent,
@@ -1142,11 +1256,38 @@ export function isLeafBlock(id) {
     id === B.SWAMP_LEAVES || id === B.ACACIA_LEAVES;
 }
 
+export const ALL_PLANKS = [
+  B.OAK_PLANKS,
+  B.SPRUCE_PLANKS,
+  B.BIRCH_PLANKS,
+  B.CHERRY_PLANKS,
+  B.JUNGLE_PLANKS,
+  B.WITCHWOOD_PLANKS,
+  B.ACACIA_PLANKS,
+];
+
+export const ALL_LOGS = [
+  B.OAK_LOG,
+  B.SPRUCE_LOG,
+  B.BIRCH_LOG,
+  B.SAKURA_LOG,
+  B.JUNGLE_LOG,
+  B.SWAMP_LOG,
+  B.ACACIA_LOG,
+];
+
+export function isPlankBlock(id) {
+  return ALL_PLANKS.includes(id);
+}
+
+export function isLogBlock(id) {
+  return ALL_LOGS.includes(id);
+}
+
 export function isFlammableBlock(id) {
-  return isLeafBlock(id) ||
-    id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG ||
-    id === B.JUNGLE_LOG || id === B.SWAMP_LOG || id === B.ACACIA_LOG ||
-    id === B.OAK_PLANKS || id === B.OAK_STAIRS || id === B.OAK_FENCE || id === B.TIMBER_FRAME ||
+  return isLeafBlock(id) || isLogBlock(id) || isPlankBlock(id) ||
+    id === B.OAK_STAIRS || id === B.OAK_FENCE || id === B.TIMBER_FRAME ||
+    id === B.TRAPDOOR || id === B.BEE_NEST || id === B.CARPET_RED ||
     id === B.BOOKSHELF || id === B.HAY_BALE || id === B.VINE || id === B.TALL_GRASS ||
     id === B.WOOL_WHITE || id === B.WOOL_RED || id === B.WOOL_BLUE || id === B.WOOL_YELLOW ||
     id === B.WOOL_GREEN || id === B.WOOL_BLACK || id === B.WOOL_PINK || id === B.TNT;
@@ -1184,8 +1325,8 @@ export function getBlockLight(id) {
 export function isFuel(id) {
   if (id === B.COAL_BLOCK) return 40;
   if (id === ITEM.COAL) return 8;
-  if (id === B.OAK_LOG || id === B.SPRUCE_LOG || id === B.BIRCH_LOG || id === B.SAKURA_LOG || id === B.JUNGLE_LOG || id === B.SWAMP_LOG || id === B.ACACIA_LOG) return 2;
-  if (id === B.OAK_PLANKS || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE) return 1.5;
+  if (isLogBlock(id)) return 2;
+  if (isPlankBlock(id) || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE || id === B.BOOKSHELF || id === B.OAK_FENCE || id === B.TRAPDOOR) return 1.5;
   if (id === ITEM.STICK) return 0.5;
   return 0;
 }

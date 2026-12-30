@@ -4,7 +4,8 @@
 
 import {
   B, ITEM, BLOCKS, ITEMS, MAT, SEA_LEVEL, CHUNK_HEIGHT,
-  MAX_XP_LEVEL, xpForNextLevel, getEnchantLevel,
+  MAX_XP_LEVEL, MAX_ARMOR_POINTS, BALANCE_CONFIG,
+  xpForNextLevel, getEnchantLevel, getItemEffectiveDamage,
   getDef, isSolidBlock, isDoorBlock, isStairBlock, isBedBlock,
   isLeafBlock, isOreBlock, isCropBlock,
 } from './constants.js';
@@ -66,6 +67,7 @@ export class Player {
     this.crouching = false;
     this.crouchOffset = 0;
     this.ridingEntity = null;
+    this.boating = false;
     this._dismountCooldown = 0;
     this.cameraMode = 0; // 0 = 1st Person, 1 = 3rd Person (Back), 2 = 3rd Person (Front)
     this.thirdPerson = false;
@@ -84,6 +86,8 @@ export class Player {
     this.hungerTimer = 0;
     this.regenTimer = 0;
     this.fireDmgTimer = 0;
+    this.cactusCooldown = 0;
+    this._plateCooldown = 0;
     this.potionRegenTimer = 0;
 
     // Active Potion Effects (effectKey -> remaining seconds)
@@ -658,11 +662,11 @@ export class Player {
 
     const held = this.inv.getHeld();
     const tool = held ? ITEMS[held.id] : null;
-    let dmg = tool?.damage ?? 2;
+    let dmg = tool ? getItemEffectiveDamage(tool) : (2 * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0));
     // Sharpness (1..5) on Sword or Axe increases melee damage!
     const sharpLvl = getEnchantLevel(held, 'sharpness');
     if (sharpLvl > 0 && tool && (tool.toolType === 'sword' || tool.toolType === 'axe')) {
-      dmg += 0.5 * sharpLvl + 0.5;
+      dmg += (0.5 * sharpLvl + 0.5) * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0);
     }
     const isCrit = !this.onGround && this.vy < -0.5 && !this.inWater && !this.flying;
     if (isCrit) dmg *= 1.4;
@@ -696,6 +700,28 @@ export class Player {
       }
     }
     return false;
+  }
+
+  // Expanded AABB cactus detector so horizontal collision pushback never suppresses contact damage!
+  _findCactusContact(px, py, pz, margin = 0.14, height = this.getPlayerHeight()) {
+    const rad = (this.ridingEntity ? 0.42 : PLAYER_R) + margin;
+    const minX = Math.floor(px - rad);
+    const maxX = Math.floor(px + rad);
+    const minY = Math.floor(py - 0.08);
+    const maxY = Math.floor(py + height + 0.02);
+    const minZ = Math.floor(pz - rad);
+    const maxZ = Math.floor(pz + rad);
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          if (this.world.getBlock(x, y, z) === B.CACTUS) {
+            return { x, y, z };
+          }
+        }
+      }
+    }
+    return null;
   }
 
   triggerSwing() {
@@ -788,7 +814,7 @@ export class Player {
 
     const powerLvl = getEnchantLevel(held, 'power');
     const clampedCharge = Math.max(0.45, Math.min(1.0, chargeFrac));
-    let dmg = 7.0 * clampedCharge + 2.0;
+    let dmg = (7.5 * clampedCharge + 1.5) * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0);
     if (powerLvl > 0) dmg *= (1 + 0.25 * (powerLvl + 1));
     dmg = Math.round(dmg * 10) / 10;
 
@@ -849,6 +875,7 @@ export class Player {
     const [ox, oy, oz] = this.getEyePos();
     const angles = hasMultishot ? [-0.175, 0, 0.175] : [0]; // ±10° fan spread!
     const spd = 38.0;
+    const cbDmg = Math.round(9.5 * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0) * 10) / 10;
 
     for (let ai = 0; ai < angles.length; ai++) {
       const yawA = this.yaw + angles[ai];
@@ -864,7 +891,7 @@ export class Player {
         vx: dx * spd,
         vy: dy * spd + 1.0,
         vz: dz * spd,
-        damage: 9.5,
+        damage: cbDmg,
         piercingLeft: piercingLvl > 0 ? (piercingLvl + 1) : 0,
         retrievable: piercingLvl > 0, // Piercing arrows can be retrieved after being fired!
         hitIds: new Set(),
@@ -1180,7 +1207,7 @@ export class Player {
     }
 
     const baseSpeed = (mounted ? 10.8 : (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9)))) * speedPotionBoost;
-    let speed = this.inWater && !this.flying ? baseSpeed * 0.62 : baseSpeed;
+    let speed = this.inWater && !this.flying ? (this.boating ? 9.4 * speedPotionBoost : baseSpeed * 0.62) : baseSpeed;
     if (!this.flying && inCobweb) speed *= 0.34;
     else if (!this.flying && onSoulSand) speed *= 0.66;
     if (!this.flying && this.descendingStairs) speed *= 0.56; // Slower realistic stair descent!
@@ -1232,7 +1259,13 @@ export class Player {
       return false;
     };
 
-    // Horizontal motion + safe-edge crouch clamp + smooth auto-step-up (stairs on foot, ANY 1-block ledge on Horse!)
+    if (this.cactusCooldown > 0) this.cactusCooldown = Math.max(0, this.cactusCooldown - clampedDt);
+    if (this._plateCooldown > 0) this._plateCooldown = Math.max(0, this._plateCooldown - clampedDt);
+    if (this.boating && !this.inWater && this.onGround) this.boating = false;
+
+    let attemptedCactusHit = null;
+
+    // Horizontal motion + safe-edge crouch clamp + smooth wall approach + auto-step-up
     const nx = this.x + this.vx * clampedDt;
     if (safeEdgeLock && !hasSupportAt(nx, this.z)) {
       this.vx = 0;
@@ -1243,6 +1276,15 @@ export class Player {
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
     } else {
+      attemptedCactusHit = attemptedCactusHit || this._findCactusContact(nx, this.y, this.z, 0.04);
+      // Slide flush to the wall so player never stops prematurely short of a surface or cactus
+      let lo = this.x, hi = nx;
+      for (let it = 0; it < 4; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (!this._collidesAt(mid, this.y, this.z)) lo = mid;
+        else hi = mid;
+      }
+      this.x = lo;
       this.vx = 0;
     }
 
@@ -1256,6 +1298,14 @@ export class Player {
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
     } else {
+      attemptedCactusHit = attemptedCactusHit || this._findCactusContact(this.x, this.y, nz, 0.04);
+      let lo = this.z, hi = nz;
+      for (let it = 0; it < 4; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (!this._collidesAt(this.x, this.y, mid)) lo = mid;
+        else hi = mid;
+      }
+      this.z = lo;
       this.vz = 0;
     }
 
@@ -1269,6 +1319,9 @@ export class Player {
     } else {
       if (this.vy < 0) {
         const landedId = this.world.getBlock(Math.floor(this.x), Math.floor(ny), Math.floor(this.z));
+        if (landedId === B.CACTUS) {
+          attemptedCactusHit = attemptedCactusHit || { x: Math.floor(this.x), y: Math.floor(ny), z: Math.floor(this.z) };
+        }
         this.y = Math.floor(ny) + 1.001;
         if (landedId === B.SLIME_BLOCK && !this.crouching && Math.abs(prevVy) > 3.2) {
           this.vy = Math.max(10.6, Math.min(20.0, Math.abs(prevVy) * 0.88));
@@ -1280,7 +1333,7 @@ export class Player {
             const safeDrop = mounted ? 6.5 : (this.hasEffect('jump') ? 7.2 : 4.2);
             const fallDist = this.fallStartY - this.y;
             if (fallDist > safeDrop) {
-              const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * (mounted ? 0.9 : 1.6));
+              const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * (mounted ? 0.9 : 1.6) * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
               this.takeDamage(dmg, 'fall');
             } else if (fallDist > 1.2) {
               this.audio.playStep(BLOCKS[landedId]?.mat || MAT.GRASS);
@@ -1317,6 +1370,27 @@ export class Player {
 
     if (this.y < 1.1) { this.y = 2.0; this.vy = 0; this.onGround = true; }
 
+    // Pressure Plate Trap Detection (e.g. Desert Pyramid TNT Chamber & Jungle Temple Corridor!)
+    const curFx = Math.floor(this.x), curFy = Math.floor(this.y + 0.08), curFz = Math.floor(this.z);
+    if (this._plateCooldown <= 0 && this.world.getBlock(curFx, curFy, curFz) === B.PRESSURE_PLATE) {
+      let triggeredTnt = 0;
+      for (let dy = -2; dy <= 0; dy++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (this.world.getBlock(curFx + dx, curFy + dy, curFz + dz) === B.TNT) {
+              this.primeTnt(curFx + dx, curFy + dy, curFz + dz, 2.2);
+              triggeredTnt++;
+            }
+          }
+        }
+      }
+      if (triggeredTnt > 0) {
+        this._plateCooldown = 2.5;
+        this.audio?.playPlace?.(MAT.STONE);
+        if (this.onToast) this.onToast(`Click! Pressure plate triggered ${triggeredTnt} TNT trap!`);
+      }
+    }
+
     const horizSpeed = Math.hypot(this.vx, this.vz);
     if ((this.onGround || this.inWater) && horizSpeed > 0.4) {
       this.walkBob += clampedDt * (this.sprinting ? 11.5 : 8.2) * (this.hasEffect('speed') ? 1.25 : 1.0);
@@ -1328,8 +1402,33 @@ export class Player {
       }
     }
 
-    // Survival vitals: oxygen (protected by Water Breathing!), hunger, healing, fire & lava
+    // Survival vitals: oxygen, cactus contact damage, fire/lava, hunger & healing
     if (!this.creative) {
+      // Reliable Cactus Contact Damage (checked both during collision AND with expanded contact box!)
+      const cactusHit = attemptedCactusHit || this._findCactusContact(this.x, this.y, this.z, 0.14);
+      if (cactusHit && this.cactusCooldown <= 0) {
+        this.cactusCooldown = BALANCE_CONFIG.cactusCooldown || 0.6;
+        const cx = cactusHit.x + 0.5;
+        const cy = cactusHit.y + 0.5;
+        const cz = cactusHit.z + 0.5;
+        let kdx = this.x - cx;
+        let kdz = this.z - cz;
+        const klen = Math.hypot(kdx, kdz);
+        if (klen < 0.05) {
+          kdx = -Math.sin(this.yaw);
+          kdz = -Math.cos(this.yaw);
+        } else {
+          kdx /= klen;
+          kdz /= klen;
+        }
+        this.vx = kdx * 5.2;
+        this.vz = kdz * 5.2;
+        this.vy = Math.max(this.vy, 3.2);
+        this.onGround = false;
+        const cDmg = (BALANCE_CONFIG.cactusDamage || 2.0) * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0);
+        this.takeDamage(cDmg, 'cactus', { x: cx, y: cy, z: cz });
+      }
+
       if (this.headUnderwater && !this.hasEffect('water_breathing')) {
         this.oxygen = Math.max(0, this.oxygen - clampedDt * 1.1);
         if (this.oxygen <= 0) {
@@ -1342,10 +1441,10 @@ export class Player {
 
       if (feetBlock === B.LAVA) {
         this.fireDmgTimer += clampedDt;
-        if (this.fireDmgTimer > 0.6) { this.fireDmgTimer = 0; this.takeDamage(4, 'fire'); }
+        if (this.fireDmgTimer > 0.6) { this.fireDmgTimer = 0; this.takeDamage(4 * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0), 'fire'); }
       } else if (feetBlock === B.FIRE) {
         this.fireDmgTimer += clampedDt;
-        if (this.fireDmgTimer > 0.8) { this.fireDmgTimer = 0; this.takeDamage(1, 'fire'); }
+        if (this.fireDmgTimer > 0.8) { this.fireDmgTimer = 0; this.takeDamage(1.5 * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0), 'fire'); }
       } else {
         this.fireDmgTimer = 0;
       }
@@ -1961,6 +2060,53 @@ export class Player {
         this.triggerSwing();
         return;
       }
+      if (hit.id === B.LEVER) {
+        const nextM = this.world.getMeta(hit.x, hit.y, hit.z) ? 0 : 1;
+        this.world.setMeta(hit.x, hit.y, hit.z, nextM, true);
+        this.audio?.playDoor?.();
+        this.triggerSwing();
+        // Check Jungle Temple lever puzzle: count active levers within 8 blocks; >=2 active opens nearby carved secret door!
+        let activeLevers = 0;
+        for (let dz = -7; dz <= 7; dz++) {
+          for (let dx = -7; dx <= 7; dx++) {
+            for (let dy = -2; dy <= 2; dy++) {
+              if (this.world.getBlock(hit.x + dx, hit.y + dy, hit.z + dz) === B.LEVER &&
+                  this.world.getMeta(hit.x + dx, hit.y + dy, hit.z + dz) === 1) {
+                activeLevers++;
+              }
+            }
+          }
+        }
+        if (activeLevers >= 2) {
+          let opened = 0;
+          for (let dz = -8; dz <= 8; dz++) {
+            for (let dx = -8; dx <= 8; dx++) {
+              for (let dy = -2; dy <= 3; dy++) {
+                if (this.world.getBlock(hit.x + dx, hit.y + dy, hit.z + dz) === B.CARVED_STONE) {
+                  this.world.setBlock(hit.x + dx, hit.y + dy, hit.z + dz, B.AIR, true);
+                  opened++;
+                }
+              }
+            }
+          }
+          if (opened > 0 && onToast) {
+            this.audio?.playDiscovery?.();
+            onToast('Click! Ancient Jungle Temple secret vault opened!');
+          } else if (onToast) {
+            onToast(`Lever flipped ${nextM ? 'ON' : 'OFF'}`);
+          }
+        } else if (onToast) {
+          onToast(`Lever flipped ${nextM ? 'ON' : 'OFF'} (${activeLevers}/2 levers active)`);
+        }
+        return;
+      }
+      if (hit.id === B.TRAPDOOR) {
+        this.world.setBlock(hit.x, hit.y, hit.z, B.AIR, true);
+        this.audio?.playDoor?.();
+        this.triggerSwing();
+        if (onToast) onToast('Opened Trapdoor — watch the ladder shaft below!');
+        return;
+      }
       if (hit.id === B.TNT) {
         this.primeTnt(hit.x, hit.y, hit.z, 2.2);
         if (onToast) onToast('TNT Ignited! Stand back!');
@@ -1968,13 +2114,20 @@ export class Player {
       }
     }
 
-    // 2a. Quick-Equip Held Armor Piece OR Off-Hand Shield directly onto Player!
+    // 2a. Quick-Equip Held Armor Piece, Launch Boat, OR Equip Off-Hand Shield directly onto Player!
+    if (heldDef && heldDef.special === 'boat') {
+      this.boating = !this.boating;
+      this.triggerSwing();
+      this.audio?.playPlace?.(MAT.WOOD);
+      if (onToast) onToast(this.boating ? 'Wooden Boat launched! Swift travel across water enabled.' : 'Stowed Wooden Boat.');
+      return;
+    }
     if (heldDef && heldDef.armorSlot) {
       if (this.inv.equipArmorFromSlot(this.inv.selected)) {
         this.audio.playPlace(MAT.METAL);
         this.triggerSwing();
         if (this.onInventoryChanged) this.onInventoryChanged();
-        if (onToast) onToast(`Equipped ${heldDef.name} (Armor: ${this.inv.getArmorPoints()}/20)`);
+        if (onToast) onToast(`Equipped ${heldDef.name} (Armor: ${this.inv.getArmorPoints()}/${MAX_ARMOR_POINTS})`);
       }
       return;
     }
@@ -2168,10 +2321,50 @@ export class Player {
     }
   }
 
-  // Dynamic Shield Block (only when actively held & Shift-blocking) + Dynamic Mob-Strength Armor Mitigation + Protection/Feather Falling!
-  takeDamage(amount, source = 'melee', attackerPos = null, attackerStrength = null) {
-    if (this.creative || amount <= 0) return;
+  // Pure proportional damage mitigation calculator (0..50 armor scale + toughness + Protection headroom, capped at 85% DR!)
+  computeDamageMitigation(rawAmount, source = 'melee', attackerStrength = null) {
+    const attackStrength = Math.max(1, attackerStrength ?? rawAmount);
+    const armorPts = this.inv.getArmorPoints();
+    const toughness = this.inv.getArmorToughness();
+    const protEPF = this.inv.getProtectionEPF();
 
+    let baseDR = 0;
+    let protDR = 0;
+    let totalDR = 0;
+    let finalDmg = rawAmount;
+
+    if (source === 'fall') {
+      const ffLvl = this.inv.getFeatherFallingLevel();
+      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, ffLvl * 0.12 + protEPF * (BALANCE_CONFIG.protectionPerLevel ?? 0.03));
+      finalDmg = totalDR > 0 ? Math.max(0, Math.round(rawAmount * (1 - totalDR) * 2) / 2) : rawAmount;
+      return { raw: rawAmount, finalDmg, baseDR: 0, protDR: totalDR, totalDR, armorPts, toughness, protEPF };
+    }
+
+    if (source !== 'drown') {
+      const maxPts = BALANCE_CONFIG.armorMaxPoints || MAX_ARMOR_POINTS || 50;
+      const maxBaseDR = BALANCE_CONFIG.maxArmorDR ?? 0.68;
+      const armorScale = Math.max(0.1, BALANCE_CONFIG.armorMitigationScale ?? 1.0);
+
+      if (armorPts > 0) {
+        const penetration = Math.max(0, attackStrength - 2) * (1.2 / (1.0 + toughness * 0.22));
+        const effArmor = Math.max(armorPts * 0.55, armorPts - penetration);
+        baseDR = Math.min(maxBaseDR, (effArmor / maxPts) * maxBaseDR * armorScale);
+      }
+      if (protEPF > 0) {
+        protDR = Math.min(0.48, protEPF * (BALANCE_CONFIG.protectionPerLevel ?? 0.03));
+      }
+      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, 1 - (1 - baseDR) * (1 - protDR));
+      finalDmg = Math.max(0.5, Math.round(rawAmount * (1 - totalDR) * 2) / 2);
+    }
+
+    return { raw: rawAmount, finalDmg, baseDR, protDR, totalDR, armorPts, toughness, protEPF };
+  }
+
+  // Dynamic Shield Block (only when actively held & Shift-blocking) + Proportional 0-50 Armor Mitigation + Protection/Feather Falling!
+  takeDamage(amount, source = 'melee', attackerPos = null, attackerStrength = null) {
+    if (this.creative || BALANCE_CONFIG.godMode || amount <= 0) return;
+
+    const rawIncoming = amount;
     const attackStrength = Math.max(1, attackerStrength ?? amount);
 
     // 1. Active Shield Blocking (ONLY triggers when a shield is actively held in Left/Main hand AND raised via Shift/Block!)
@@ -2188,21 +2381,19 @@ export class Player {
       if (frontal) {
         const sDef = activeShield.def;
         const shieldTier = sDef.shieldTier ?? 2;
-        const shieldPower = sDef.shieldPower ?? 7;
+        const shieldPower = sDef.shieldPower ?? 8;
         const baseBlock = sDef.baseBlock ?? 0.85;
         const excess = Math.max(0, attackStrength - shieldPower);
 
-        // Shield mitigation scales dynamically against the attacking mob's strength & shield material tier!
         let blockFrac;
         if (source === 'explosion') {
           blockFrac = Math.max(0.42, Math.min(0.95, baseBlock - excess * 0.035));
         } else if (excess === 0 && shieldTier >= 2) {
-          blockFrac = 1.0; // Iron, Diamond & Emerald Shields fully negate hits within their power rating!
+          blockFrac = 1.0;
         } else {
           blockFrac = Math.max(0.35, Math.min(1.0, baseBlock - excess * 0.05));
         }
 
-        // Durability wear only applies while actively blocking, scaled by attacker strength & shield tier!
         const shieldWear = Math.max(1, Math.round(attackStrength / (2.0 + shieldTier * 0.9)));
         const broke = activeShield.hand === 'offhand'
           ? this.inv.damageOffhand(shieldWear)
@@ -2216,46 +2407,40 @@ export class Player {
         if (broke && this.onToast) this.onToast(`Your ${sDef.name} shattered!`);
         else if (this.onToast) this.onToast(`${sDef.name} blocked ${pctBlocked}% of the ${source === 'explosion' ? 'blast' : 'attack'}!`);
 
-        if (blockFrac >= 0.999) return;
-        amount = Math.max(1, Math.round(amount * (1 - blockFrac)));
-      }
-    }
-
-    let dmg = amount;
-
-    // 2. Feather Falling (1..4) on Boots + Protection (1..4) on Fall Damage
-    if (source === 'fall') {
-      const ffLvl = this.inv.getFeatherFallingLevel();
-      const protEPF = this.inv.getProtectionEPF();
-      const fallMit = Math.min(0.80, ffLvl * 0.12 + protEPF * 0.04);
-      dmg = fallMit > 0 ? Math.max(0, Math.round(dmg * (1 - fallMit))) : dmg;
-      if (dmg <= 0) return;
-    } else if (source !== 'drown') {
-      // 3. Dynamic Armor Defense & Toughness: stronger mob attacks penetrate low-tier armor more easily!
-      const rawArmor = this.inv.getRawArmorPoints();
-      const toughness = this.inv.getArmorToughness();
-      if (rawArmor > 0) {
-        const effDef = Math.max(rawArmor * 0.25, rawArmor - (attackStrength * 3.2) / (2.0 + toughness * 0.28));
-        const armorMit = Math.min(0.84, effDef / 28.0);
-        dmg = dmg * (1 - armorMit);
-        const armorWear = Math.max(1, Math.round(attackStrength / 5));
-        const broken = this.inv.damageArmor(armorWear);
-        if (broken.length && this.onToast) {
-          this.onToast(`Armor shattered: ${broken.join(', ')}!`);
+        if (blockFrac >= 0.999) {
+          if (BALANCE_CONFIG.showFloatingDamage) {
+            this.lastDamagePopup = { text: `RAW ${rawIncoming.toFixed(1)} → BLOCKED 0`, crit: false, timer: 1.1 };
+          }
+          return;
         }
+        amount = Math.max(0.5, Math.round(amount * (1 - blockFrac) * 2) / 2);
       }
-      // 4. Protection Enchantment (reduces melee, arrow, fire, and explosion damage!)
-      const protEPF = this.inv.getProtectionEPF();
-      if (protEPF > 0) {
-        const protMit = Math.min(0.64, protEPF * 0.04);
-        dmg = dmg * (1 - protMit);
-      }
-      dmg = Math.max(1, Math.round(dmg));
     }
 
-    this.health = Math.max(0, this.health - dmg);
+    const mit = this.computeDamageMitigation(amount, source, attackStrength);
+    const dmg = mit.finalDmg;
+    if (dmg <= 0) return;
+
+    if (source !== 'fall' && source !== 'drown' && mit.armorPts > 0) {
+      const armorWear = Math.max(1, Math.round(attackStrength / 4));
+      const broken = this.inv.damageArmor(armorWear);
+      if (broken.length && this.onToast) {
+        this.onToast(`Armor shattered: ${broken.join(', ')}!`);
+      }
+    }
+
+    this.health = Math.max(0, Math.round((this.health - dmg) * 10) / 10);
     this.renderer.damageFlash = 0.85;
     this.audio.playHurt();
+
+    if (BALANCE_CONFIG.showFloatingDamage) {
+      const pct = Math.round(mit.totalDR * 100);
+      this.lastDamagePopup = {
+        text: `IN RAW ${rawIncoming.toFixed(1)} → -${dmg.toFixed(1)} HP (${pct}% DR · ${source})`,
+        crit: source === 'cactus' || source === 'explosion',
+        timer: 1.35,
+      };
+    }
 
     if (this.health <= 0) {
       // Drop ALL carried items, offhand & equipped armor physically onto the ground where you died!

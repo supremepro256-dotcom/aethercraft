@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const root = path.dirname(new URL(import.meta.url).pathname);
 const srcDir = path.join(root, 'src');
@@ -44,6 +45,13 @@ const bundledJs = jsFiles
   })
   .join('\n');
 
+const buildHash = crypto
+  .createHash('sha256')
+  .update(css)
+  .update(bundledJs)
+  .digest('hex')
+  .slice(0, 8);
+
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -54,11 +62,12 @@ const html = `<!DOCTYPE html>
   <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b0e13" />
+  <meta name="aethercraft-build" content="${buildHash}" />
   <title>AETHERCRAFT</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,9 16,16 2,9' fill='%2378c850'/%3E%3Cpolygon points='2,9 16,16 16,30 2,23' fill='%238c6239'/%3E%3Cpolygon points='30,9 16,16 16,30 30,23' fill='%23634427'/%3E%3C/svg%3E" />
-  <meta name="description" content="Open-world 3D voxel sandbox with 9 biomes, living Villages & crops, Witchwood Mire potion alchemy, realistic Desert Oases, authentic 3rd-person avatar, armor & durability bar, deep ore mines, and 100% offline play." />
+  <meta name="description" content="Open-world 3D voxel sandbox with 9 sculpted biomes, procedural Villages & landmarks, branching Mineshafts, Witchwood alchemy, 7 wood types, proportional armor, and 100% offline play." />
   <style>
 ${css}
   </style>
@@ -68,6 +77,7 @@ ${css}
   <script>
 (() => {
 'use strict';
+window.__AETHERCRAFT_BUILD__ = '${buildHash}';
 ${bundledJs}
 })();
   </script>
@@ -77,5 +87,25 @@ ${bundledJs}
 
 fs.mkdirSync(distDir, { recursive: true });
 const outPath = path.join(distDir, 'aethercraft.html');
+const indexPath = path.join(root, 'index.html');
 fs.writeFileSync(outPath, html, 'utf8');
-console.log(`Built ${outPath} (${(html.length / 1024).toFixed(1)} KB)`);
+fs.writeFileSync(indexPath, html, 'utf8');
+
+// Auto-bump Service Worker cache version so rebuilt HTML never serves stale cached code
+const swPath = path.join(root, 'sw.js');
+let cacheVersion = null;
+if (fs.existsSync(swPath)) {
+  const swSrc = fs.readFileSync(swPath, 'utf8');
+  const nextCacheName = `aethercraft-v12-${buildHash}`;
+  const updatedSw = swSrc.replace(
+    /const\s+CACHE_NAME\s*=\s*['"][^'"]+['"]\s*;/,
+    `const CACHE_NAME = '${nextCacheName}';`
+  );
+  if (updatedSw !== swSrc) {
+    fs.writeFileSync(swPath, updatedSw, 'utf8');
+  }
+  cacheVersion = nextCacheName;
+}
+
+console.log(`Built ${outPath} & ${indexPath} (${(html.length / 1024).toFixed(1)} KB, hash=${buildHash}${cacheVersion ? `, sw=${cacheVersion}` : ''})`);
+
