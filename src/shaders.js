@@ -409,16 +409,17 @@ void main() {
   float blkCurve = pow(blkLight, 1.55) * flicker;
   vec3 blockGlow = vec3(1.26, 0.72, 0.30) * blkCurve * 1.38 * (0.45 + 0.55 * ao);
 
-  // Real-time handheld torch / lantern dynamic point light!
+  // Real-time handheld torch / lantern dynamic point light (works identically in R-HAND or L-HAND!)
   vec3 handGlow = vec3(0.0);
   if (uHandLightPower > 0.01) {
     vec3 toHand = uHandLightPos - vWorldPos;
     float hd = length(toHand);
-    if (hd < 12.0) {
-      float att = 1.0 - hd / 12.0;
+    if (hd < 15.0) {
+      float att = 1.0 - hd / 15.0;
       att = att * att;
-      float hNdl = max(dot(N, toHand / max(hd, 0.001)), 0.18);
-      handGlow = vec3(1.30, 0.74, 0.30) * att * hNdl * uHandLightPower * (0.94 + 0.06 * sin(uTime * 9.0));
+      float hNdl = max(dot(N, toHand / max(hd, 0.001)), 0.26);
+      float warmFlicker = 0.94 + 0.06 * sin(uTime * 9.0) + 0.025 * sin(uTime * 17.3);
+      handGlow = vec3(1.36, 0.78, 0.32) * att * hNdl * uHandLightPower * warmFlicker;
     }
   }
 
@@ -636,7 +637,7 @@ void main() {
 }
 `;
 
-// Console-grade lit 3D voxel shader for detailed mobs, particles, selection outline & sculpted tools
+// Console-grade lit 3D voxel shader for detailed mobs, particles, selection outline & sculpted 3D viewmodels
 export const SOLID_VERT = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
@@ -649,11 +650,13 @@ uniform mat4 uModel;
 out vec3 vNormal;
 out vec3 vColor;
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
   vWorldPos = wp.xyz;
-  vNormal = mat3(uModel) * aNormal;
+  vLocalPos = aPos;
+  vNormal = transpose(inverse(mat3(uModel))) * aNormal;
   vColor = aColor;
   gl_Position = uViewProj * wp;
 }
@@ -675,22 +678,95 @@ uniform float uNightVision;
 uniform vec3 uGlintColor;
 uniform float uGlintStrength;
 uniform float uTime;
+uniform vec3 uBaseColor;
+uniform vec4 uMatParams; // x=metallic, y=roughness, z=grainType(0..5), w=bevelStrength
 
 in vec3 vNormal;
 in vec3 vColor;
 in vec3 vWorldPos;
+in vec3 vLocalPos;
 out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
 
 void main() {
   vec3 N = normalize(vNormal);
-  float ndl = max(dot(N, uSunDir), 0.0);
-  // Subtle directional hemisphere shading + warm/cool fill so voxel mobs have crisp 3D volume
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 baseCol = vColor * uBaseColor;
+
+  float metallic = uMatParams.x;
+  float roughness = clamp(uMatParams.y, 0.08, 0.98);
+  float grainType = uMatParams.z;
+  float bevelStr = uMatParams.w;
+
+  // Procedural crisp voxel surface grain & beveled edge shading for sculpted 3D held items
+  float edgeHighlight = 0.0;
+  if (bevelStr > 0.01) {
+    vec3 ap = abs(vLocalPos);
+    vec2 fuv = (ap.x > ap.y && ap.x > ap.z) ? vLocalPos.zy :
+               (ap.y > ap.z ? vLocalPos.xz : vLocalPos.xy);
+    float edge = max(abs(fuv.x), abs(fuv.y)) * 2.0;
+
+    if (grainType > 0.5 && grainType < 1.5) {
+      // 1 = Grained wood (handles, shields, wooden swords, torch shafts, beds)
+      float g1 = sin(fuv.y * 34.0 + sin(fuv.x * 14.0) * 1.35) * 0.5 + 0.5;
+      float g2 = hash21(floor(fuv * vec2(10.0, 20.0)));
+      baseCol *= mix(0.86, 1.13, g1 * 0.65 + g2 * 0.35);
+      baseCol *= mix(1.0, 0.84, smoothstep(0.82, 0.99, edge) * bevelStr);
+    } else if (grainType >= 1.5 && grainType < 2.5) {
+      // 2 = Chiseled stone / slate facets
+      float c1 = hash21(floor(fuv * 10.0));
+      float c2 = hash21(floor(fuv * 5.0 + 3.7));
+      baseCol *= mix(0.80, 1.16, c1 * 0.55 + c2 * 0.45);
+      baseCol *= mix(1.0, 0.86, smoothstep(0.80, 0.99, edge) * bevelStr);
+    } else if (grainType >= 2.5 && grainType < 3.5) {
+      // 3 = Forged brushed metal (Iron, Gold, Steel, Lantern Iron)
+      float brush = sin((fuv.y * 42.0 + fuv.x * 8.0)) * 0.5 + 0.5;
+      float micro = hash21(floor(fuv * vec2(16.0, 8.0)));
+      baseCol *= mix(0.90, 1.12, brush * 0.72 + micro * 0.28);
+      edgeHighlight = smoothstep(0.74, 0.98, edge) * 0.28 * bevelStr;
+    } else if (grainType >= 3.5 && grainType < 4.5) {
+      // 4 = Crystalline facets (Diamond, Emerald, Gems)
+      float facet = abs(sin((fuv.x * 11.0 + fuv.y * 15.0)) * cos((fuv.x * 9.0 - fuv.y * 12.0)));
+      float glint = pow(max(0.0, sin((fuv.x * 16.0 - fuv.y * 18.0) + uTime * 1.4) * 0.5 + 0.5), 6.0);
+      baseCol *= mix(0.84, 1.20, facet);
+      edgeHighlight = (smoothstep(0.70, 0.98, edge) * 0.36 + glint * 0.22) * bevelStr;
+    } else if (grainType >= 4.5) {
+      // 5 = Woven fabric / leather wrap / bed quilt
+      vec2 grid = floor(fuv * 16.0);
+      float weave = mod(grid.x + grid.y, 2.0);
+      baseCol *= mix(0.91, 1.07, weave);
+      baseCol *= mix(1.0, 0.87, smoothstep(0.80, 0.99, edge) * bevelStr);
+    } else {
+      baseCol *= mix(1.0, 0.90, smoothstep(0.84, 0.99, edge) * bevelStr);
+    }
+  }
+
+  float ndl = max(dot(N, L), 0.0);
+  // Soft cool opposite fill keeps shadowed bevels crisp & readable in both L-HAND and R-HAND
+  float backFill = max(dot(N, normalize(vec3(-L.x, 0.35, 0.72))), 0.0) * 0.24;
   float hemi = N.y * 0.5 + 0.5;
-  vec3 ambLit = uAmbient * mix(0.76, 1.12, hemi);
+  vec3 ambLit = uAmbient * mix(0.78, 1.14, hemi);
   if (uNightVision > 0.01) {
     ambLit = max(ambLit, vec3(0.60, 0.70, 0.85) * uNightVision);
   }
-  vec3 col = vColor * (ambLit + uSunColor * ndl * 0.88) + vColor * uEmissive;
+  vec3 col = baseCol * (ambLit + uSunColor * (ndl * 0.90 + backFill)) + baseCol * uEmissive;
+
+  // Directional Blinn-Phong specular highlight + honed bevel gleam for metals & crystals
+  if (bevelStr > 0.01 && (metallic > 0.02 || edgeHighlight > 0.01)) {
+    vec3 H = normalize(L + V);
+    float ndh = max(dot(N, H), 0.0);
+    float shininess = mix(110.0, 14.0, roughness * roughness);
+    vec3 specTint = mix(vec3(1.0), baseCol * 1.35 + vec3(0.15), clamp(metallic * 0.75, 0.0, 0.85));
+    float spec = pow(ndh, shininess) * (0.25 + metallic * 0.85) * (0.35 + 0.65 * ndl);
+    col += (uSunColor + vec3(0.32)) * specTint * spec * 0.78;
+    col += specTint * edgeHighlight * (0.45 + 0.55 * max(ndl, 0.25));
+  }
 
   // Flowing complementary iridescent enchantment glint for enchanted 3D tools, shields & armor!
   if (uGlintStrength > 0.01) {
@@ -703,9 +779,8 @@ void main() {
 
   // Crisp subtle Fresnel sky/sun rim-light on living mobs & held tools
   if (uRimPower > 0.01) {
-    vec3 V = normalize(uCamPos - vWorldPos);
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (0.35 + 0.65 * hemi);
-    col += mix(uSkyHorizon, uSunColor, 0.35) * rim * uRimPower * (0.35 + 0.65 * dot(vColor, vec3(0.33)));
+    col += mix(uSkyHorizon, uSunColor, 0.40) * rim * uRimPower * (0.35 + 0.65 * dot(baseCol, vec3(0.33)));
   }
 
   // World atmospheric distance fog (disabled automatically for viewmodel via large uFogEnd)
@@ -719,7 +794,48 @@ void main() {
 }
 `;
 
-// Textured 3D Viewmodel Block shader (first-person held block with PBR sheen!)
+// Soft additive radial glow halo billboard shader for held Torches, Lanterns & crit effects!
+export const GLOW_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+
+uniform mat4 uProj;
+uniform vec3 uCenterView;
+uniform float uSize;
+
+out vec2 vLocal;
+
+void main() {
+  vLocal = aPos;
+  vec3 viewPos = vec3(uCenterView.xy + aPos * uSize, uCenterView.z);
+  gl_Position = uProj * vec4(viewPos, 1.0);
+}
+`;
+
+export const GLOW_FRAG = `#version 300 es
+precision highp float;
+uniform vec3 uColorCore;
+uniform vec3 uColorOuter;
+uniform float uIntensity;
+uniform float uTime;
+
+in vec2 vLocal;
+out vec4 fragColor;
+
+void main() {
+  float r = length(vLocal);
+  if (r >= 1.0) discard;
+  float flicker = 0.93 + 0.07 * sin(uTime * 8.6) + 0.03 * sin(uTime * 19.2);
+  float core = exp(-r * r * 9.5);
+  float mid = pow(max(0.0, 1.0 - r), 2.35);
+  float outer = pow(max(0.0, 1.0 - r), 4.2) * 0.45;
+  vec3 col = mix(uColorOuter, uColorCore, clamp(core * 1.15, 0.0, 1.0));
+  float alpha = clamp((core * 0.72 + mid * 0.46 + outer) * uIntensity * flicker, 0.0, 1.0);
+  fragColor = vec4(col * alpha, alpha);
+}
+`;
+
+// Textured 3D Viewmodel Block shader (first-person held block with symmetric lighting & PBR sheen!)
 export const VIEWMODEL_VERT = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
@@ -737,7 +853,7 @@ out vec3 vViewPos;
 void main() {
   vec4 vp = uModel * vec4(aPos, 1.0);
   vViewPos = vp.xyz;
-  vNormal = mat3(uModel) * aNormal;
+  vNormal = transpose(inverse(mat3(uModel))) * aNormal;
   vUv = aUvLayer.xy;
   vLayer = aUvLayer.z;
   gl_Position = uProj * vp;
@@ -753,6 +869,7 @@ uniform sampler2DArray uPbrTex;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
 uniform vec3 uTint;
+uniform vec3 uLightDir;
 
 in vec3 vNormal;
 in vec2 vUv;
@@ -765,13 +882,16 @@ void main() {
   if (tex.a < 0.35) discard;
   vec4 pbr = texture(uPbrTex, vec3(vUv, vLayer));
   vec3 N = normalize(vNormal);
-  vec3 L = normalize(vec3(0.45, 0.78, 0.48));
+  vec3 L = normalize(uLightDir);
   vec3 V = normalize(-vViewPos);
   float ndl = max(dot(N, L), 0.0);
+  float mcShade = N.y > 0.5 ? 1.0 : (N.y < -0.5 ? 0.62 : (abs(N.z) > 0.5 ? 0.90 : 0.80));
   vec3 H = normalize(L + V);
-  float spec = pow(max(dot(N, H), 0.0), mix(96.0, 18.0, pbr.r * pbr.r)) * pbr.g * 0.75;
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.14;
-  vec3 col = tex.rgb * uTint * (uAmbient * 0.88 + uSunColor * ndl * 0.78) + uSunColor * (spec + rim) + tex.rgb * pbr.b * 1.5;
+  float spec = pow(max(dot(N, H), 0.0), mix(96.0, 18.0, pbr.r * pbr.r)) * pbr.g * 0.72;
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.12;
+  vec3 col = tex.rgb * uTint * (uAmbient * 0.82 + uSunColor * ndl * 0.76) * mcShade
+           + uSunColor * (spec + rim)
+           + tex.rgb * pbr.b * 1.65;
   fragColor = vec4(col, 1.0);
 }
 `;

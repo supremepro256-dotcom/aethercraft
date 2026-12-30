@@ -5,7 +5,7 @@
 import {
   B, ITEM, BLOCKS, ITEMS, MAT, SEA_LEVEL, CHUNK_HEIGHT,
   MAX_XP_LEVEL, MAX_ARMOR_POINTS, BALANCE_CONFIG,
-  xpForNextLevel, getEnchantLevel, getItemEffectiveDamage,
+  xpForNextLevel, getEnchantLevel, getItemEffectiveDamage, getEffectiveMaxDurability,
   getDef, isSolidBlock, isDoorBlock, isStairBlock, isBedBlock,
   isLeafBlock, isOreBlock, isCropBlock,
 } from './constants.js';
@@ -86,6 +86,7 @@ export class Player {
     this.hungerTimer = 0;
     this.regenTimer = 0;
     this.fireDmgTimer = 0;
+    this.campfireDmgTimer = 0;
     this.cactusCooldown = 0;
     this._plateCooldown = 0;
     this.potionRegenTimer = 0;
@@ -97,7 +98,10 @@ export class Player {
 
     // Ranged weapons (Bow / Crossbow) & Shield blocking state
     this.shieldBlocking = false;
+    this.bowDrawing = false;
+    this.bowDrawTime = 0;
     this.bowCharge = 0;
+    this.bowHand = null; // 'main' | 'offhand' | null
     this.crossbowLoading = false;
     this.crossbowCharge = 0;
     this.crossbowLoaded = false;
@@ -470,7 +474,7 @@ export class Player {
 
     while (dist <= maxDist) {
       const id = this.world.getBlock(bx, by, bz);
-      if (id !== B.AIR && id !== B.OAK_FENCE && id !== B.IRON_BARS && id !== B.LANTERN && BLOCKS[id]?.solid) {
+      if (id !== B.AIR && id !== B.OAK_FENCE && id !== B.IRON_BARS && id !== B.LANTERN && id !== B.BAMBOO && id !== B.CAMPFIRE && BLOCKS[id]?.solid) {
         return dist;
       }
       if (tMaxX < tMaxY) {
@@ -676,11 +680,27 @@ export class Player {
     this.audio?.playAttack?.();
     this._damageMob(entity, dmg, isCrit, entity.x - this.x, entity.z - this.z, lootingLvl);
 
-    if (!this.creative && tool && tool.maxDurability) {
-      this.inv.damageHeldTool(1);
-      if (this.onInventoryChanged) this.onInventoryChanged();
+    if (!this.creative && tool && getEffectiveMaxDurability(tool) > 0) {
+      this._wearTool('main', 1);
     }
     return true;
+  }
+
+  // Decrement tool/weapon/utility durability in Survival mode, playing break sound & removing cleanly at 0
+  _wearTool(hand = 'main', amount = 1) {
+    if (this.creative || amount <= 0) return false;
+    const stack = hand === 'offhand' ? this.inv.offhand : this.inv.getHeld();
+    if (!stack) return false;
+    const def = getDef(stack.id);
+    if (getEffectiveMaxDurability(def) <= 0) return false;
+    const itemName = def?.name || 'Item';
+    const broke = hand === 'offhand' ? this.inv.damageOffhand(amount) : this.inv.damageHeldTool(amount);
+    if (broke) {
+      this.audio?.playBreak?.(MAT.METAL);
+      if (this.onToast) this.onToast(`Your ${itemName} broke!`);
+    }
+    if (this.onInventoryChanged) this.onInventoryChanged();
+    return broke;
   }
 
   _collidesAt(px, py, pz, height = this.getPlayerHeight()) {
@@ -710,11 +730,65 @@ export class Player {
             }
             continue;
           }
+          // Authentic slim centered stalk collision for Bamboo (0.30 x 1.0 x 0.30) — solid, never walk-through!
+          if (bid === B.BAMBOO) {
+            if (pMaxX > x + 0.35 && pMinX < x + 0.65 &&
+                pMaxY > y && pMinY < y + 1.0 &&
+                pMaxZ > z + 0.35 && pMinZ < z + 0.65) {
+              return true;
+            }
+            continue;
+          }
+          // Authentic Minecraft low-profile solid Campfire collision (7/16 = 0.4375 height, full X/Z footprint)
+          if (bid === B.CAMPFIRE) {
+            if (pMaxX > x && pMinX < x + 1.0 &&
+                pMaxY > y && pMinY < y + 0.4375 &&
+                pMaxZ > z && pMinZ < z + 1.0) {
+              return true;
+            }
+            continue;
+          }
           return true;
         }
       }
     }
     return false;
+  }
+
+  // Check if player AABB overlaps any Cobweb block (corridors, libraries & anywhere)
+  _isInCobweb(px, py, pz, height = this.getPlayerHeight()) {
+    const rad = this.ridingEntity ? 0.42 : PLAYER_R;
+    const minX = Math.floor(px - rad), maxX = Math.floor(px + rad);
+    const minY = Math.floor(py + 0.02), maxY = Math.floor(py + height - 0.05);
+    const minZ = Math.floor(pz - rad), maxZ = Math.floor(pz + rad);
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          if (this.world.getBlock(x, y, z) === B.COBWEB) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Detect standing on or occupying a lit Campfire (meta === 0) on buildings, towers, landmarks, or placed blocks
+  _findLitCampfireContact(px, py, pz) {
+    const rad = this.ridingEntity ? 0.42 : PLAYER_R;
+    const minX = Math.floor(px - rad), maxX = Math.floor(px + rad);
+    const minY = Math.floor(py - 0.14), maxY = Math.floor(py + 0.45);
+    const minZ = Math.floor(pz - rad), maxZ = Math.floor(pz + rad);
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          if (this.world.getBlock(x, y, z) === B.CAMPFIRE && this.world.getMeta(x, y, z) === 0) {
+            if (py <= y + 0.62 && py + this.getPlayerHeight() >= y) {
+              return { x, y, z };
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   // Expanded AABB cactus detector so horizontal collision pushback never suppresses contact damage!
@@ -777,10 +851,15 @@ export class Player {
       const ny = d.y + d.vy * dt;
       const under = this.world.getBlock(Math.floor(d.x), Math.floor(ny), Math.floor(d.z));
       if (isSolidBlock(under) && d.vy <= 0) {
-        d.y = Math.floor(ny) + 1.02;
-        d.vy = 0;
-        d.vx *= Math.max(0, 1 - dt * 8);
-        d.vz *= Math.max(0, 1 - dt * 8);
+        const landOff = under === B.CAMPFIRE ? 0.48 : 1.02;
+        if (ny <= Math.floor(ny) + landOff) {
+          d.y = Math.floor(ny) + landOff;
+          d.vy = 0;
+          d.vx *= Math.max(0, 1 - dt * 8);
+          d.vz *= Math.max(0, 1 - dt * 8);
+        } else {
+          d.y = Math.max(1.5, ny);
+        }
       } else {
         d.y = Math.max(1.5, ny);
       }
@@ -817,25 +896,104 @@ export class Player {
     }
   }
 
-  // ---- Flying 3D Projectiles: Player Arrows (Power, Multishot, Piercing), Skeleton Arrows & Thrown XP Bottles ----
-  fireBow(chargeFrac = 1.0, onToast = null) {
+  // ---- Flying 3D Projectiles: Hold-to-Draw Bow (Both Hands), Crossbow, Skeleton Arrows & Thrown XP Bottles ----
+  getActiveBowHand() {
+    if (this.inv.getHeld()?.id === ITEM.BOW) return 'main';
+    if (this.inv.offhand?.id === ITEM.BOW) return 'offhand';
+    return null;
+  }
+
+  shouldStartBowDraw() {
     const held = this.inv.getHeld();
-    if (!held || held.id !== ITEM.BOW) return false;
+    if (held?.id === ITEM.BOW) return 'main';
+    if (this.inv.offhand?.id === ITEM.BOW) {
+      if (!held) return 'offhand';
+      const hd = getDef(held.id);
+      // Allow drawing off-hand bow smoothly whenever main hand does not have a dedicated RMB action (e.g. sword/pickaxe/empty)
+      const mainHasRmbAction = Boolean(
+        hd && (
+          hd.isBlock || hd.food || hd.potionEffect || hd.plantBlock ||
+          hd.special === 'shield' || hd.special === 'scanner' || hd.special === 'excavator' ||
+          hd.special === 'flint_steel' || hd.special === 'xp_bottle' ||
+          hd.special === 'bucket' || hd.special === 'water_bucket' || hd.special === 'lava_bucket' ||
+          hd.special === 'boat' || hd.special === 'saddle' ||
+          hd.toolType === 'crossbow' || hd.toolType === 'shears' || hd.toolType === 'hoe'
+        )
+      );
+      if (!mainHasRmbAction) return 'offhand';
+    }
+    return null;
+  }
+
+  startBowDraw(onToast = null, preferredHand = null) {
+    const hand = preferredHand || this.getActiveBowHand();
+    if (!hand) return false;
+    const bowItem = hand === 'offhand' ? this.inv.offhand : this.inv.getHeld();
+    if (!bowItem || bowItem.id !== ITEM.BOW) return false;
+    if (!this.creative && this.inv.countOf(ITEM.ARROW) <= 0) {
+      if (onToast) onToast('Out of Arrows! Craft Arrows from Flint, Stick & Feather/String');
+      return false;
+    }
+    if (!this.bowDrawing) {
+      this.bowDrawing = true;
+      this.bowDrawTime = 0;
+      this.bowCharge = 0;
+      this.bowHand = hand;
+      this.audio?.playBowDraw?.();
+    }
+    return true;
+  }
+
+  cancelBowDraw() {
+    if (!this.bowDrawing && this.bowCharge === 0 && !this.bowHand) return;
+    this.bowDrawing = false;
+    this.bowDrawTime = 0;
+    this.bowCharge = 0;
+    this.bowHand = null;
+  }
+
+  releaseBowDraw(onToast = null) {
+    if (!this.bowDrawing) return false;
+    const drawTime = this.bowDrawTime;
+    const charge = this.bowCharge;
+    const hand = this.bowHand;
+    this.cancelBowDraw();
+    const minDraw = BALANCE_CONFIG.bowMinDrawTime ?? 0.15;
+    if (drawTime < minDraw) {
+      // Quick click (< 0.15s) cancels cleanly without firing or wasting an arrow!
+      return false;
+    }
+    return this.fireBow(charge, onToast, hand);
+  }
+
+  fireBow(chargeFrac = 1.0, onToast = null, hand = null) {
+    const activeHand = hand || this.getActiveBowHand();
+    if (!activeHand) return false;
+    const bowItem = activeHand === 'offhand' ? this.inv.offhand : this.inv.getHeld();
+    if (!bowItem || bowItem.id !== ITEM.BOW) return false;
     if (!this.creative && this.inv.countOf(ITEM.ARROW) <= 0) {
       if (onToast) onToast('Out of Arrows! Craft Arrows from Flint, Stick & Feather/String');
       return false;
     }
     if (!this.creative) this.inv.remove(ITEM.ARROW, 1);
 
-    const powerLvl = getEnchantLevel(held, 'power');
-    const clampedCharge = Math.max(0.45, Math.min(1.0, chargeFrac));
-    let dmg = getItemEffectiveDamage(ITEM.BOW) * (0.45 + 0.55 * clampedCharge);
+    const powerLvl = getEnchantLevel(bowItem, 'power');
+    const charge = Math.max(0.15, Math.min(1.0, chargeFrac));
+    // Smooth Minecraft-inspired bow power curve: power = charge * (charge + 2) / 3
+    const power = (charge * (charge + 2.0)) / 3.0;
+    const isCrit = charge >= 0.95;
+    const baseBowDmg = getItemEffectiveDamage(ITEM.BOW);
+    const critMult = isCrit ? (1.0 + (BALANCE_CONFIG.bowCritBonus ?? 0.25)) : (0.20 + 0.80 * power);
+    let dmg = baseBowDmg * critMult;
     if (powerLvl > 0) dmg *= (1 + 0.25 * (powerLvl + 1));
     dmg = Math.round(dmg * 10) / 10;
 
     const [ox, oy, oz] = this.getEyePos();
     const [dx, dy, dz] = this.getForward();
-    const spd = 28.0 + clampedCharge * 10.0;
+    // Low charge: slow lobbed arc with heavy drop; Full charge: crisp fast flat trajectory!
+    const spd = 8.5 + power * 31.5;
+    const gravity = 18.5 - power * 8.0;
+    const lift = 0.6 + power * 1.15;
     this.world.projectiles.push({
       kind: 'arrow',
       owner: 'player',
@@ -843,8 +1001,12 @@ export class Player {
       y: oy + dy * 0.55 - 0.08,
       z: oz + dz * 0.55,
       vx: dx * spd,
-      vy: dy * spd + 1.4,
+      vy: dy * spd + lift,
       vz: dz * spd,
+      gravity,
+      charge,
+      power,
+      isCrit,
       damage: dmg,
       piercingLeft: 0,
       retrievable: false,
@@ -853,10 +1015,9 @@ export class Player {
     });
 
     this.triggerSwing();
-    this.audio?.playAttack?.();
+    this.audio?.playBowRelease?.(charge, isCrit);
     if (!this.creative) {
-      this.inv.damageHeldTool(1);
-      if (this.onInventoryChanged) this.onInventoryChanged();
+      this._wearTool(activeHand === 'offhand' ? 'offhand' : 'main', 1);
     }
     return true;
   }
@@ -917,8 +1078,7 @@ export class Player {
     this.triggerSwing();
     this.audio?.playAttack?.();
     if (!this.creative) {
-      this.inv.damageHeldTool(hasMultishot ? 3 : 1);
-      if (this.onInventoryChanged) this.onInventoryChanged();
+      this._wearTool('main', hasMultishot ? 3 : 1);
     }
     if (onToast && hasMultishot) onToast('Multishot! Fired 3 arrows using 1 arrow!');
     return true;
@@ -958,8 +1118,13 @@ export class Player {
       p.age += dt;
       if (p.age > 6.5) { projs.splice(i, 1); continue; }
 
-      const grav = p.kind === 'xp_bottle' ? 20.0 : 14.0;
+      const grav = p.gravity ?? (p.kind === 'xp_bottle' ? 20.0 : 14.0);
       p.vy -= grav * dt;
+
+      // Bright golden crit trail particles on full-charge arrows in flight!
+      if (p.kind === 'arrow' && p.isCrit && Math.random() < Math.min(1, dt * 42)) {
+        this.renderer?.spawnHitParticles?.(p.x, p.y, p.z, [1.0, 0.92, 0.46], 1);
+      }
 
       // Sub-step motion for reliable collision at high arrow velocity
       const steps = 3;
@@ -979,7 +1144,7 @@ export class Player {
             this.audio?.playBreak?.(MAT.GLASS);
           } else {
             this.audio?.playHit?.(BLOCKS[blk]?.mat || MAT.WOOD);
-            this.renderer?.spawnHitParticles?.(p.x, p.y, p.z, [0.85, 0.82, 0.72], 4);
+            this.renderer?.spawnHitParticles?.(p.x, p.y, p.z, p.isCrit ? [1.0, 0.90, 0.48] : [0.85, 0.82, 0.72], p.isCrit ? 8 : 4);
             // Piercing arrows remain retrievable when they stop!
             if (p.retrievable) {
               this.world.droppedItems.push({
@@ -1007,7 +1172,7 @@ export class Player {
             const ey = (e.kind === 'fish' || e.kind === 'bird') ? e.y : (e.y + h * 0.5);
             if (Math.abs(p.x - e.x) < r && Math.abs(p.z - e.z) < r && Math.abs(p.y - ey) < h * 0.65) {
               p.hitIds.add(e);
-              this._damageMob(e, p.damage || 8, p.damage >= 11, p.vx, p.vz, 0);
+              this._damageMob(e, p.damage || 8, Boolean(p.isCrit || p.damage >= 11), p.vx, p.vz, 0);
               if (p.piercingLeft > 0) {
                 p.piercingLeft--;
                 if (p.piercingLeft <= 0) {
@@ -1065,8 +1230,23 @@ export class Player {
     // Tick primed TNT explosions
     this._tickTnt(clampedDt);
 
-    // Tick Crossbow reload progress (honoring Quick Charge 1..3!)
+    // Tick Hold-to-Draw Bow charge (cancels cleanly on UI open, hand swap, slot change or out of arrows!)
     const heldNow = this.inv.getHeld();
+    if (this.bowDrawing) {
+      const stillHoldingBow = this.bowHand === 'offhand'
+        ? this.inv.offhand?.id === ITEM.BOW
+        : heldNow?.id === ITEM.BOW;
+      const hasAmmo = this.creative || this.inv.countOf(ITEM.ARROW) > 0;
+      if (uiOpen || !stillHoldingBow || !hasAmmo) {
+        this.cancelBowDraw();
+      } else {
+        const fullDrawTime = Math.max(0.2, BALANCE_CONFIG.bowFullDrawTime ?? 0.9);
+        this.bowDrawTime += clampedDt;
+        this.bowCharge = Math.min(1.0, this.bowDrawTime / fullDrawTime);
+      }
+    }
+
+    // Tick Crossbow reload progress (honoring Quick Charge 1..3!)
     if (this.crossbowLoading) {
       if (!heldNow || heldNow.id !== ITEM.CROSSBOW) {
         this.crossbowLoading = false;
@@ -1136,7 +1316,7 @@ export class Player {
     this.inWater = isWet(feetBlock, fy) || isWet(headBlock, hy);
     this.headUnderwater = isWet(headBlock, hy);
     this.onLadder = BLOCKS[feetBlock]?.climbable || BLOCKS[headBlock]?.climbable;
-    const inCobweb = feetBlock === B.COBWEB || headBlock === B.COBWEB;
+    const inCobweb = this._isInCobweb(this.x, this.y, this.z);
     const onSoulSand = underBlock === B.SOUL_SAND;
 
     if (!uiOpen) {
@@ -1183,15 +1363,16 @@ export class Player {
     const activeShield = this.inv.getActiveShield();
     const wantBlock = !uiOpen && Boolean(activeShield) && (wantCrouch || Boolean(input.blocking) || Boolean(input.keys.KeyQ));
     this.shieldBlocking = wantBlock;
-    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking/mounted or low hunger!)
-    const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !inCobweb && (this.creative || this.hunger > 4);
+    // Double-tap W (input.sprintActive), Ctrl, or full joystick push sprints (disabled while crouching/blocking/drawing bow/cobweb/mounted or low hunger!)
+    const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) && moveF > 0.25 && !wantCrouch && !wantBlock && !this.bowDrawing && !inCobweb && (this.creative || this.hunger > 4);
     this.sprinting = wantSprint;
-    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || mounted || (!this.creative && this.hunger <= 4))) {
+    if (!wantSprint && input.sprintActive && (moveF <= 0.1 || wantCrouch || wantBlock || this.bowDrawing || inCobweb || mounted || (!this.creative && this.hunger <= 4))) {
       input.sprintActive = false;
     }
 
     const speedPotionBoost = this.hasEffect('speed') ? 1.42 : 1.0;
-    const targetFovOff = (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0)))) + (this.hasEffect('speed') ? 5.5 : 0.0);
+    const bowZoomFov = this.bowDrawing ? (-9.0 * Math.pow(Math.max(0, Math.min(1, this.bowCharge)), 0.85)) : 0.0;
+    const targetFovOff = (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0)))) + (this.hasEffect('speed') ? 5.5 : 0.0) + bowZoomFov;
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
 
     const sinY = Math.sin(this.yaw);
@@ -1223,12 +1404,13 @@ export class Player {
 
     const baseSpeed = (mounted ? 10.8 : (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9)))) * speedPotionBoost;
     let speed = this.inWater && !this.flying ? (this.boating ? 9.4 * speedPotionBoost : baseSpeed * 0.62) : baseSpeed;
-    if (!this.flying && inCobweb) speed *= 0.34;
+    if (!this.flying && inCobweb) speed *= 0.25;
     else if (!this.flying && onSoulSand) speed *= 0.66;
     if (!this.flying && this.descendingStairs) speed *= 0.56; // Slower realistic stair descent!
     if (!this.flying && this.shieldBlocking) speed *= 0.68;
+    if (!this.flying && this.bowDrawing) speed *= (BALANCE_CONFIG.bowDrawMoveSpeedMult ?? 0.55);
 
-    const accel = this.onGround || this.flying ? 16.0 : 6.0;
+    const accel = inCobweb && !this.flying ? 22.0 : (this.onGround || this.flying ? 16.0 : 6.0);
     this.vx += (wishX * speed - this.vx) * Math.min(1, accel * clampedDt);
     this.vz += (wishZ * speed - this.vz) * Math.min(1, accel * clampedDt);
 
@@ -1242,7 +1424,8 @@ export class Player {
       this.vy = (wantJump || moveF > 0.35) ? 4.5 : (!uiOpen && wantCrouchRaw ? -3.5 : -0.6);
       this.fallStartY = this.y;
     } else if (inCobweb) {
-      this.vy = wantJump ? 2.0 : Math.max(-1.6, this.vy - 8.0 * clampedDt);
+      // Sticky Cobweb vertical damping: very slow controlled descent, heavily reduced jump, resets fall damage!
+      this.vy = wantJump ? 1.45 : Math.max(-0.95, this.vy - 4.2 * clampedDt);
       this.fallStartY = this.y;
     } else if (this.inWater) {
       this.vy -= 8.0 * clampedDt;
@@ -1275,18 +1458,24 @@ export class Player {
     };
 
     if (this.cactusCooldown > 0) this.cactusCooldown = Math.max(0, this.cactusCooldown - clampedDt);
+    if (this.campfireDmgTimer > 0) this.campfireDmgTimer = Math.max(0, this.campfireDmgTimer - clampedDt);
     if (this._plateCooldown > 0) this._plateCooldown = Math.max(0, this._plateCooldown - clampedDt);
     if (this.boating && !this.inWater && this.onGround) this.boating = false;
 
     let attemptedCactusHit = null;
 
-    // Horizontal motion + safe-edge crouch clamp + smooth wall approach + auto-step-up
+    // Horizontal motion + safe-edge crouch clamp + smooth wall approach + auto-step-up (Stairs & 0.4375 Campfires!)
     const nx = this.x + this.vx * clampedDt;
+    const xStepBlock = this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z));
     if (safeEdgeLock && !hasSupportAt(nx, this.z)) {
       this.vx = 0;
     } else if (!this._collidesAt(nx, this.y, this.z)) {
       this.x = nx;
-    } else if (this.onGround && !this.flying && (mounted || isStairBlock(this.world.getBlock(Math.floor(nx + Math.sign(this.vx) * PLAYER_R), Math.floor(this.y + 0.05), Math.floor(this.z)))) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
+    } else if (this.onGround && !this.flying && xStepBlock === B.CAMPFIRE && !this._collidesAt(nx, Math.floor(this.y + 0.05) + 0.4385, this.z)) {
+      this.x = nx;
+      this.y = Math.floor(this.y + 0.05) + 0.4385;
+      this.fallStartY = this.y;
+    } else if (this.onGround && !this.flying && (mounted || isStairBlock(xStepBlock)) && !this._collidesAt(nx, this.y + 1.02, this.z)) {
       this.x = nx;
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
@@ -1304,11 +1493,16 @@ export class Player {
     }
 
     const nz = this.z + this.vz * clampedDt;
+    const zStepBlock = this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R));
     if (safeEdgeLock && !hasSupportAt(this.x, nz)) {
       this.vz = 0;
     } else if (!this._collidesAt(this.x, this.y, nz)) {
       this.z = nz;
-    } else if (this.onGround && !this.flying && (mounted || isStairBlock(this.world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.05), Math.floor(nz + Math.sign(this.vz) * PLAYER_R)))) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
+    } else if (this.onGround && !this.flying && zStepBlock === B.CAMPFIRE && !this._collidesAt(this.x, Math.floor(this.y + 0.05) + 0.4385, nz)) {
+      this.z = nz;
+      this.y = Math.floor(this.y + 0.05) + 0.4385;
+      this.fallStartY = this.y;
+    } else if (this.onGround && !this.flying && (mounted || isStairBlock(zStepBlock)) && !this._collidesAt(this.x, this.y + 1.02, nz)) {
       this.z = nz;
       this.y = Math.floor(this.y + 0.05) + 1.001;
       this.fallStartY = this.y;
@@ -1333,20 +1527,60 @@ export class Player {
       if (this.vy > 0) this.fallStartY = Math.max(this.fallStartY, this.y);
     } else {
       if (this.vy < 0) {
-        const landedId = this.world.getBlock(Math.floor(this.x), Math.floor(ny), Math.floor(this.z));
+        // Compute exact landing surface height (handles 0.4375-tall Campfires cleanly without floating!)
+        const rad = this.ridingEntity ? 0.42 : PLAYER_R;
+        const lMinX = Math.floor(this.x - rad), lMaxX = Math.floor(this.x + rad);
+        const lMinZ = Math.floor(this.z - rad), lMaxZ = Math.floor(this.z + rad);
+        const lMinY = Math.floor(ny), lMaxY = Math.floor(this.y + 0.02);
+        let bestTop = Math.floor(ny) + 1.001;
+        let foundTop = false;
+        let landedId = this.world.getBlock(Math.floor(this.x), Math.floor(ny), Math.floor(this.z));
+        let landedFarmPos = null;
+        for (let by = lMinY; by <= lMaxY; by++) {
+          for (let bz = lMinZ; bz <= lMaxZ; bz++) {
+            for (let bx = lMinX; bx <= lMaxX; bx++) {
+              const bid = this.world.getBlock(bx, by, bz);
+              if (!isSolidBlock(bid)) continue;
+              if (bid === B.BAMBOO && !(this.x + rad > bx + 0.35 && this.x - rad < bx + 0.65 && this.z + rad > bz + 0.35 && this.z - rad < bz + 0.65)) continue;
+              if (bid === B.LANTERN && !(this.x + rad > bx + 0.28 && this.x - rad < bx + 0.72 && this.z + rad > bz + 0.28 && this.z - rad < bz + 0.72)) continue;
+              const surfTop = bid === B.CAMPFIRE ? (by + 0.4385) : (by + 1.001);
+              if (ny < surfTop && this.y >= surfTop - 0.55) {
+                if (!foundTop || surfTop > bestTop) {
+                  bestTop = surfTop;
+                  foundTop = true;
+                  landedId = bid;
+                  landedFarmPos = bid === B.FARMLAND ? [bx, by, bz] : null;
+                } else if (bid === B.FARMLAND && Math.abs(surfTop - bestTop) < 0.01) {
+                  if (!landedFarmPos || (bx === Math.floor(this.x) && bz === Math.floor(this.z))) {
+                    landedFarmPos = [bx, by, bz];
+                  }
+                }
+              }
+            }
+          }
+        }
         if (landedId === B.CACTUS) {
           attemptedCactusHit = attemptedCactusHit || { x: Math.floor(this.x), y: Math.floor(ny), z: Math.floor(this.z) };
         }
-        this.y = Math.floor(ny) + 1.001;
+        this.y = bestTop;
         if (landedId === B.SLIME_BLOCK && !this.crouching && Math.abs(prevVy) > 3.2) {
           this.vy = Math.max(10.6, Math.min(20.0, Math.abs(prevVy) * 0.88));
           this.onGround = false;
           this.fallStartY = this.y;
           this.audio.playBounce();
         } else {
+          const fallDist = this.fallStartY - this.y;
+          // Authentic Farmland Trampling: walking/sneaking never harms farmland,
+          // but repeated jumping/landing (2-3 landings) or high falls (>1.5 blocks) tramples it back to DIRT!
+          if (!wasGround && !this.flying && !this.inWater && !this.crouching && landedFarmPos && (fallDist > 0.55 || prevVy < -4.2)) {
+            const weight = fallDist > 1.5 ? 3 : 1;
+            const trampled = this.world.recordFarmlandTrample?.(landedFarmPos[0], landedFarmPos[1], landedFarmPos[2], weight, this.renderer, this.audio);
+            if (trampled && this.onToast) {
+              this.onToast('Farmland trampled back to Dirt! Use a Hoe to re-till before replanting.');
+            }
+          }
           if (!wasGround && !this.creative && !this.inWater && landedId !== B.SLIME_BLOCK) {
             const safeDrop = mounted ? 6.5 : (this.hasEffect('jump') ? 7.2 : 4.2);
-            const fallDist = this.fallStartY - this.y;
             if (fallDist > safeDrop) {
               const dmg = Math.floor((fallDist - (safeDrop - 0.7)) * (mounted ? 0.9 : 1.6) * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
               this.takeDamage(dmg, 'fall');
@@ -1471,6 +1705,15 @@ export class Player {
         this.fireDmgTimer = 0;
       }
 
+      // Authentic Lit Campfire Burn Damage: 1 DMG (0.5 heart) every 0.5s when standing on/in a lit Campfire!
+      const campfireHit = this._findLitCampfireContact(this.x, this.y, this.z);
+      if (campfireHit && this.campfireDmgTimer <= 0 && !this.hasEffect('fire_resistance')) {
+        this.campfireDmgTimer = 0.5;
+        const cfDmg = 1.0 * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0);
+        this.renderer?.spawnHitParticles?.(this.x, this.y + 0.35, this.z, [1.0, 0.54, 0.14], 6);
+        this.takeDamage(cfDmg, 'fire', { x: campfireHit.x + 0.5, y: campfireHit.y + 0.3, z: campfireHit.z + 0.5 });
+      }
+
       // Sprinting consumes significantly more hunger (~4.5x normal walking rate!)
       const sprintDrain = this.sprinting && horizSpeed > 2.5 ? 3.8 : (horizSpeed > 0.5 ? 0.55 : 0.25);
       this.hungerTimer += clampedDt * sprintDrain;
@@ -1592,6 +1835,7 @@ export class Player {
       this.miningPos = null;
       this.miningHint = null;
       const bedMeta = isBedBlock(hit.id) ? (this.world.getMeta(hit.x, hit.y, hit.z) & 3) : 0;
+      const hitMeta = this.world.getMeta(hit.x, hit.y, hit.z);
       this.audio.playBreak(def.mat);
       this.renderer.spawnBlockParticles(hit.x, hit.y, hit.z, hit.id, 16);
       this.world.setBlock(hit.x, hit.y, hit.z, B.AIR, true);
@@ -1659,16 +1903,27 @@ export class Player {
             }
           }
         } else if (canHarvest) {
-          // Silk Touch drops the exact intact block itself (Stone, Grass, Ores, Ice, Melon, Bookshelf, Glowstone)!
+          // Silk Touch drops the exact intact block itself (Stone, Grass, Ores, Ice, Melon, Bookshelf, Glowstone, Campfire)!
           const silkBlocks = hit.id === B.STONE || hit.id === B.GRASS || hit.id === B.SNOW_GRASS ||
             hit.id === B.ICE || hit.id === B.MELON || hit.id === B.GLOWSTONE || hit.id === B.BOOKSHELF ||
-            isOreBlock(hit.id);
+            hit.id === B.CAMPFIRE || isOreBlock(hit.id);
           if (hasSilk && silkBlocks) {
             this.inv.add(hit.id, 1);
           } else {
             const dropId = def.drop;
             let dropCount = def.dropCount || 1;
-            if (fortuneLvl > 0) {
+            // Multi-stage farmland crops: immature (< stage 7) yields only 1 starter seed/item; mature (stage >= 7) yields full harvest + bonus!
+            const isStagedCrop = hit.id === B.CROP_WHEAT || hit.id === B.CROP_CARROT ||
+              hit.id === B.CROP_POTATO || hit.id === B.CROP_BEETROOT || hit.id === B.CROP_RICE;
+            if (isStagedCrop) {
+              const stage = hitMeta & 7;
+              if (stage < 7) {
+                dropCount = 1;
+              } else {
+                dropCount = (def.dropCount || 2) + (Math.random() < 0.65 ? 1 : 0);
+                if (fortuneLvl > 0) dropCount += Math.floor(Math.random() * (fortuneLvl + 1));
+              }
+            } else if (fortuneLvl > 0) {
               if (isOreBlock(hit.id)) {
                 const mult = 1 + Math.floor(Math.random() * (fortuneLvl + 1));
                 dropCount *= mult;
@@ -1693,10 +1948,11 @@ export class Player {
           this.onToast(`Requires a ${need} Pickaxe to harvest ${def.name}`);
         }
 
-        if (tool && tool.maxDurability) {
-          this.inv.damageHeldTool(1);
+        if (tool && getEffectiveMaxDurability(tool) > 0) {
+          this._wearTool('main', 1);
+        } else if (this.onInventoryChanged) {
+          this.onInventoryChanged();
         }
-        if (this.onInventoryChanged) this.onInventoryChanged();
       }
     }
   }
@@ -1729,8 +1985,7 @@ export class Player {
 
     this.triggerSwing();
     if (!this.creative) {
-      this.inv.damageHeldTool(1);
-      if (this.onInventoryChanged) this.onInventoryChanged();
+      this._wearTool('main', 1);
     }
 
     if (bestByType.size === 0) {
@@ -1841,7 +2096,7 @@ export class Player {
       const woolId = entityTarget.woolColor === 'pink' ? B.WOOL_PINK : B.WOOL_WHITE;
       const qty = 1 + Math.floor(Math.random() * 3); // 1-3 wool blocks without hurting the sheep!
       this.inv.add(woolId, qty);
-      if (!this.creative) this.inv.damageHeldTool(1);
+      if (!this.creative) this._wearTool('main', 1);
       this.triggerSwing();
       this.audio?.playPlace?.(MAT.LEAVES);
       const pCol = entityTarget.woolColor === 'pink' ? [0.96, 0.56, 0.76] : [0.95, 0.96, 0.98];
@@ -1977,7 +2232,7 @@ export class Player {
       return;
     }
     if (heldDef?.toolType === 'bow') {
-      this.fireBow(1.0, onToast);
+      // Bows use hold-to-draw and release-to-fire (never instant click-fire!)
       return;
     }
     if (heldDef?.toolType === 'crossbow') {
@@ -1987,20 +2242,18 @@ export class Player {
     if (heldDef?.special === 'flint_steel' && hit) {
       if (hit.id === B.TNT) {
         this.primeTnt(hit.x, hit.y, hit.z, 2.2);
-        if (!this.creative) this.inv.damageHeldTool(1);
+        if (!this.creative) this._wearTool('main', 1);
         this.triggerSwing();
-        if (this.onInventoryChanged) this.onInventoryChanged();
         if (onToast) onToast('Flint & Steel ignited TNT! Stand back!');
         return;
       }
       const fx = hit.x + hit.nx, fy = hit.y + hit.ny, fz = hit.z + hit.nz;
       if (fy > 0 && fy < CHUNK_HEIGHT - 1 && this.world.getBlock(fx, fy, fz) === B.AIR) {
         this.world.setBlock(fx, fy, fz, B.FIRE, true);
-        if (!this.creative) this.inv.damageHeldTool(1);
+        if (!this.creative) this._wearTool('main', 1);
         this.audio?.playHit?.(MAT.STONE);
         this.renderer?.spawnHitParticles?.(fx + 0.5, fy + 0.35, fz + 0.5, [1.0, 0.55, 0.15], 12);
         this.triggerSwing();
-        if (this.onInventoryChanged) this.onInventoryChanged();
         return;
       }
     }
@@ -2177,7 +2430,7 @@ export class Player {
       return;
     }
 
-    // 2c. Plant Melon Seeds & Village Crops (Melon Seeds strictly require Tilled Farmland!)
+    // 2c. Plant Farmland Crops & Melon Seeds (STRICTLY requires tilled Farmland — never plant directly on Dirt/Grass!)
     if (heldDef && heldDef.plantBlock && hit && hit.ny === 1) {
       if (heldDef.plantBlock === B.MELON_STEM) {
         if (hit.id !== B.FARMLAND) {
@@ -2194,14 +2447,15 @@ export class Player {
         }
         return;
       }
-      const soilOk = hit.id === B.FARMLAND || hit.id === B.DIRT || hit.id === B.GRASS || hit.id === B.MUD;
-      if (soilOk && this.world.getBlock(hit.x, hit.y + 1, hit.z) === B.AIR) {
-        if (heldDef.plantBlock === B.CROP_RICE) {
-          if (hit.id !== B.MUD && hit.id !== B.FARMLAND) this.world.setBlock(hit.x, hit.y, hit.z, B.MUD, true);
-        } else if (hit.id !== B.FARMLAND) {
-          this.world.setBlock(hit.x, hit.y, hit.z, B.FARMLAND, true);
-        }
-        this.world.setBlock(hit.x, hit.y + 1, hit.z, heldDef.plantBlock, true);
+      const isRice = heldDef.plantBlock === B.CROP_RICE;
+      const validSoil = isRice ? (hit.id === B.FARMLAND || hit.id === B.MUD) : (hit.id === B.FARMLAND);
+      if (!validSoil) {
+        if (onToast) onToast(isRice ? 'Rice requires Tilled Farmland or Mud! Till Dirt/Grass with a Hoe first.' : 'Crops can only be planted on Farmland! Use a Hoe to till Dirt or Grass first.');
+        return;
+      }
+      if (this.world.getBlock(hit.x, hit.y + 1, hit.z) === B.AIR) {
+        // Plant at growth stage 0 so crops grow gradually through visual stages!
+        this.world.setBlock(hit.x, hit.y + 1, hit.z, heldDef.plantBlock, true, 0);
         if (!this.creative) this.inv.consumeHeld(1);
         this.audio.playPlace(MAT.GRASS);
         this.triggerSwing();
@@ -2210,24 +2464,23 @@ export class Player {
       }
     }
 
-    // 2d. Till Soil with a Hoe (Dirt/Grass -> dark plowed Farmland!), or Flatten Path with a Shovel!
-    if (heldDef && heldDef.toolType === 'hoe' && hit && (hit.id === B.DIRT || hit.id === B.GRASS)) {
+    // 2d. Till Soil with a Hoe (Dirt/Grass/Snow Grass -> plowed Farmland!), or Flatten Path with a Shovel!
+    if (heldDef && heldDef.toolType === 'hoe' && hit && (hit.id === B.DIRT || hit.id === B.GRASS || hit.id === B.SNOW_GRASS)) {
       if (this.world.getBlock(hit.x, hit.y + 1, hit.z) === B.AIR) {
-        this.world.setBlock(hit.x, hit.y, hit.z, B.FARMLAND, true);
-        if (!this.creative) this.inv.damageHeldTool(1);
+        const wet = this.world.isFarmlandHydrated?.(hit.x, hit.y, hit.z) ? 1 : 0;
+        this.world.setBlock(hit.x, hit.y, hit.z, B.FARMLAND, true, wet);
+        if (!this.creative) this._wearTool('main', 1);
         this.audio.playPlace(MAT.GRASS);
         this.renderer?.spawnBlockParticles?.(hit.x, hit.y, hit.z, B.DIRT, 6);
         this.triggerSwing();
-        if (this.onInventoryChanged) this.onInventoryChanged();
         return;
       }
     }
     if (heldDef && heldDef.toolType === 'shovel' && hit && hit.ny === 1 && (hit.id === B.DIRT || hit.id === B.GRASS)) {
       this.world.setBlock(hit.x, hit.y, hit.z, B.PATH_BLOCK, true);
-      if (!this.creative) this.inv.damageHeldTool(1);
+      if (!this.creative) this._wearTool('main', 1);
       this.audio.playPlace(MAT.GRASS);
       this.triggerSwing();
-      if (this.onInventoryChanged) this.onInventoryChanged();
       return;
     }
 
@@ -2426,8 +2679,10 @@ export class Player {
         if (this.onInventoryChanged) this.onInventoryChanged();
 
         const pctBlocked = Math.round(blockFrac * 100);
-        if (broke && this.onToast) this.onToast(`Your ${sDef.name} shattered!`);
-        else if (this.onToast) this.onToast(`${sDef.name} blocked ${pctBlocked}% of the ${source === 'explosion' ? 'blast' : 'attack'}!`);
+        if (broke) {
+          this.audio?.playBreak?.(MAT.METAL);
+          if (this.onToast) this.onToast(`Your ${sDef.name} shattered!`);
+        } else if (this.onToast) this.onToast(`${sDef.name} blocked ${pctBlocked}% of the ${source === 'explosion' ? 'blast' : 'attack'}!`);
 
         if (blockFrac >= 0.999) {
           if (BALANCE_CONFIG.showFloatingDamage) {
@@ -2447,8 +2702,9 @@ export class Player {
       const armorWear = Math.max(1, Math.round(attackStrength / 4));
       const broken = this.inv.damageArmor(armorWear);
       if (this.onInventoryChanged) this.onInventoryChanged();
-      if (broken.length && this.onToast) {
-        this.onToast(`Armor shattered: ${broken.join(', ')}!`);
+      if (broken.length) {
+        this.audio?.playBreak?.(MAT.METAL);
+        if (this.onToast) this.onToast(`Armor shattered: ${broken.join(', ')}!`);
       }
     }
 

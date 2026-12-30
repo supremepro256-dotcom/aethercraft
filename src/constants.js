@@ -642,7 +642,7 @@ const registerBlocks = [
   defBlock(B.DOOR_CLOSED, 'Oak Door', { tex: TEX.DOOR, solid: true, opaque: false, render: RENDER.DOOR, hardness: 3.0, tool: 'axe', mat: MAT.WOOD, interactive: true, category: 'utility' }),
   defBlock(B.DOOR_OPEN, 'Oak Door (Open)', { tex: TEX.DOOR, solid: false, opaque: false, render: RENDER.DOOR, hardness: 3.0, tool: 'axe', drop: B.DOOR_CLOSED, mat: MAT.WOOD, interactive: true, category: 'utility' }),
   defBlock(B.LADDER, 'Ladder', { tex: TEX.LADDER, solid: false, opaque: false, render: RENDER.LADDER, climbable: true, hardness: 0.4, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
-  defBlock(B.CAMPFIRE, 'Campfire', { tex: TEX.CAMPFIRE, solid: false, opaque: false, render: RENDER.CAMPFIRE, light: 14, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'lighting' }),
+  defBlock(B.CAMPFIRE, 'Campfire', { tex: TEX.CAMPFIRE, solid: true, opaque: false, render: RENDER.CAMPFIRE, light: 14, hardness: 2.0, tool: 'axe', drop: ITEM.COAL, dropCount: 2, mat: MAT.WOOD, category: 'lighting' }),
   defBlock(B.CACTUS, 'Cactus', { texTop: TEX.CACTUS_TOP, texBottom: TEX.CACTUS_TOP, texSide: TEX.CACTUS_SIDE, hardness: 0.4, tool: 'any', mat: MAT.LEAVES, category: 'nature' }),
   defBlock(B.TALL_GRASS, 'Tall Grass', { tex: TEX.TALL_GRASS, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.0, tool: 'any', mat: MAT.LEAVES, tintGrass: true, wind: true, category: 'nature' }),
   defBlock(B.FLOWER_RED, 'Poppy', { tex: TEX.FLOWER_RED, solid: false, opaque: false, render: RENDER.CROSS, hardness: 0.0, tool: 'any', mat: MAT.LEAVES, wind: true, category: 'nature' }),
@@ -655,7 +655,7 @@ const registerBlocks = [
   defBlock(B.MARBLE, 'Polished Marble', { tex: TEX.MARBLE, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.COPPER_BLOCK, 'Copper Block', { tex: TEX.COPPER_BLOCK, hardness: 3.0, tool: 'pickaxe', minTier: 2, mat: MAT.METAL, category: 'blocks' }),
   defBlock(B.CORAL_BLOCK, 'Coral Block', { tex: TEX.CORAL_BLOCK, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'nature' }),
-  defBlock(B.BAMBOO, 'Bamboo / Kelp', { tex: TEX.BAMBOO, solid: false, opaque: false, render: RENDER.CROSS, hardness: 1.0, tool: 'axe', mat: MAT.WOOD, wind: true, category: 'nature' }),
+  defBlock(B.BAMBOO, 'Bamboo / Kelp', { tex: TEX.BAMBOO, solid: true, opaque: false, render: RENDER.CROSS, hardness: 1.0, tool: 'axe', mat: MAT.WOOD, wind: true, category: 'nature' }),
   defBlock(B.RED_BRICK_ROOF, 'Pagoda Tiles', { tex: TEX.RED_BRICK_ROOF, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
   defBlock(B.SANDSTONE_BRICKS, 'Sandstone Bricks', { tex: TEX.SANDSTONE_BRICKS, hardness: 1.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'blocks' }),
 
@@ -890,6 +890,10 @@ export const DEFAULT_BALANCE_CONFIG = {
   cactusDamage: 2.0,
   cactusCooldown: 0.6,
   hazardDamageMultiplier: 1.0,
+  bowFullDrawTime: 0.9,       // Full bow charge duration in seconds
+  bowMinDrawTime: 0.15,       // Quick clicks below 0.15s cancel cleanly without firing
+  bowDrawMoveSpeedMult: 0.55, // Movement slowdown multiplier while actively drawing a bow
+  bowCritBonus: 0.25,         // +25% critical hit bonus at full draw (>= 0.95 charge)
   godMode: false,
   infiniteDurability: false,
   showFloatingDamage: false,

@@ -596,6 +596,7 @@ export class Inventory {
   equipOffhandFromSlot(slotIdx) {
     const item = this.slots[slotIdx];
     if (!item) return false;
+    this._ensureDurability(item);
     const prev = this.offhand;
     this.offhand = item;
     this.slots[slotIdx] = prev || null;
@@ -690,11 +691,21 @@ export class Inventory {
     return sumMax > 0 ? sumCur / sumMax : 0;
   }
 
+  _ensureDurability(stack) {
+    if (!stack) return stack;
+    const maxD = getEffectiveMaxDurability(getDef(stack.id));
+    if (maxD > 0 && stack.durability == null) {
+      stack.durability = maxD;
+    }
+    return stack;
+  }
+
   equipArmorFromSlot(slotIdx) {
     const item = this.slots[slotIdx];
     if (!item) return false;
     const def = ITEMS[item.id];
     if (!def || !def.armorSlot) return false;
+    this._ensureDurability(item);
     const prev = this.armor[def.armorSlot];
     this.armor[def.armorSlot] = item;
     this.slots[slotIdx] = prev || null;
@@ -717,7 +728,10 @@ export class Inventory {
   // Apply durability wear respecting Unbreaking (1..3) and Dev Infinite Durability toggle! Returns true if item broke.
   damageItemStack(stack, amount = 1, isArmor = false) {
     if (BALANCE_CONFIG.infiniteDurability) return false;
-    if (!stack || stack.durability == null || amount <= 0) return false;
+    if (!stack || amount <= 0) return false;
+    const maxD = getEffectiveMaxDurability(getDef(stack.id));
+    if (maxD <= 0) return false;
+    if (stack.durability == null) stack.durability = maxD;
     const unb = getEnchantLevel(stack, 'unbreaking');
     let actualLoss = 0;
     for (let i = 0; i < amount; i++) {
@@ -729,7 +743,7 @@ export class Inventory {
       }
     }
     if (actualLoss <= 0) return false;
-    stack.durability -= actualLoss;
+    stack.durability = Math.max(0, stack.durability - actualLoss);
     return stack.durability <= 0;
   }
 
@@ -737,7 +751,8 @@ export class Inventory {
     const broken = [];
     for (const key of ARMOR_SLOT_NAMES) {
       const piece = this.armor[key];
-      if (!piece || piece.durability == null) continue;
+      if (!piece) continue;
+      if (getEffectiveMaxDurability(getDef(piece.id)) <= 0) continue;
       if (this.damageItemStack(piece, amount, true)) {
         broken.push(ITEMS[piece.id]?.name || key);
         this.armor[key] = null;
@@ -747,7 +762,8 @@ export class Inventory {
   }
 
   damageOffhand(amount = 1) {
-    if (!this.offhand || this.offhand.durability == null) return false;
+    if (!this.offhand) return false;
+    if (getEffectiveMaxDurability(getDef(this.offhand.id)) <= 0) return false;
     if (this.damageItemStack(this.offhand, amount, false)) {
       this.offhand = null;
       return true;
@@ -857,14 +873,17 @@ export class Inventory {
     const def = getDef(stack.id);
     if (!def) return false;
     const maxS = def.stackSize || 64;
-    if (maxS > 1 && stack.durability == null && !stack.enchants) {
+    const maxD = getEffectiveMaxDurability(def);
+    if (maxS > 1 && maxD <= 0 && stack.durability == null && !stack.enchants) {
       return this.add(stack.id, stack.count);
     }
     for (let i = 0; i < 36; i++) {
       if (!this.slots[i]) {
-        this.slots[i] = stack.enchants
+        const copy = stack.enchants
           ? { ...stack, enchants: { ...stack.enchants } }
           : { ...stack };
+        if (maxD > 0 && copy.durability == null) copy.durability = maxD;
+        this.slots[i] = copy;
         return true;
       }
     }
@@ -927,7 +946,8 @@ export class Inventory {
 
   damageHeldTool(amount = 1) {
     const s = this.slots[this.selected];
-    if (!s || s.durability == null) return false;
+    if (!s) return false;
+    if (getEffectiveMaxDurability(getDef(s.id)) <= 0) return false;
     if (this.damageItemStack(s, amount, false)) {
       this.slots[this.selected] = null;
       return true;

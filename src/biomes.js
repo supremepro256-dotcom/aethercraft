@@ -31,10 +31,10 @@ export const BIOME_INFO = [
     subBlock: B.DIRT,
     treeDensity: 0.013,
     treeKind: 'oak',
-    baseHeight: SEA_LEVEL + 4.8,
-    heightAmplitude: 16.5,
-    roughness: 4.5,
-    mountainGain: 18.0,
+    baseHeight: SEA_LEVEL + 5.2,
+    heightAmplitude: 13.0,
+    roughness: 3.8,
+    mountainGain: 14.5,
   },
   {
     id: BIOME.ALPINE,
@@ -49,10 +49,10 @@ export const BIOME_INFO = [
     subBlock: B.DIRT,
     treeDensity: 0.016,
     treeKind: 'spruce',
-    baseHeight: SEA_LEVEL + 9.5,
-    heightAmplitude: 20.5,
-    roughness: 5.8,
-    mountainGain: 34.0,
+    baseHeight: SEA_LEVEL + 8.8,
+    heightAmplitude: 16.5,
+    roughness: 4.8,
+    mountainGain: 24.0,
   },
   {
     id: BIOME.DESERT,
@@ -67,10 +67,10 @@ export const BIOME_INFO = [
     subBlock: B.SANDSTONE,
     treeDensity: 0.0048,
     treeKind: 'cactus',
-    baseHeight: SEA_LEVEL + 4.2,
-    heightAmplitude: 11.5,
-    roughness: 2.5,
-    mountainGain: 10.0,
+    baseHeight: SEA_LEVEL + 4.4,
+    heightAmplitude: 9.5,
+    roughness: 2.3,
+    mountainGain: 8.5,
   },
   {
     id: BIOME.SAKURA,
@@ -86,9 +86,9 @@ export const BIOME_INFO = [
     treeDensity: 0.0185,
     treeKind: 'sakura',
     baseHeight: SEA_LEVEL + 5.6,
-    heightAmplitude: 15.5,
-    roughness: 4.2,
-    mountainGain: 19.0,
+    heightAmplitude: 12.5,
+    roughness: 3.6,
+    mountainGain: 14.5,
   },
   {
     id: BIOME.AUTUMN,
@@ -103,10 +103,10 @@ export const BIOME_INFO = [
     subBlock: B.DIRT,
     treeDensity: 0.0185,
     treeKind: 'autumn',
-    baseHeight: SEA_LEVEL + 5.2,
-    heightAmplitude: 17.5,
-    roughness: 5.0,
-    mountainGain: 20.5,
+    baseHeight: SEA_LEVEL + 5.4,
+    heightAmplitude: 14.0,
+    roughness: 4.2,
+    mountainGain: 16.0,
   },
   {
     id: BIOME.LAGOON,
@@ -121,10 +121,10 @@ export const BIOME_INFO = [
     subBlock: B.SAND,
     treeDensity: 0.0165,
     treeKind: 'jungle',
-    baseHeight: SEA_LEVEL - 3.6,
-    heightAmplitude: 14.5,
-    roughness: 4.0,
-    mountainGain: 12.5,
+    baseHeight: SEA_LEVEL - 3.2,
+    heightAmplitude: 13.5,
+    roughness: 3.6,
+    mountainGain: 11.5,
   },
   {
     id: BIOME.VOLCANIC,
@@ -139,10 +139,10 @@ export const BIOME_INFO = [
     subBlock: B.BASALT,
     treeDensity: 0.0,
     treeKind: 'none',
-    baseHeight: SEA_LEVEL + 7.4,
-    heightAmplitude: 19.0,
-    roughness: 6.0,
-    mountainGain: 26.0,
+    baseHeight: SEA_LEVEL + 7.2,
+    heightAmplitude: 15.5,
+    roughness: 5.0,
+    mountainGain: 20.0,
   },
   {
     id: BIOME.SWAMP,
@@ -157,10 +157,10 @@ export const BIOME_INFO = [
     subBlock: B.MUD,
     treeDensity: 0.015,
     treeKind: 'swamp',
-    baseHeight: SEA_LEVEL + 1.0,
-    heightAmplitude: 4.8,
-    roughness: 2.3,
-    mountainGain: 3.5,
+    baseHeight: SEA_LEVEL + 0.7,
+    heightAmplitude: 2.2,
+    roughness: 1.4,
+    mountainGain: 1.6,
   },
   {
     id: BIOME.SAVANNA,
@@ -175,10 +175,10 @@ export const BIOME_INFO = [
     subBlock: B.DIRT,
     treeDensity: 0.010,
     treeKind: 'acacia',
-    baseHeight: SEA_LEVEL + 5.6,
-    heightAmplitude: 13.5,
-    roughness: 3.6,
-    mountainGain: 15.0,
+    baseHeight: SEA_LEVEL + 6.4,
+    heightAmplitude: 11.5,
+    roughness: 3.2,
+    mountainGain: 13.5,
   },
 ];
 
@@ -194,12 +194,13 @@ const BLEND_WEIGHT_SUM = BLEND_KERNEL.reduce((s, k) => s + k[2], 0);
 const CACHE_SIZE = 32768;
 const CACHE_MASK = CACHE_SIZE - 1;
 
-// Biome climate noise expanded by ~2.5x wavelength (0.0022 -> 0.00088) for vast continental biomes
-const CLIMATE_FREQ = 0.00088;
-const SAKURA_FREQ = 0.00054;
-const MACRO_CONT_FREQ = 0.00145;
-const MACRO_RIDGE_FREQ = 0.00265;
-const MACRO_EROSION_FREQ = 0.00245;
+// Balanced medium-large biome scale (~260-380 blocks across, ~3-5 distinct regions per major biome across 2048m map;
+// Sakura Grove remains ~1.3x generously spacious without monopolizing the map!)
+const CLIMATE_FREQ = 0.00084;
+const SAKURA_FREQ = 0.00064;
+const MACRO_CONT_FREQ = 0.00108;
+const MACRO_RIDGE_FREQ = 0.00245;
+const MACRO_EROSION_FREQ = 0.00215;
 
 export class TerrainSampler {
   constructor(seed) {
@@ -208,7 +209,7 @@ export class TerrainSampler {
     this.nCont = new Noise(seed ^ 0x1a2b3c4d);
     this.nErosion = new Noise(seed ^ 0x5e6f7a8b);
     this.nRidge = new Noise(seed ^ 0x2c3d4e5f);
-    // Low-frequency climate noises (~2.5x larger biome scale)
+    // Balanced climate noises (~240-360m biome regions repeating ~3-4x across map)
     this.nTemp = new Noise(seed ^ 0x6b7c8d9e);
     this.nHumid = new Noise(seed ^ 0x4f3e2d1c);
     this.nSakura = new Noise(seed ^ 0x3b8e9a41);
@@ -241,7 +242,7 @@ export class TerrainSampler {
     const ridgeBlend = Math.min(1, Math.max(0, (distOrigin - 28) / 64));
     const ridge = ridgeRaw * ridgeBlend + 0.28 * (1 - ridgeBlend);
 
-    // Partition climate + macro continentalness into all 9 biomes with an extra-spacious Sakura Blossom Grove!
+    // Partition climate + macro continentalness into all 9 biomes with a generously ~1.3x spacious Sakura Grove!
     let biomeId = BIOME.HIGHLANDS;
     if (cont < -0.22) {
       biomeId = BIOME.LAGOON;
@@ -251,13 +252,13 @@ export class TerrainSampler {
       biomeId = BIOME.DESERT;
     } else if (temp > 0.10 && humid >= -0.04 && humid < 0.085) {
       biomeId = BIOME.SAVANNA;
-    } else if (humid > 0.14 && temp >= -0.12 && temp <= 0.10 && cont < 0.12) {
+    } else if (humid > 0.13 && temp >= -0.13 && temp <= 0.11 && cont < 0.16) {
       biomeId = BIOME.SWAMP;
-    } else if (temp < -0.17 || (ridge > 0.72 && cont > 0.22)) {
+    } else if (temp < -0.16 || (ridge > 0.72 && cont > 0.22)) {
       biomeId = BIOME.ALPINE;
     } else if (
-      (sakuraField > 0.060 && temp > -0.16 && temp < 0.24) ||
-      (humid > 0.12 && temp > -0.08 && temp < 0.24)
+      (sakuraField > 0.075 && temp > -0.15 && temp < 0.22) ||
+      (humid > 0.14 && temp > -0.06 && temp < 0.22)
     ) {
       biomeId = BIOME.SAKURA;
     } else if (temp < 0.02 && humid > -0.04) {
@@ -284,12 +285,14 @@ export class TerrainSampler {
     return id;
   }
 
-  // Ultra-fast biome + coarse ocean sample for 2048x2048 Exploration Atlas
+  // Ultra-fast biome + coarse ocean & wide river sample for 2048x2048 Exploration Atlas
   sampleAtlasPoint(wx, wz) {
     const biomeId = this.sampleBiomeIdFast(wx, wz);
     const cont = this.nCont.fbm2D(wx * MACRO_CONT_FREQ, wz * MACRO_CONT_FREQ, 2);
-    const isOcean = biomeId === BIOME.LAGOON && cont < -0.18;
-    return { biomeId, info: BIOME_INFO[biomeId], isOcean };
+    const riverNoise = Math.abs(this.nErosion.fbm2D(wx * MACRO_EROSION_FREQ + 9.1, wz * MACRO_EROSION_FREQ - 4.7, 2));
+    const isRiver = biomeId !== BIOME.SWAMP && biomeId !== BIOME.LAGOON && riverNoise < 0.022;
+    const isOcean = (biomeId === BIOME.LAGOON && cont < -0.18) || isRiver;
+    return { biomeId, info: BIOME_INFO[biomeId], isOcean, isRiver };
   }
 
   sampleColumn(wx, wz) {
@@ -335,7 +338,7 @@ export class TerrainSampler {
     wSwamp *= invW;
     wSavanna *= invW;
 
-    const mtnFactor = Math.max(0, ridge - 0.40) * 1.60;
+    const mtnFactor = Math.max(0, ridge - 0.42) * 1.45;
     let h = baseH + cont * ampH + micro * roughH + mtnFactor * mtnGain;
 
     let isOasis = false;
@@ -343,11 +346,15 @@ export class TerrainSampler {
     let isMesa = false;
     let isPond = false;
 
-    // Smoothly weighted Swamp bog undulation
+    // Authentic low-lying Witchwood Mire: gently near SEA_LEVEL..SEA_LEVEL+2 with shallow marsh pools (SEA_LEVEL-1..-2)
+    // and smooth Gaussian border transitions (zero sinkhole walls!)
     if (wSwamp > 0.01) {
-      const bogRipple = this.nDetail.fbm2D(wx * 0.030 + 17.3, wz * 0.030 - 9.1, 2);
-      const bogDelta = bogRipple < -0.15 ? (-2.4 + bogRipple * 1.2) : (bogRipple * 1.6);
-      h += bogDelta * wSwamp;
+      const bogRipple = this.nDetail.fbm2D(wx * 0.032 + 17.3, wz * 0.032 - 9.1, 2);
+      const targetSwampH = bogRipple < -0.08
+        ? (SEA_LEVEL - 1.35 + Math.max(-0.85, (bogRipple + 0.08) * 2.1))
+        : (SEA_LEVEL + 0.45 + Math.min(1.75, (bogRipple + 0.08) * 2.5));
+      const swSmooth = wSwamp * wSwamp * (3 - 2 * wSwamp);
+      h = h * (1 - swSmooth * 0.84) + targetSwampH * (swSmooth * 0.84);
     }
 
     // Smoothly weighted Desert crescent dunes, sandstone buttes & spring Oases
@@ -355,10 +362,10 @@ export class TerrainSampler {
       const warp = this.nDetail.fbm2D(wx * 0.011 + 5.2, wz * 0.011 - 8.7, 2);
       const dunePhase = wx * 0.048 + wz * 0.024 + warp * 3.8;
       const duneSine = 0.5 + 0.5 * Math.sin(dunePhase);
-      const duneCrest = Math.pow(duneSine, 1.45) * 6.4;
-      const crossRipple = Math.sin(wx * 0.13 - wz * 0.08 + warp * 2.0) * 0.75;
-      const butte = Math.max(0, ridge - 0.62);
-      const terrace = butte > 0 ? Math.min(14, butte * 24) : 0;
+      const duneCrest = Math.pow(duneSine, 1.45) * 5.6;
+      const crossRipple = Math.sin(wx * 0.13 - wz * 0.08 + warp * 2.0) * 0.65;
+      const butte = Math.max(0, ridge - 0.64);
+      const terrace = butte > 0 ? Math.min(11, butte * 20) : 0;
       if (wDesert > 0.5 && butte > 0.04) isMesa = true;
       h += (duneCrest + crossRipple + terrace) * wDesert;
 
@@ -367,28 +374,27 @@ export class TerrainSampler {
         if (oasisField > 0.43) {
           const t = Math.min(1, (oasisField - 0.43) / 0.19);
           const smooth = t * t * (3 - 2 * t) * Math.min(1, (wDesert - 0.45) / 0.35);
-          h = h * (1 - smooth) + (SEA_LEVEL - 3.0) * smooth;
+          h = h * (1 - smooth) + (SEA_LEVEL - 2.8) * smooth;
           isOasis = h <= SEA_LEVEL;
           isOasisRim = h > SEA_LEVEL && h <= SEA_LEVEL + 3.2;
         }
       }
     }
 
-    // Smoothly weighted Savanna & Red Mesa layered canyon plateaus
+    // Smoothly weighted Savanna & Red Mesa layered canyon plateaus (walkable modest terraces)
     if (wSavanna > 0.01) {
-      const mesa = Math.max(0, ridge - 0.50);
-      // Smooth stepped canyon shelves (continuous ramp so borders stay walkable & cliff-free)
-      const stepRaw = mesa * 26;
+      const mesa = Math.max(0, ridge - 0.52);
+      const stepRaw = mesa * 22;
       const stepInt = Math.floor(stepRaw / 4);
       const stepFrac = (stepRaw / 4) - stepInt;
       const smoothStep = (stepInt + stepFrac * stepFrac * (3 - 2 * stepFrac)) * 4;
       if (wSavanna > 0.45 && mesa > 0.05) isMesa = true;
-      h += Math.min(16, smoothStep) * wSavanna;
+      h += Math.min(12, smoothStep) * wSavanna;
     }
 
     // Secondary DetailNoise natural ponds inside Highlands / Sakura / Autumn / Savanna (breaks biome repetition!)
     if (
-      distOrigin > 28 && !isMesa && riverNoise >= 0.06 &&
+      distOrigin > 28 && !isMesa && riverNoise >= 0.032 &&
       (biomeId === BIOME.HIGHLANDS || biomeId === BIOME.SAKURA || biomeId === BIOME.AUTUMN || biomeId === BIOME.SAVANNA) &&
       h > SEA_LEVEL + 1.5 && h < SEA_LEVEL + 13
     ) {
@@ -401,21 +407,29 @@ export class TerrainSampler {
       }
     }
 
-    // Winding rivers carved smoothly through lowlands
-    if (wSwamp < 0.6 && riverNoise < 0.052 && h > SEA_LEVEL - 2 && h < SEA_LEVEL + 22) {
-      const rT = 1.0 - riverNoise / 0.052;
-      const smooth = rT * rT * (3 - 2 * rT) * (1 - wSwamp * 0.7);
-      h = h * (1 - smooth) + (SEA_LEVEL - 3.8) * smooth;
+    // Broad, scenic, boat-navigable rivers (~10-16 blocks wide with gently sloped banks & natural riverbed depth)
+    const riverOuter = 0.026;
+    const riverCore = 0.0115;
+    if (wSwamp < 0.65 && biomeId !== BIOME.LAGOON && riverNoise < riverOuter && h > SEA_LEVEL - 2 && h < SEA_LEVEL + 24) {
+      let rT;
+      if (riverNoise <= riverCore) {
+        rT = 1.0;
+      } else {
+        rT = 1.0 - (riverNoise - riverCore) / (riverOuter - riverCore);
+      }
+      const smooth = rT * rT * (3 - 2 * rT) * (1 - wSwamp * 0.72);
+      const bedDepth = riverNoise <= riverCore ? (SEA_LEVEL - 3.6 + (riverNoise / riverCore) * 0.9) : (SEA_LEVEL - 2.6);
+      h = h * (1 - smooth) + bedDepth * smooth;
     }
 
     // Gently level a scenic clearing around Spawn (0, 0)
     if (distOrigin < 18) {
       const s = 1 - distOrigin / 18;
-      const targetH = Math.max(SEA_LEVEL + 5, Math.min(SEA_LEVEL + 10, h));
+      const targetH = Math.max(SEA_LEVEL + 5, Math.min(SEA_LEVEL + 9, h));
       h = h * (1 - s * 0.72) + targetH * (s * 0.72);
     }
 
-    const height = Math.max(8, Math.min(86, Math.round(h)));
+    const height = Math.max(8, Math.min(82, Math.round(h)));
     const info = BIOME_INFO[biomeId];
     return {
       biomeId,
@@ -430,7 +444,7 @@ export class TerrainSampler {
       isOasis,
       isOasisRim,
       isPond,
-      isRiver: riverNoise < 0.046,
+      isRiver: wSwamp < 0.65 && biomeId !== BIOME.LAGOON && riverNoise < 0.022 && h <= SEA_LEVEL + 1,
     };
   }
 

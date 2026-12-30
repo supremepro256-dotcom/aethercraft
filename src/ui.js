@@ -184,6 +184,9 @@ export class UIManager {
           <circle id="mining-arc" cx="19" cy="19" r="15" fill="none" stroke="#e8b85c" stroke-width="3"
             stroke-dasharray="94.25" stroke-dashoffset="94.25" transform="rotate(-90 19 19)" stroke-linecap="round" />
         </svg>
+        <div id="bow-charge-wrap" class="hidden" aria-hidden="true">
+          <div class="bow-charge-track"><div id="bow-charge-fill" style="height:0%"></div></div>
+        </div>
 
         <div id="context-prompt" class="glass"></div>
         <div id="toast" class="glass"></div>
@@ -355,6 +358,7 @@ export class UIManager {
       this.elOffhand.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
       this.elOffhand.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.game.player?.cancelBowDraw?.();
         this.game.inventory.swapMainAndOffhand();
         this.refreshHotbar();
         this.showToast('Swapped Main Hand & Off-Hand (X)');
@@ -528,17 +532,40 @@ export class UIManager {
     btnHit.addEventListener('mousedown', startHit);
     window.addEventListener('mouseup', () => { btnHit.classList.remove('pressed'); this.game.input.touchMining = false; });
 
-    // USE / PLACE / SCAN button
-    const doUse = (e) => {
+    // USE / PLACE / SCAN / HOLD-TO-DRAW BOW button
+    const startUse = (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.game.audio.unlock();
       btnUse.classList.add('pressed');
-      this.game._triggerPrimaryUse();
-      setTimeout(() => btnUse.classList.remove('pressed'), 120);
+      const bowHand = this.game.player.shouldStartBowDraw();
+      if (bowHand) {
+        this.game.player.startBowDraw((m) => this.showToast(m), bowHand);
+      } else {
+        this.game._triggerPrimaryUse();
+        setTimeout(() => btnUse.classList.remove('pressed'), 120);
+      }
     };
-    btnUse.addEventListener('touchstart', doUse, { passive: false });
-    btnUse.addEventListener('mousedown', doUse);
+    const endUse = (e) => {
+      e.stopPropagation();
+      btnUse.classList.remove('pressed');
+      if (this.game.player?.bowDrawing) {
+        this.game.player.releaseBowDraw((m) => this.showToast(m));
+        this.refreshHotbar();
+      }
+    };
+    btnUse.addEventListener('touchstart', startUse, { passive: false });
+    btnUse.addEventListener('touchend', endUse, { passive: true });
+    btnUse.addEventListener('touchcancel', endUse, { passive: true });
+    btnUse.addEventListener('mousedown', startUse);
+    window.addEventListener('mouseup', () => {
+      if (!btnUse.classList.contains('pressed')) return;
+      btnUse.classList.remove('pressed');
+      if (this.game.player?.bowDrawing) {
+        this.game.player.releaseBowDraw((m) => this.showToast(m));
+        this.refreshHotbar();
+      }
+    });
 
     // JUMP / FLY UP button (double-tap in Creative to toggle Flight!)
     let lastJumpTap = 0;
@@ -652,6 +679,7 @@ export class UIManager {
     this.elHotbar.querySelectorAll('.slot').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.game.player?.cancelBowDraw?.();
         inv.selected = parseInt(el.dataset.hotbar, 10);
         this.refreshHotbar();
       });
@@ -686,6 +714,7 @@ export class UIManager {
   _slotHTML(item, extraClass = '', attrs = '', keyHint = '') {
     let inner = keyHint ? `<span class="slot-key">${keyHint}</span>` : '';
     let enchClass = '';
+    let durClass = '';
     let styleAttr = '';
     let slotTitleAttr = '';
     if (item && item.count > 0) {
@@ -712,13 +741,15 @@ export class UIManager {
       inner += `<img src="${url}" alt="${tooltip.replace(/"/g, '&quot;')}" title="${fullTip}" />`;
       if (item.count > 1) inner += `<span class="slot-count">${item.count}</span>`;
       if (maxD > 0) {
+        durClass = ' has-dur';
         const pct = Math.max(0, Math.min(100, (curDur / maxD) * 100));
         const col = pct > 50 ? '#3ee05c' : pct >= 25 ? '#facc15' : '#ef4444';
+        const glow = pct > 50 ? 'rgba(62,224,92,0.72)' : pct >= 25 ? 'rgba(250,204,21,0.72)' : 'rgba(239,68,68,0.85)';
         const lowCls = (pct <= 10 || curDur <= 3) ? ' low-dur' : '';
-        inner += `<div class="slot-dur${lowCls}" data-dur-cur="${curDur}" data-dur-max="${maxD}" title="Durability ${curDur}/${maxD}"><div class="slot-dur-fill" style="width:${pct}%;background:${col}"></div></div>`;
+        inner += `<div class="slot-dur${lowCls}" data-dur-cur="${curDur}" data-dur-max="${maxD}" title="Durability ${curDur}/${maxD}"><div class="slot-dur-fill" style="width:${pct}%;background:${col};--dur-glow:${glow}"></div></div>`;
       }
     }
-    return `<div class="slot ${extraClass}${enchClass}"${styleAttr}${slotTitleAttr} ${attrs}>${inner}</div>`;
+    return `<div class="slot ${extraClass}${enchClass}${durClass}"${styleAttr}${slotTitleAttr} ${attrs}>${inner}</div>`;
   }
 
   _updateCursorItemVisual() {
@@ -764,6 +795,8 @@ export class UIManager {
         hitPop: document.getElementById('hit-damage-pop'),
         ring: document.getElementById('mining-ring'),
         arc: document.getElementById('mining-arc'),
+        bowChargeWrap: document.getElementById('bow-charge-wrap'),
+        bowChargeFill: document.getElementById('bow-charge-fill'),
         mobBar: document.getElementById('mob-hp-bar'),
         mobTop: document.querySelector('#mob-hp-bar .mob-hp-top'),
         mobName: document.getElementById('mob-hp-name'),
@@ -774,7 +807,7 @@ export class UIManager {
       this._hudCache = {
         modeStr: '', camMode: null, teleStr: '', biomeStr: '', ctxHtml: '',
         hpW: '', foodW: '', oxyW: '', xpKey: '', armorKey: '', effKey: '', mobKey: '',
-        blockState: false, cbKey: '',
+        blockState: false, cbKey: '', bowKey: '',
         lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9, lastDeathKey: '',
       };
     }
@@ -948,6 +981,25 @@ export class UIManager {
       el.ring.classList.remove('active');
     }
 
+    // Minimal Bow Draw Charge Indicator (strictly visible ONLY while actively drawing a bow!)
+    if (el.bowChargeWrap && el.bowChargeFill) {
+      const pct = p.bowDrawing ? Math.round(Math.max(0, Math.min(1, p.bowCharge)) * 100) : -1;
+      const isCrit = p.bowDrawing && p.bowCharge >= 0.95;
+      const bowKey = `${pct}|${isCrit ? 1 : 0}`;
+      if (c.bowKey !== bowKey) {
+        c.bowKey = bowKey;
+        if (!p.bowDrawing) {
+          el.bowChargeWrap.classList.add('hidden');
+          el.bowChargeWrap.classList.remove('crit');
+          el.bowChargeFill.style.height = '0%';
+        } else {
+          el.bowChargeWrap.classList.remove('hidden');
+          el.bowChargeWrap.classList.toggle('crit', isCrit);
+          el.bowChargeFill.style.height = `${pct}%`;
+        }
+      }
+    }
+
     // Live Mob Target Health Bar HUD (dirty-checked)
     const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
     if (activeMob && el.mobBar) {
@@ -1039,7 +1091,7 @@ export class UIManager {
     if (!promptHtml && p.ridingEntity) {
       promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
     } else if (!promptHtml && heldDef?.toolType === 'bow') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Fire Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
+      promptHtml = `<span class="key-cap">Hold ${capUse}</span>Draw Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
     } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
       promptHtml = p.crossbowLoaded
         ? `<span class="key-cap">${capUse}</span>Fire Loaded Crossbow!`
@@ -1180,6 +1232,7 @@ export class UIManager {
   // ==================== MODAL MANAGEMENT ====================
   openModal(kind, containerKey = null) {
     if (this.game.onTitleScreen) return;
+    this.game.player?.cancelBowDraw?.();
     this.activeModal = kind;
     this.openContainerKey = containerKey;
     this.game.releasePointerLock();
@@ -2923,8 +2976,9 @@ export class UIManager {
     this.elModal.querySelector('#dev-test-hit').addEventListener('click', () => {
       const prevFlt = BALANCE_CONFIG.showFloatingDamage;
       BALANCE_CONFIG.showFloatingDamage = true;
-      p.takeDamage(10, 'dev_mob', 8);
+      p.takeDamage(10, 'melee', null, 8);
       BALANCE_CONFIG.showFloatingDamage = prevFlt;
+      this.refreshHotbar();
       this.renderModal();
     });
 

@@ -3,12 +3,17 @@
 // ============================================================================
 
 import {
-  B, BLOCKS, RENDER, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
+  B, BLOCKS, MAT, RENDER, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
   isOpaqueBlock, getBlockLight, isFlammableBlock, isTorchBlock,
 } from './constants.js';
 import { hashCoords } from './noise.js';
 import { BIOME, BIOME_INFO, TerrainSampler } from './biomes.js';
 import { StructureManager, generateLootForStructure } from './structures.js';
+
+function isStagedCropBlock(id) {
+  return id === B.CROP_WHEAT || id === B.CROP_CARROT || id === B.CROP_POTATO ||
+    id === B.CROP_BEETROOT || id === B.CROP_RICE;
+}
 
 export function chunkKey(cx, cz) {
   return (cx + 32768) * 65536 + (cz + 32768);
@@ -25,7 +30,7 @@ export class Chunk {
     this.cz = cz;
     this.key = chunkKey(cx, cz);
     this.blocks = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
-    this.meta = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // stairs(0..3), water flow(0..8), melon stem(0..7), bed(0..3)
+    this.meta = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // stairs(0..3), water flow(0..8), crops/melon(0..7), farmland(0=dry,1=wet), bed(0..3)
     this.light = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // high nibble = sky(0..15), low = block(0..15)
     this.biomeMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
     this.heightMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
@@ -60,6 +65,9 @@ export class World {
     this.saplings = new Map();      // "wx,wy,wz" -> { timer, cherry }
     this.fireBlocks = new Map();    // "wx,wy,wz" -> { age, burnTimer }
     this.melonStems = new Map();    // "wx,wy,wz" -> { timer }
+    this.growingCrops = new Map();  // "wx,wy,wz" -> { timer }
+    this.farmlandTrample = new Map(); // "wx,wy,wz" -> { hits, time }
+    this.dryFarmland = new Map();   // "wx,wy,wz" -> { timer }
     this.fluidQueue = [];           // [wx, wy, wz] active flowing water cells
     this._fluidPending = new Set();
     this._fluidTimer = 0;
@@ -68,6 +76,8 @@ export class World {
     this._lavaTimer = 0;
     this._fireTimer = 0;
     this._melonTimer = 0;
+    this._cropTimer = 0;
+    this._farmTickCursor = 0;
     this.discoveredStructures = new Set();
     this.droppedItems = [];         // physical 3D collectable item drops (death drops & loot)
     this.xpOrbs = [];               // physical 3D collectable glowing XP orbs
@@ -250,6 +260,27 @@ export class World {
     } else if (old === B.MELON_STEM) {
       this.melonStems.delete(posKey);
     }
+    if (isStagedCropBlock(id)) {
+      if ((nv & 7) < 7) {
+        if (!this.growingCrops.has(posKey)) this.growingCrops.set(posKey, { timer: 0 });
+      } else {
+        this.growingCrops.delete(posKey);
+      }
+    } else if (isStagedCropBlock(old)) {
+      this.growingCrops.delete(posKey);
+    }
+    if (id === B.FARMLAND) {
+      if ((nv & 1) === 0 && !this.dryFarmland.has(posKey)) this.dryFarmland.set(posKey, { timer: 0 });
+      else if ((nv & 1) !== 0) this.dryFarmland.delete(posKey);
+    } else if (old === B.FARMLAND) {
+      this.farmlandTrample.delete(posKey);
+      this.dryFarmland.delete(posKey);
+      // Uproot any farmland crop resting directly on broken/replaced Farmland
+      const aboveId = this.getBlock(wx, wy + 1, wz);
+      if (isStagedCropBlock(aboveId) || aboveId === B.MELON_STEM) {
+        this._uprootCropAt(wx, wy + 1, wz);
+      }
+    }
 
     // Flowing water & lava trigger whenever fluid is placed, removed, or an adjacent block is mined/opened!
     if (id === B.WATER) {
@@ -403,13 +434,15 @@ export class World {
 
           // 3D Natural Noise Caves: Spaghetti Tunnels + Cheese Caverns (with organic surface mouths outside spawn & structures!)
           if (y >= 4 && !(nearSpawn && y > surfY - 10)) {
+            const lavaRegionRoll = hashCoords(this.seed, Math.floor(wx / 32), Math.floor(wz / 32), 7741);
+            const allowDeepLava = y <= 5 && lavaRegionRoll > 0.76;
             const spagMaxY = mouthGate ? surfY : (surfY - 3);
             if (y <= spagMaxY) {
               const c1 = nCave.noise3D(wx * 0.048, y * 0.068, wz * 0.048);
               const c2 = nCave.noise3D(wx * 0.052 + 73.1, y * 0.072 - 19.4, wz * 0.052 + 41.7);
               const spagThresh = (mouthGate && y >= surfY - 4) ? 0.036 : 0.030;
               if (c1 * c1 + c2 * c2 < spagThresh) {
-                blk = y <= 5 ? B.LAVA : B.AIR;
+                blk = allowDeepLava ? B.LAVA : B.AIR;
               }
             }
             if (blk !== B.AIR && blk !== B.LAVA && y >= 5) {
@@ -418,7 +451,7 @@ export class World {
                 const chV = nCave.noise3D(wx * 0.024 - 41.7, y * 0.040 + 17.3, wz * 0.024 + 88.2);
                 const chThresh = y > 24 ? 0.56 : 0.46;
                 if (chV > chThresh) {
-                  blk = y <= 5 ? B.LAVA : B.AIR;
+                  blk = allowDeepLava ? B.LAVA : B.AIR;
                 }
               }
             }
@@ -1030,12 +1063,191 @@ export class World {
     }
   }
 
-  // Live world simulation tick: flowing water, flowing lava, water/lava reactions, fire spread & watermelon growth!
+  // Live world simulation tick: flowing water, flowing lava, water/lava reactions, fire spread, farmland hydration & gradual multi-stage crops!
   tickWorld(dt) {
     this._tickFluids(dt);
     this._tickLava(dt);
     this._tickFire(dt);
     this._tickMelons(dt);
+    this._tickCropsAndFarmland(dt);
+  }
+
+  // Authentic Minecraft 4-block water hydration radius check (same Y or 1 block higher)
+  isFarmlandHydrated(wx, wy, wz) {
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (this.getBlock(wx + dx, wy + dy, wz + dz) === B.WATER) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  _uprootCropAt(wx, wy, wz) {
+    const cid = this.getBlock(wx, wy, wz);
+    if (!isStagedCropBlock(cid) && cid !== B.MELON_STEM) return false;
+    const def = BLOCKS[cid];
+    const stage = this.getMeta(wx, wy, wz) & 7;
+    this.setBlock(wx, wy, wz, B.AIR, true, 0);
+    if (def && def.drop && def.drop !== B.AIR) {
+      const cnt = (cid === B.MELON_STEM || stage < 7) ? 1 : (def.dropCount || 2);
+      this.droppedItems.push({
+        x: wx + 0.5,
+        y: wy + 0.35,
+        z: wz + 0.5,
+        vx: (Math.random() - 0.5) * 1.8,
+        vy: 3.1,
+        vz: (Math.random() - 0.5) * 1.8,
+        item: { id: def.drop, count: cnt },
+        age: 0,
+        pickupDelay: 0.2,
+      });
+    }
+    return true;
+  }
+
+  // Authentic Farmland Trampling: repeated jump landings (2 landings) or high fall (>1.5m) reverts FARMLAND -> DIRT and uproots crops!
+  recordFarmlandTrample(wx, wy, wz, weight = 1, renderer = null, audio = null) {
+    if (this.getBlock(wx, wy, wz) !== B.FARMLAND) return false;
+    const key = `${wx},${wy},${wz}`;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = this.farmlandTrample.get(key);
+    const hits = (prev && (now - prev.time) < 8000) ? (prev.hits + weight) : weight;
+    if (hits < 2) {
+      this.farmlandTrample.set(key, { hits, time: now });
+      renderer?.spawnBlockParticles?.(wx, wy, wz, B.DIRT, 4);
+      audio?.playStep?.(MAT.GRASS);
+      return false;
+    }
+    this.farmlandTrample.delete(key);
+    audio?.playBreak?.(MAT.GRASS);
+    renderer?.spawnBlockParticles?.(wx, wy, wz, B.DIRT, 14);
+    // setBlock to B.DIRT automatically uproots and drops any crop sitting on (wx, wy + 1, wz)!
+    this.setBlock(wx, wy, wz, B.DIRT, true, 0);
+    return true;
+  }
+
+  _tickCropsAndFarmland(dt) {
+    this._cropTimer += dt;
+    if (this._cropTimer < 0.6) return;
+    const stepDt = this._cropTimer;
+    this._cropTimer = 0;
+
+    // 1. Advance all actively tracked planted crops (stages 0 -> 7, boosted by hydration & light!)
+    for (const [key, st] of Array.from(this.growingCrops.entries())) {
+      const [wx, wy, wz] = key.split(',').map(Number);
+      const cid = this.getBlock(wx, wy, wz);
+      if (!isStagedCropBlock(cid)) {
+        this.growingCrops.delete(key);
+        continue;
+      }
+      const soil = this.getBlock(wx, wy - 1, wz);
+      const validSoil = cid === B.CROP_RICE ? (soil === B.FARMLAND || soil === B.MUD) : (soil === B.FARMLAND);
+      if (!validSoil) {
+        this.growingCrops.delete(key);
+        this._uprootCropAt(wx, wy, wz);
+        continue;
+      }
+      let hydrated = soil === B.MUD;
+      if (soil === B.FARMLAND) {
+        hydrated = this.isFarmlandHydrated(wx, wy - 1, wz);
+        const curSoilMeta = this.getMeta(wx, wy - 1, wz);
+        const wantMeta = hydrated ? 1 : 0;
+        if ((curSoilMeta & 1) !== wantMeta) {
+          this.setMeta(wx, wy - 1, wz, wantMeta, true);
+        }
+      }
+      const lp = this.getLightPacked(wx, wy, wz);
+      const lightLvl = Math.max(lp >> 4, lp & 15);
+      if (lightLvl < 7) continue;
+
+      const stage = this.getMeta(wx, wy, wz) & 7;
+      if (stage >= 7) {
+        this.growingCrops.delete(key);
+        continue;
+      }
+      const lightMult = lightLvl >= 12 ? 1.25 : 0.85;
+      const hydMult = hydrated ? 2.4 : 1.0;
+      st.timer += stepDt * lightMult * hydMult;
+      const stageDuration = 14.0; // ~5.8s/stage when hydrated+lit (~41s full growth); ~14s/stage when dry
+      if (st.timer >= stageDuration) {
+        st.timer -= stageDuration;
+        const nextStage = Math.min(7, stage + 1);
+        this.setMeta(wx, wy, wz, nextStage, true);
+        if (nextStage >= 7) this.growingCrops.delete(key);
+      }
+    }
+
+    // 2. Sync dry farmland hydration & gently revert unplanted dry farmland back into Dirt over time
+    for (const [key, st] of Array.from(this.dryFarmland.entries())) {
+      const [wx, wy, wz] = key.split(',').map(Number);
+      if (this.getBlock(wx, wy, wz) !== B.FARMLAND) {
+        this.dryFarmland.delete(key);
+        continue;
+      }
+      if (this.isFarmlandHydrated(wx, wy, wz)) {
+        this.setMeta(wx, wy, wz, 1, true);
+        this.dryFarmland.delete(key);
+        continue;
+      }
+      const above = this.getBlock(wx, wy + 1, wz);
+      if (isStagedCropBlock(above) || above === B.MELON_STEM) {
+        st.timer = 0;
+        continue;
+      }
+      st.timer += stepDt;
+      if (st.timer >= 36.0) {
+        this.dryFarmland.delete(key);
+        this.setBlock(wx, wy, wz, B.DIRT, true, 0);
+      }
+    }
+
+    // 3. Random chunk growth ticks across loaded chunks (grows village crops, sugarcane & bamboo gradually!)
+    const loaded = Array.from(this.chunks.values());
+    if (loaded.length === 0) return;
+    const chunksToTick = Math.min(6, loaded.length);
+    for (let ci = 0; ci < chunksToTick; ci++) {
+      const ch = loaded[this._farmTickCursor % loaded.length];
+      this._farmTickCursor = (this._farmTickCursor + 1) % loaded.length;
+      if (!ch || !ch.generated) continue;
+      const baseX = ch.cx * CHUNK_SIZE;
+      const baseZ = ch.cz * CHUNK_SIZE;
+      for (let s = 0; s < 10; s++) {
+        const lx = (Math.random() * CHUNK_SIZE) | 0;
+        const lz = (Math.random() * CHUNK_SIZE) | 0;
+        const surfY = ch.heightMap[lz * CHUNK_SIZE + lx] || SEA_LEVEL;
+        const y0 = Math.max(2, surfY - 2);
+        const y1 = Math.min(CHUNK_HEIGHT - 3, surfY + 4);
+        for (let y = y0; y <= y1; y++) {
+          const id = ch.blocks[bIdx(lx, y, lz)];
+          if (isStagedCropBlock(id)) {
+            const stg = ch.meta[bIdx(lx, y, lz)] & 7;
+            if (stg < 7) {
+              const wx = baseX + lx, wz = baseZ + lz;
+              const k = `${wx},${y},${wz}`;
+              if (!this.growingCrops.has(k)) this.growingCrops.set(k, { timer: 0 });
+            }
+          } else if (id === B.SUGARCANE && ch.blocks[bIdx(lx, y + 1, lz)] === B.AIR) {
+            // Sugar Cane grows up to 3 blocks tall naturally
+            const wx = baseX + lx, wz = baseZ + lz;
+            let stalkH = 1;
+            while (stalkH < 4 && this.getBlock(wx, y - stalkH, wz) === B.SUGARCANE) stalkH++;
+            if (stalkH < 3 && Math.random() < 0.08) {
+              this.setBlock(wx, y + 1, wz, B.SUGARCANE, true, 0);
+            }
+          } else if (id === B.BAMBOO && y > SEA_LEVEL && ch.blocks[bIdx(lx, y + 1, lz)] === B.AIR) {
+            // Land Bamboo grows gradually up to 7 blocks tall
+            const wx = baseX + lx, wz = baseZ + lz;
+            let stalkH = 1;
+            while (stalkH < 8 && this.getBlock(wx, y - stalkH, wz) === B.BAMBOO) stalkH++;
+            if (stalkH < 7 && Math.random() < 0.06) {
+              this.setBlock(wx, y + 1, wz, B.BAMBOO, true, 0);
+            }
+          }
+        }
+      }
+    }
   }
 
   _tickFluids(dt) {
@@ -1838,7 +2050,21 @@ export class World {
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const fl = def.wind ? 1.0 : 0.0;
-            const stemH = id === B.MELON_STEM ? (0.32 + Math.min(7, ch.meta[bIdx(lx, y, lz)]) * 0.095) : 1.0;
+            const bMeta = ch.meta[bIdx(lx, y, lz)];
+            let stemH = 1.0;
+            let crossTint = tint;
+            if (id === B.MELON_STEM) {
+              const stg = Math.min(7, bMeta & 7);
+              stemH = 0.28 + stg * 0.10;
+              const f = stg / 7;
+              crossTint = [0.64 + 0.36 * f, 1.02 - 0.04 * f, 0.56 + 0.30 * f];
+            } else if (isStagedCropBlock(id)) {
+              const stg = Math.min(7, bMeta & 7);
+              stemH = 0.24 + (stg / 7) * 0.76;
+              // Fresh sprout green at early stages -> full rich ripe color at mature stages (6..7)
+              const f = Math.min(1, stg / 6);
+              crossTint = [0.64 + 0.36 * f, 1.06 - 0.06 * f, 0.56 + 0.44 * f];
+            }
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.92, 0.78, 0.78, 0.92];
             const sk = [sky, sky, sky, sky];
@@ -1848,8 +2074,8 @@ export class World {
             const e = [wx + 0.88, y + stemH, wz + 0.12], f = [wx + 0.88, y, wz + 0.12];
             const g = [wx + 0.12, y, wz + 0.88], h = [wx + 0.12, y + stemH, wz + 0.88];
             // Cutout pass renders double-sided with depthWrite=true & alphaTest, so 2 crisp crossed planes suffice!
-            pushQuad(cutout, a, b, c, d, [0.7071, 0.0, -0.7071], uvs, def.texSide, ones, sk, bl, fl, tint);
-            pushQuad(cutout, e, f, g, h, [-0.7071, 0.0, -0.7071], uvs, def.texSide, ones, sk, bl, fl, tint);
+            pushQuad(cutout, a, b, c, d, [0.7071, 0.0, -0.7071], uvs, def.texSide, ones, sk, bl, fl, crossTint);
+            pushQuad(cutout, e, f, g, h, [-0.7071, 0.0, -0.7071], uvs, def.texSide, ones, sk, bl, fl, crossTint);
             continue;
           }
 
@@ -2023,20 +2249,24 @@ export class World {
           if (def.render === RENDER.CAMPFIRE) {
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
-            pushBox(opaque, wx + 0.08, y, wz + 0.14, wx + 0.92, y + 0.26, wz + 0.36, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
-            pushBox(opaque, wx + 0.08, y, wz + 0.64, wx + 0.92, y + 0.26, wz + 0.86, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
-            pushBox(opaque, wx + 0.16, y + 0.16, wz + 0.10, wx + 0.38, y + 0.38, wz + 0.90, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
-            pushBox(opaque, wx + 0.62, y + 0.16, wz + 0.10, wx + 0.84, y + 0.38, wz + 0.90, BLOCKS[B.OAK_LOG].texSide, sky, 1.0, 0.0, white);
-            const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
-            const ones = [1, 1, 1, 1], sk = [sky, sky, sky, sky], bl = [1, 1, 1, 1];
-            const a = [wx + 0.2, y + 1.0, wz + 0.2], b = [wx + 0.2, y + 0.15, wz + 0.2];
-            const c = [wx + 0.8, y + 0.15, wz + 0.8], d = [wx + 0.8, y + 1.0, wz + 0.8];
-            const e = [wx + 0.8, y + 1.0, wz + 0.2], f = [wx + 0.8, y + 0.15, wz + 0.2];
-            const g = [wx + 0.2, y + 0.15, wz + 0.8], h = [wx + 0.2, y + 1.0, wz + 0.8];
-            pushQuad(opaque, a, b, c, d, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
-            pushQuad(opaque, d, c, b, a, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
-            pushQuad(opaque, e, f, g, h, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
-            pushQuad(opaque, h, g, f, e, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
+            const isLit = (ch.meta[bIdx(lx, y, lz)] & 1) === 0;
+            const blkL = isLit ? 1.0 : ((lp & 15) / 15);
+            pushBox(opaque, wx + 0.08, y, wz + 0.14, wx + 0.92, y + 0.26, wz + 0.36, BLOCKS[B.OAK_LOG].texSide, sky, blkL, 0.0, white);
+            pushBox(opaque, wx + 0.08, y, wz + 0.64, wx + 0.92, y + 0.26, wz + 0.86, BLOCKS[B.OAK_LOG].texSide, sky, blkL, 0.0, white);
+            pushBox(opaque, wx + 0.16, y + 0.16, wz + 0.10, wx + 0.38, y + 0.38, wz + 0.90, BLOCKS[B.OAK_LOG].texSide, sky, blkL, 0.0, white);
+            pushBox(opaque, wx + 0.62, y + 0.16, wz + 0.10, wx + 0.84, y + 0.38, wz + 0.90, BLOCKS[B.OAK_LOG].texSide, sky, blkL, 0.0, white);
+            if (isLit) {
+              const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+              const ones = [1, 1, 1, 1], sk = [sky, sky, sky, sky], bl = [1, 1, 1, 1];
+              const a = [wx + 0.2, y + 1.0, wz + 0.2], b = [wx + 0.2, y + 0.15, wz + 0.2];
+              const c = [wx + 0.8, y + 0.15, wz + 0.8], d = [wx + 0.8, y + 1.0, wz + 0.8];
+              const e = [wx + 0.8, y + 1.0, wz + 0.2], f = [wx + 0.8, y + 0.15, wz + 0.2];
+              const g = [wx + 0.2, y + 0.15, wz + 0.8], h = [wx + 0.2, y + 1.0, wz + 0.8];
+              pushQuad(opaque, a, b, c, d, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
+              pushQuad(opaque, d, c, b, a, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
+              pushQuad(opaque, e, f, g, h, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
+              pushQuad(opaque, h, g, f, e, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 2.0, white);
+            }
             continue;
           }
 
@@ -2255,7 +2485,13 @@ export class World {
             else if (def.wind) flags = 1.0;
             else if (def.light >= 10) flags = 2.0;
 
-            pushQuad(targetArr, pts[0], pts[1], pts[2], pts[3], F.dir, F.uvs, layer, aos, skies, blks, flags, vertTintArr ? cornerTints : white);
+            let faceTint = vertTintArr ? cornerTints : white;
+            if (!vertTintArr && id === B.FARMLAND && F.faceKey === 'top') {
+              const isWetFarm = (ch.meta[bIdx(lx, y, lz)] & 1) !== 0;
+              faceTint = isWetFarm ? [0.64, 0.56, 0.48] : [1.16, 1.05, 0.90];
+            }
+
+            pushQuad(targetArr, pts[0], pts[1], pts[2], pts[3], F.dir, F.uvs, layer, aos, skies, blks, flags, faceTint);
           }
         }
       }

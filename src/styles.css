@@ -424,6 +424,46 @@ html, body {
 }
 #mining-ring.active { opacity: 1; }
 
+#bow-charge-wrap {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 22px);
+  transform: translateY(-50%);
+  width: 6px;
+  height: 30px;
+  padding: 1px;
+  border-radius: 4px;
+  background: rgba(8, 12, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+  z-index: 22;
+  transition: opacity 0.1s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+#bow-charge-wrap.crit {
+  border-color: rgba(250, 204, 21, 0.92);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.65), 0 0 6px rgba(250, 204, 21, 0.75);
+}
+.bow-charge-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+#bow-charge-fill {
+  width: 100%;
+  height: 0%;
+  border-radius: 2px;
+  background: linear-gradient(0deg, #f59e0b 0%, #facc15 100%);
+  transition: background 0.12s ease;
+}
+#bow-charge-wrap.crit #bow-charge-fill {
+  background: linear-gradient(0deg, #3ee05c 0%, #fde047 100%);
+  box-shadow: 0 0 8px rgba(253, 224, 71, 0.95);
+}
+
 #context-prompt {
   position: absolute;
   top: calc(50% + 26px);
@@ -790,11 +830,20 @@ html, body {
 .slot img {
   width: 36px;
   height: 36px;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
   image-rendering: pixelated;
   pointer-events: none;
   position: relative;
   z-index: 1;
+}
+.slot.has-dur {
+  align-items: flex-start;
+  padding-top: 4px;
+}
+.slot.has-dur img {
+  width: 31px;
+  height: 31px;
+  margin-bottom: 0;
 }
 .slot-key {
   position: absolute;
@@ -817,22 +866,29 @@ html, body {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   z-index: 2;
 }
+.slot.has-dur .slot-count {
+  bottom: 12px;
+}
 .slot-dur {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: 100%;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 70%;
   height: 4px;
-  background: rgba(6, 10, 15, 0.92);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
   overflow: hidden;
   z-index: 4;
   pointer-events: none;
 }
 .slot-dur > div {
   height: 100%;
+  border-radius: 999px;
   background: #3ee05c;
+  box-shadow: 0 0 6px var(--dur-glow, rgba(62, 224, 92, 0.65));
   transition: width 0.16s ease, background-color 0.16s ease;
 }
 @keyframes dur-low-pulse {
@@ -842,7 +898,7 @@ html, body {
 .slot-dur.low-dur > div,
 .armor-dur-fill.low-dur {
   animation: dur-low-pulse 0.85s ease-in-out infinite;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.85);
+  box-shadow: 0 0 7px rgba(239, 68, 68, 0.9);
 }
 
 /* Collapsible Controls Card (Top-Left, never touches bottom hotbar or compass!) */

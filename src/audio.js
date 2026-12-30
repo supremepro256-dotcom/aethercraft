@@ -158,6 +158,23 @@ export class SoundEngine {
     this._playTone({ freq: 290 * j, freqEnd: 115, dur: 0.09, type: 'triangle', gain: 0.2 });
   }
 
+  playBowDraw() {
+    // Subtle taut bowstring pull & wooden limb flex
+    this._playNoise({ dur: 0.18, freq: 520, pitchEnd: 1080, q: 2.6, gain: 0.075 });
+    this._playTone({ freq: 145, freqEnd: 235, dur: 0.19, type: 'triangle', gain: 0.055, attack: 0.025 });
+  }
+
+  playBowRelease(charge = 1.0, isCrit = false) {
+    const c = Math.max(0.15, Math.min(1.0, charge));
+    const baseFreq = 185 + c * 215;
+    // Crisp bowstring twang + arrow whoosh scaled by draw charge
+    this._playTone({ freq: baseFreq, freqEnd: baseFreq * 0.44, dur: 0.14 + c * 0.07, type: 'triangle', gain: 0.14 + c * 0.08, attack: 0.004 });
+    this._playNoise({ dur: 0.09 + c * 0.06, freq: 1400 + c * 1500, pitchEnd: 480, q: 1.5, gain: 0.12 + c * 0.09 });
+    if (isCrit) {
+      this._playTone({ freq: 740, freqEnd: 1120, dur: 0.13, type: 'sine', gain: 0.085, attack: 0.005 });
+    }
+  }
+
   playMobHurt(hostile = false) {
     const j = 0.88 + Math.random() * 0.24;
     if (hostile) {

@@ -342,7 +342,13 @@ export class AethercraftGame {
   }
 
   _wirePlayerCallbacks() {
-    this.player.onInventoryChanged = () => this.ui.refreshHotbar();
+    this.player.onInventoryChanged = () => {
+      this.ui.refreshHotbar();
+      if ((this.ui.activeModal === 'craft' || this.ui.activeModal === 'workbench') &&
+          document.activeElement?.id !== 'recipe-search-input') {
+        this.ui.renderModal();
+      }
+    };
     this.player.onToast = (msg) => this.ui.showToast(msg);
     if (this.world) {
       this.world.onFluidReaction = (wx, wy, wz, resultBlock) => {
@@ -832,6 +838,7 @@ export class AethercraftGame {
       if (e.code.startsWith('Digit') || (k >= '1' && k <= '9')) {
         const idx = (k >= '1' && k <= '9') ? (parseInt(k, 10) - 1) : (parseInt(e.code.slice(5), 10) - 1);
         if (idx >= 0 && idx <= 8) {
+          this.player.cancelBowDraw();
           this.inventory.selected = idx;
           this.ui.refreshHotbar();
         }
@@ -860,16 +867,22 @@ export class AethercraftGame {
         this._lastSpaceTap = now;
       }
 
-      // X = Swap Main Hand & Dedicated Off-Hand Slot (e.g. equip Shield to Off-Hand!)
+      // X = Swap Main Hand & Dedicated Off-Hand Slot (cancels active bow draw cleanly!)
       if ((e.code === 'KeyX' || k === 'x') && !e.repeat) {
+        this.player.cancelBowDraw();
         this.inventory.swapMainAndOffhand();
         this.ui.refreshHotbar();
         this.ui.showToast('Swapped Main Hand & Off-Hand Slot');
       }
 
-      // R = Place / Interact keyboard shortcut
+      // R = Place / Interact / Hold-to-Draw Bow keyboard shortcut
       if ((e.code === 'KeyR' || k === 'r') && !e.repeat) {
-        this._triggerPrimaryUse();
+        const bowHand = this.player.shouldStartBowDraw();
+        if (bowHand) {
+          this.player.startBowDraw((m) => this.ui.showToast(m), bowHand);
+        } else {
+          this._triggerPrimaryUse();
+        }
       }
       // V / F5 = Cycle Camera Perspective (1st Person -> 3rd Person Back -> 3rd Person Front!)
       if ((e.code === 'KeyV' || k === 'v' || e.code === 'F5') && !e.repeat) {
@@ -896,6 +909,10 @@ export class AethercraftGame {
       if (e.code === 'KeyW') {
         this.input.sprintActive = false;
       }
+      if ((e.code === 'KeyR' || k === 'r') && this.player.bowDrawing) {
+        this.player.releaseBowDraw((m) => this.ui.showToast(m));
+        this.ui.refreshHotbar();
+      }
     });
 
     window.addEventListener('blur', () => {
@@ -905,11 +922,13 @@ export class AethercraftGame {
       this.input.blocking = false;
       this.input.dragging = false;
       this.input.sprintActive = false;
+      this.player?.cancelBowDraw?.();
     });
 
     // Mouse Wheel cycles hotbar
     window.addEventListener('wheel', (e) => {
       if (this.onTitleScreen || this.ui.activeModal) return;
+      this.player.cancelBowDraw();
       const dir = e.deltaY > 0 ? 1 : -1;
       this.inventory.selected = (this.inventory.selected + dir + 9) % 9;
       this.ui.refreshHotbar();
@@ -955,13 +974,19 @@ export class AethercraftGame {
         this.input.mouseDownX = this.input.lastMouseX = e.clientX;
         this.input.mouseDownY = this.input.lastMouseY = e.clientY;
       } else if (e.button === 2) {
-        if (this.inventory.hasShieldEquipped()) this.input.blocking = true;
-        this._triggerPrimaryUse();
+        const bowHand = this.player.shouldStartBowDraw();
+        if (bowHand) {
+          this.player.startBowDraw((m) => this.ui.showToast(m), bowHand);
+        } else {
+          if (this.inventory.hasShieldEquipped()) this.input.blocking = true;
+          this._triggerPrimaryUse();
+        }
       } else if (e.button === 1) {
         // Middle-click Pick Block!
         e.preventDefault();
         const hit = this.player.targetHit;
         if (hit && BLOCKS[hit.id]) {
+          this.player.cancelBowDraw();
           const existing = this.inventory.slots.findIndex((s) => s && s.id === hit.id);
           if (existing >= 0 && existing < 9) {
             this.inventory.selected = existing;
@@ -979,6 +1004,10 @@ export class AethercraftGame {
         this.input.dragging = false;
       } else if (e.button === 2) {
         this.input.blocking = false;
+        if (this.player?.bowDrawing) {
+          this.player.releaseBowDraw((m) => this.ui.showToast(m));
+          this.ui.refreshHotbar();
+        }
       }
     });
 
@@ -1221,6 +1250,9 @@ export class AethercraftGame {
           shieldBlocking: this.player.shieldBlocking,
           crossbowLoaded: this.player.crossbowLoaded,
           crossbowCharge: this.player.crossbowCharge,
+          bowDrawing: this.player.bowDrawing,
+          bowCharge: this.player.bowCharge,
+          bowHand: this.player.bowHand,
           armor: this.inventory.armor,
           nightVision: this.player.nightVisionLevel,
           isInvisible: this.player.isInvisible,

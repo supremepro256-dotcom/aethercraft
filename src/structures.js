@@ -3,7 +3,7 @@
 // Complete Biome Landmarks, Aligned Doorways & Villager-Only Safe House Zones
 // ============================================================================
 
-import { B, ITEM, ENCHANT_LIST, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT, isSolidBlock } from './constants.js';
+import { B, ITEM, ENCHANT_LIST, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT, isSolidBlock, getDef, getEffectiveMaxDurability } from './constants.js';
 import { hashCoords, mulberry32 } from './noise.js';
 import { BIOME } from './biomes.js';
 
@@ -87,7 +87,13 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
       if (!slots[i]) { slots[i] = stack; return; }
     }
   };
-  const addItem = (id, count) => addStack({ id, count });
+  const addItem = (id, count) => {
+    if (count <= 0) return;
+    const stack = { id, count };
+    const maxD = getEffectiveMaxDurability(getDef(id));
+    if (maxD > 0) stack.durability = maxD;
+    addStack(stack);
+  };
 
   if (type === STRUCT_TYPE.MINESHAFT_LIBRARY) {
     // EXCLUSIVE SOURCE OF ALL 13 ENCHANTMENT BOOKS!
@@ -508,7 +514,7 @@ export class StructureManager {
       minZ: Math.floor(minZ), maxZ: Math.ceil(maxZ),
       spine, px, pz,
       waterFall, lavaFall,
-      hasLavaFloor: kind !== 'underwater' && yBot <= 8,
+      hasLavaFloor: kind !== 'underwater' && yBot <= 6 && rand() < 0.25,
     };
   }
 
@@ -1851,16 +1857,18 @@ export class StructureManager {
                   setB(bx + dx, fy, bz + dz, B.WATER);
                   setB(bx + dx, fy - 1, bz + dz, B.MUD);
                 } else {
-                  setB(bx + dx, fy, bz + dz, B.MUD);
-                  setB(bx + dx, fy + 1, bz + dz, B.CROP_RICE);
+                  setB(bx + dx, fy, bz + dz, B.FARMLAND, 1);
+                  const stage = 3 + (((Math.abs(bx + dx) * 7 + Math.abs(bz + dz) * 13 + bld.cropIdx) | 0) % 5);
+                  setB(bx + dx, fy + 1, bz + dz, B.CROP_RICE, stage);
                 }
               } else {
                 if (dx === 0) {
                   setB(bx + dx, fy, bz + dz, B.WATER);
                   setB(bx + dx, fy - 1, bz + dz, B.DIRT);
                 } else {
-                  setB(bx + dx, fy, bz + dz, B.FARMLAND);
-                  setB(bx + dx, fy + 1, bz + dz, dx < 0 ? cropA : cropB);
+                  setB(bx + dx, fy, bz + dz, B.FARMLAND, 1);
+                  const stage = 3 + (((Math.abs(bx + dx) * 11 + Math.abs(bz + dz) * 17 + bld.cropIdx) | 0) % 5);
+                  setB(bx + dx, fy + 1, bz + dz, dx < 0 ? cropA : cropB, stage);
                 }
               }
             }
