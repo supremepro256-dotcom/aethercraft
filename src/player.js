@@ -829,7 +829,7 @@ export class Player {
 
     const powerLvl = getEnchantLevel(held, 'power');
     const clampedCharge = Math.max(0.45, Math.min(1.0, chargeFrac));
-    let dmg = (7.5 * clampedCharge + 1.5) * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0);
+    let dmg = getItemEffectiveDamage(ITEM.BOW) * (0.45 + 0.55 * clampedCharge);
     if (powerLvl > 0) dmg *= (1 + 0.25 * (powerLvl + 1));
     dmg = Math.round(dmg * 10) / 10;
 
@@ -890,7 +890,7 @@ export class Player {
     const [ox, oy, oz] = this.getEyePos();
     const angles = hasMultishot ? [-0.175, 0, 0.175] : [0]; // ±10° fan spread!
     const spd = 38.0;
-    const cbDmg = Math.round(9.5 * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0) * 10) / 10;
+    const cbDmg = getItemEffectiveDamage(ITEM.CROSSBOW);
 
     for (let ai = 0; ai < angles.length; ai++) {
       const yawA = this.yaw + angles[ai];
@@ -2343,9 +2343,8 @@ export class Player {
     }
   }
 
-  // Pure proportional damage mitigation calculator (0..50 armor scale + toughness + Protection headroom, capped at 85% DR!)
+  // Proportional damage mitigation calculator (0..50 scale: 1.5%/DEF up to 75% base DR + 1.25%/EPF Protection up to 85% total DR)
   computeDamageMitigation(rawAmount, source = 'melee', attackerStrength = null) {
-    const attackStrength = Math.max(1, attackerStrength ?? rawAmount);
     const armorPts = this.inv.getArmorPoints();
     const toughness = this.inv.getArmorToughness();
     const protEPF = this.inv.getProtectionEPF();
@@ -2357,25 +2356,26 @@ export class Player {
 
     if (source === 'fall') {
       const ffLvl = this.inv.getFeatherFallingLevel();
-      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, ffLvl * 0.12 + protEPF * (BALANCE_CONFIG.protectionPerLevel ?? 0.03));
+      const protPerLvl = BALANCE_CONFIG.protectionPerLevel ?? 0.0125;
+      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, ffLvl * 0.12 + protEPF * protPerLvl);
       finalDmg = totalDR > 0 ? Math.max(0, Math.round(rawAmount * (1 - totalDR) * 2) / 2) : rawAmount;
       return { raw: rawAmount, finalDmg, baseDR: 0, protDR: totalDR, totalDR, armorPts, toughness, protEPF };
     }
 
     if (source !== 'drown') {
-      const maxPts = BALANCE_CONFIG.armorMaxPoints || MAX_ARMOR_POINTS || 50;
-      const maxBaseDR = BALANCE_CONFIG.maxArmorDR ?? 0.68;
+      const defPerPt = BALANCE_CONFIG.armorDefDRPerPoint ?? 0.015;
+      const maxBaseDR = BALANCE_CONFIG.maxArmorDR ?? 0.75;
+      const maxTotalDR = BALANCE_CONFIG.maxTotalDR ?? 0.85;
       const armorScale = Math.max(0.1, BALANCE_CONFIG.armorMitigationScale ?? 1.0);
+      const protPerLvl = BALANCE_CONFIG.protectionPerLevel ?? 0.0125;
 
       if (armorPts > 0) {
-        const penetration = Math.max(0, attackStrength - 2) * (1.2 / (1.0 + toughness * 0.22));
-        const effArmor = Math.max(armorPts * 0.55, armorPts - penetration);
-        baseDR = Math.min(maxBaseDR, (effArmor / maxPts) * maxBaseDR * armorScale);
+        baseDR = Math.min(maxBaseDR, armorPts * defPerPt * armorScale);
       }
       if (protEPF > 0) {
-        protDR = Math.min(0.48, protEPF * (BALANCE_CONFIG.protectionPerLevel ?? 0.03));
+        protDR = protEPF * protPerLvl;
       }
-      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, 1 - (1 - baseDR) * (1 - protDR));
+      totalDR = Math.min(maxTotalDR, baseDR + protDR);
       finalDmg = Math.max(0.5, Math.round(rawAmount * (1 - totalDR) * 2) / 2);
     }
 
@@ -2446,6 +2446,7 @@ export class Player {
     if (source !== 'fall' && source !== 'drown' && mit.armorPts > 0) {
       const armorWear = Math.max(1, Math.round(attackStrength / 4));
       const broken = this.inv.damageArmor(armorWear);
+      if (this.onInventoryChanged) this.onInventoryChanged();
       if (broken.length && this.onToast) {
         this.onToast(`Armor shattered: ${broken.join(', ')}!`);
       }

@@ -687,6 +687,7 @@ export class UIManager {
     let inner = keyHint ? `<span class="slot-key">${keyHint}</span>` : '';
     let enchClass = '';
     let styleAttr = '';
+    let slotTitleAttr = '';
     if (item && item.count > 0) {
       const def = getDef(item.id);
       const url = this.game.atlas.getIconDataURL(item.id);
@@ -704,15 +705,20 @@ export class UIManager {
       const maxD = getEffectiveMaxDurability(def);
       const curDur = maxD > 0 ? Math.max(0, Math.min(maxD, item.durability ?? maxD)) : null;
       const durTip = curDur != null ? ` [${curDur}/${maxD}]` : '';
-      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}${durTip}" />`;
+      const fullTip = `${tooltip}${durTip}`.replace(/"/g, '&quot;');
+      if (!/\btitle=/.test(attrs)) {
+        slotTitleAttr = ` title="${fullTip}"`;
+      }
+      inner += `<img src="${url}" alt="${tooltip.replace(/"/g, '&quot;')}" title="${fullTip}" />`;
       if (item.count > 1) inner += `<span class="slot-count">${item.count}</span>`;
       if (maxD > 0) {
         const pct = Math.max(0, Math.min(100, (curDur / maxD) * 100));
-        const col = pct > 50 ? '#62d68a' : pct > 22 ? '#efb752' : '#f26457';
-        inner += `<div class="slot-dur" title="Durability ${curDur}/${maxD}"><div style="width:${pct}%;background:${col}"></div></div>`;
+        const col = pct > 50 ? '#3ee05c' : pct >= 25 ? '#facc15' : '#ef4444';
+        const lowCls = (pct <= 10 || curDur <= 3) ? ' low-dur' : '';
+        inner += `<div class="slot-dur${lowCls}" data-dur-cur="${curDur}" data-dur-max="${maxD}" title="Durability ${curDur}/${maxD}"><div class="slot-dur-fill" style="width:${pct}%;background:${col}"></div></div>`;
       }
     }
-    return `<div class="slot ${extraClass}${enchClass}"${styleAttr} ${attrs}>${inner}</div>`;
+    return `<div class="slot ${extraClass}${enchClass}"${styleAttr}${slotTitleAttr} ${attrs}>${inner}</div>`;
   }
 
   _updateCursorItemVisual() {
@@ -895,10 +901,11 @@ export class UIManager {
           }
           el.armorDurFill.style.width = `${durPct}%`;
           el.armorDurFill.style.background = durPct > 50
-            ? 'linear-gradient(90deg, #52c980, #88f0ad)'
-            : durPct > 22
-              ? 'linear-gradient(90deg, #cf8c32, #efb752)'
-              : 'linear-gradient(90deg, #d83b48, #f26457)';
+            ? '#3ee05c'
+            : durPct >= 25
+              ? '#facc15'
+              : '#ef4444';
+          el.armorDurFill.classList.toggle('low-dur', durPct <= 10);
           el.armorValLabel.textContent = `${armorPts}/${maxArmor} · ${durPct}%`;
         }
       }
@@ -1339,13 +1346,28 @@ export class UIManager {
     }
 
     const armorLabels = { helmet: 'HELM', chestplate: 'CHEST', leggings: 'LEGS', boots: 'BOOTS' };
-    const armorSlotsHtml = ARMOR_SLOT_NAMES.map((slotName) =>
-      this._slotHTML(inv.armor[slotName], 'armor-slot', `data-armor="${slotName}" title="${inv.armor[slotName] ? `${formatItemDisplayName(inv.armor[slotName])} (Click to unequip)` : `Equip ${slotName}`}"`, inv.armor[slotName] ? '' : armorLabels[slotName])
-    ).join('');
+    const armorSlotsHtml = ARMOR_SLOT_NAMES.map((slotName) => {
+      const piece = inv.armor[slotName];
+      let slotTitle = `Equip ${slotName}`;
+      if (piece) {
+        const pMax = getEffectiveMaxDurability(getDef(piece.id));
+        const pCur = pMax > 0 ? Math.max(0, Math.min(pMax, piece.durability ?? pMax)) : null;
+        const pDur = pCur != null ? ` [${pCur}/${pMax}]` : '';
+        slotTitle = `${formatItemDisplayName(piece)}${pDur} (Click to unequip)`.replace(/"/g, '&quot;');
+      }
+      return this._slotHTML(piece, 'armor-slot', `data-armor="${slotName}" title="${slotTitle}"`, piece ? '' : armorLabels[slotName]);
+    }).join('');
+    let offTitle = 'Dedicated Left-Hand Slot — Holds Shield or ANY item!';
+    if (inv.offhand) {
+      const oMax = getEffectiveMaxDurability(getDef(inv.offhand.id));
+      const oCur = oMax > 0 ? Math.max(0, Math.min(oMax, inv.offhand.durability ?? oMax)) : null;
+      const oDur = oCur != null ? ` [${oCur}/${oMax}]` : '';
+      offTitle = `${formatItemDisplayName(inv.offhand)}${oDur} (Left Hand · Click to swap/unequip)`.replace(/"/g, '&quot;');
+    }
     const offhandSlotHtml = this._slotHTML(
       inv.offhand,
       'armor-slot offhand-slot',
-      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Left Hand · Click to swap/unequip)` : 'Dedicated Left-Hand Slot — Holds Shield or ANY item!'}"`,
+      `data-offhand="1" title="${offTitle}"`,
       inv.offhand ? 'L' : 'L-HAND'
     );
     const armorPts = inv.getArmorPoints();
@@ -2660,10 +2682,10 @@ export class UIManager {
 
     const armorSets = [
       { key: 'leather', label: 'Leather (10)', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS] },
-      { key: 'gold',    label: 'Gold (20)',    ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS] },
-      { key: 'iron',    label: 'Iron (30)',    ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS] },
-      { key: 'diamond', label: 'Diamond (40)', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS] },
-      { key: 'emerald', label: 'Emerald (50)', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS] },
+      { key: 'gold',    label: 'Gold (15)',    ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS] },
+      { key: 'iron',    label: 'Iron (20)',    ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS] },
+      { key: 'diamond', label: 'Diamond (25)', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS] },
+      { key: 'emerald', label: 'Emerald (30)', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS] },
       { key: 'emprot4', label: 'Emerald + Prot IV', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], ench: { protection: 4 } },
     ];
 
@@ -2803,6 +2825,7 @@ export class UIManager {
       el.addEventListener('input', (e) => {
         BALANCE_CONFIG[key] = parseFloat(e.target.value);
         if (lb) lb.textContent = fmt(BALANCE_CONFIG[key]);
+        if (key === 'durabilityMultiplier') this.refreshHotbar();
         const rEl = document.getElementById('dev-live-readout');
         if (rEl) {
           const m = p.computeDamageMitigation(10, 'mob', 8);
@@ -2822,6 +2845,7 @@ export class UIManager {
 
     this.elModal.querySelector('#dev-reset-cfg').addEventListener('click', () => {
       resetBalanceConfig();
+      this.refreshHotbar();
       this.showToast('BALANCE_CONFIG Reset to Defaults');
       this.renderModal();
     });

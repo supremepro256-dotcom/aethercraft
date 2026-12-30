@@ -645,7 +645,7 @@ export class Inventory {
     return Math.min(BALANCE_CONFIG.armorMaxPoints || MAX_ARMOR_POINTS, this.getRawArmorPoints());
   }
 
-  // Armor toughness bonus per tier (Leather 0, Gold 2, Iron 4, Diamond 8, Emerald 12 for full set)
+  // Armor toughness bonus per tier (Leather 0, Gold 1, Iron 2, Diamond 4, Emerald 6 for full set)
   getArmorToughness() {
     let t = 0;
     for (const key of ARMOR_SLOT_NAMES) {
@@ -655,10 +655,10 @@ export class Inventory {
       const cfg = tier ? BALANCE_CONFIG.armorTiers?.[tier] : null;
       if (cfg && typeof cfg.toughnessPerPiece === 'number') {
         t += cfg.toughnessPerPiece;
-      } else if (tier === 'emerald') t += 3.0;
-      else if (tier === 'diamond') t += 2.0;
-      else if (tier === 'iron') t += 1.0;
-      else if (tier === 'gold') t += 0.5;
+      } else if (tier === 'emerald') t += 1.5;
+      else if (tier === 'diamond') t += 1.0;
+      else if (tier === 'iron') t += 0.5;
+      else if (tier === 'gold') t += 0.25;
     }
     return t;
   }

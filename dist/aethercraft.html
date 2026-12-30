@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b0e13" />
-  <meta name="aethercraft-build" content="4ad85427" />
+  <meta name="aethercraft-build" content="5fd45ab7" />
   <title>AETHERCRAFT</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -836,22 +836,30 @@ html, body {
 }
 .slot-dur {
   position: absolute;
-  bottom: 3px;
-  left: 5px;
-  right: 5px;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
   height: 4px;
-  border-radius: 2px;
-  background: rgba(6, 10, 15, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(6, 10, 15, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
   overflow: hidden;
-  z-index: 3;
+  z-index: 4;
   pointer-events: none;
 }
 .slot-dur > div {
   height: 100%;
-  border-radius: 1px;
-  background: #62d68a;
-  transition: width 0.16s ease, background 0.16s ease;
+  background: #3ee05c;
+  transition: width 0.16s ease, background-color 0.16s ease;
+}
+@keyframes dur-low-pulse {
+  0%, 100% { opacity: 1; filter: brightness(1); }
+  50% { opacity: 0.38; filter: brightness(1.45); }
+}
+.slot-dur.low-dur > div,
+.armor-dur-fill.low-dur {
+  animation: dur-low-pulse 0.85s ease-in-out infinite;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.85);
 }
 
 /* Collapsible Controls Card (Top-Left, never touches bottom hotbar or compass!) */
@@ -1894,7 +1902,7 @@ html, body {
   <script>
 (() => {
 'use strict';
-window.__AETHERCRAFT_BUILD__ = '4ad85427';
+window.__AETHERCRAFT_BUILD__ = '5fd45ab7';
 
 // ---------------- constants.js ----------------
 // ============================================================================
@@ -2711,7 +2719,7 @@ defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#
 defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 3, heal: 2, category: 'food' });
 defItem(ITEM.RAW_FISH, 'Fresh Reef Fish', { icon: 'fish', color: '#45b8e8', accent: '#f5a638', food: 3, heal: 2, category: 'food' });
 defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
-defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 64, category: 'tools' });
+defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 40, category: 'tools' });
 defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special: 'excavator', color: '#ff8a2b', accent: '#d6362b', stackSize: 16, category: 'tools' });
 
 // Village Crops, Foods & Crafting Materials
@@ -2777,9 +2785,10 @@ const DEFAULT_BALANCE_CONFIG = {
   durabilityMultiplier: 1.0,
   weaponDamageMultiplier: 1.0,
   armorMitigationScale: 1.0,
-  maxArmorDR: 0.68,          // Max base DR from 50/50 Emerald armor (before Protection)
-  maxTotalDR: 0.85,          // Hard DR cap with Protection IV x4 (never invincible!)
-  protectionPerLevel: 0.03,  // +3% multiplicative reduction per Protection level (max 16 = 48% on remainder)
+  armorDefDRPerPoint: 0.015,  // 1.5% base DR per defense point (30 DEF Emerald = 45% DR; 50 DEF future cap = 75% DR)
+  maxArmorDR: 0.75,           // Max base DR from 50/50 future endgame armor (before Protection)
+  maxTotalDR: 0.85,           // Hard DR cap with Protection enchantments (never invincible!)
+  protectionPerLevel: 0.0125, // +1.25% additive DR per Protection EPF (+20% at Prot IV x4 = EPF 16)
   armorMaxPoints: MAX_ARMOR_POINTS,
   cactusDamage: 2.0,
   cactusCooldown: 0.6,
@@ -2787,26 +2796,36 @@ const DEFAULT_BALANCE_CONFIG = {
   godMode: false,
   infiniteDurability: false,
   showFloatingDamage: false,
+  // Authentic MC piece defense hierarchy (Chest > Legs > Helm >= Boots) & 11:16:15:13 durability ratio
+  // Emerald capped at 30/50 DEF leaving 31-50 DEF for future endgame tiers
   armorTiers: {
-    leather: { totalDef: 10, slots: [2, 4, 3, 1], toughnessPerPiece: 0.0, dur: [55, 80, 75, 65] },
-    gold:    { totalDef: 20, slots: [4, 8, 6, 2], toughnessPerPiece: 0.5, dur: [85, 120, 110, 95] },
-    iron:    { totalDef: 30, slots: [6, 12, 9, 3], toughnessPerPiece: 1.0, dur: [165, 240, 225, 195] },
-    diamond: { totalDef: 40, slots: [8, 16, 12, 4], toughnessPerPiece: 2.0, dur: [330, 480, 450, 390] },
-    emerald: { totalDef: 50, slots: [10, 20, 15, 5], toughnessPerPiece: 3.0, dur: [520, 760, 700, 600] },
+    leather: { totalDef: 10, slots: [2, 4, 3, 1],  toughnessPerPiece: 0.00, dur: [22, 32, 30, 26] },
+    gold:    { totalDef: 15, slots: [3, 6, 4, 2],  toughnessPerPiece: 0.25, dur: [28, 40, 38, 32] },
+    iron:    { totalDef: 20, slots: [3, 8, 6, 3],  toughnessPerPiece: 0.50, dur: [44, 64, 60, 52] },
+    diamond: { totalDef: 25, slots: [4, 10, 7, 4], toughnessPerPiece: 1.00, dur: [72, 104, 98, 84] },
+    emerald: { totalDef: 30, slots: [5, 12, 8, 5], toughnessPerPiece: 1.50, dur: [110, 160, 150, 130] },
   },
+  // Tighter progression (Pick 1.2x > Sword 1.1x > Axe 1.0x > Shovel 0.9x > Hoe 0.8x) [Pick, Axe, Shovel, Sword, Hoe]
   toolTiers: {
-    wood:    { speed: 2.0, dur: [45, 42, 40, 45, 40], dmg: [2.5, 4.0, 2.0, 4.5, 2.0] },
-    stone:   { speed: 4.0, dur: [95, 90, 85, 95, 85], dmg: [3.5, 5.0, 2.5, 5.5, 2.5] },
-    gold:    { speed: 12.0, dur: [65, 60, 55, 65, 55], dmg: [3.0, 4.5, 2.5, 5.0, 2.5] },
-    iron:    { speed: 6.0, dur: [180, 170, 160, 180, 160], dmg: [4.5, 6.5, 3.5, 7.0, 3.5] },
-    diamond: { speed: 8.5, dur: [420, 400, 380, 420, 380], dmg: [5.5, 8.0, 4.0, 9.0, 4.0] },
-    emerald: { speed: 11.0, dur: [720, 680, 650, 720, 650], dmg: [6.5, 9.5, 5.0, 11.0, 5.0] },
+    wood:    { speed: 2.5, dur: [12, 10, 9, 11, 8],       dmg: [2.5, 3.5, 2.0, 4.0, 1.5] },
+    stone:   { speed: 3.8, dur: [24, 20, 18, 22, 16],     dmg: [3.0, 4.5, 2.5, 5.0, 2.0] },
+    gold:    { speed: 9.5, dur: [10, 8, 7, 9, 6],         dmg: [2.5, 4.0, 2.0, 4.5, 1.5] },
+    iron:    { speed: 5.2, dur: [36, 30, 27, 33, 24],     dmg: [3.5, 5.5, 3.0, 6.0, 2.0] },
+    diamond: { speed: 6.8, dur: [60, 50, 45, 55, 40],     dmg: [4.5, 6.5, 3.5, 7.0, 2.5] },
+    emerald: { speed: 8.2, dur: [120, 100, 90, 110, 80],  dmg: [5.0, 7.5, 4.0, 8.0, 3.0] },
   },
   shieldTiers: {
-    wood:    { dur: 90, power: 5, baseBlock: 0.72 },
-    iron:    { dur: 180, power: 8, baseBlock: 0.85 },
-    diamond: { dur: 360, power: 12, baseBlock: 0.94 },
-    emerald: { dur: 600, power: 18, baseBlock: 1.0 },
+    wood:    { dur: 25,  power: 5,  baseBlock: 0.70 },
+    iron:    { dur: 50,  power: 7,  baseBlock: 0.80 },
+    diamond: { dur: 80,  power: 9,  baseBlock: 0.88 },
+    emerald: { dur: 130, power: 11, baseBlock: 0.95 },
+  },
+  utilityTiers: {
+    bow:           { dur: 45, dmg: 6.0 },
+    crossbow:      { dur: 65, dmg: 7.5 },
+    shears:        { dur: 35 },
+    flintAndSteel: { dur: 20 },
+    oreScanner:    { dur: 40 },
   },
 };
 const BALANCE_CONFIG = JSON.parse(JSON.stringify(DEFAULT_BALANCE_CONFIG));
@@ -2826,24 +2845,24 @@ function getItemEffectiveDamage(defOrId) {
 }
 
 // Update Ore Scanner durability to match balanced progression
-ITEMS[ITEM.ORE_SCANNER].maxDurability = 96;
+ITEMS[ITEM.ORE_SCANNER].maxDurability = DEFAULT_BALANCE_CONFIG.utilityTiers.oreScanner.dur;
 
 // Combat, Utility, Ranged Weapons, Shield & Enchanting Items
 defItem(ITEM.FLINT, 'Flint', { icon: 'flint', color: '#4c525e', accent: '#232730', category: 'materials' });
 defItem(ITEM.FLINT_AND_STEEL, 'Flint and Steel', {
-  toolType: 'flint_steel', special: 'flint_steel', durability: 48,
+  toolType: 'flint_steel', special: 'flint_steel', durability: DEFAULT_BALANCE_CONFIG.utilityTiers.flintAndSteel.dur,
   icon: 'flint_steel', color: '#dfe6ee', accent: '#ff8a2b', category: 'tools',
 });
 defItem(ITEM.SHEARS, 'Iron Shears', {
-  toolType: 'shears', tier: 3, speed: 6.0, durability: 120,
+  toolType: 'shears', tier: 3, speed: 6.0, durability: DEFAULT_BALANCE_CONFIG.utilityTiers.shears.dur,
   icon: 'shears', color: '#e4ebf2', accent: '#b83c32', category: 'tools',
 });
 defItem(ITEM.BOW, 'Recurve Bow', {
-  toolType: 'bow', durability: 140, damage: 7.5,
+  toolType: 'bow', durability: DEFAULT_BALANCE_CONFIG.utilityTiers.bow.dur, damage: DEFAULT_BALANCE_CONFIG.utilityTiers.bow.dmg,
   icon: 'bow', color: '#9c6838', accent: '#eef2f6', category: 'tools',
 });
 defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
-  toolType: 'crossbow', durability: 180, damage: 9.5,
+  toolType: 'crossbow', durability: DEFAULT_BALANCE_CONFIG.utilityTiers.crossbow.dur, damage: DEFAULT_BALANCE_CONFIG.utilityTiers.crossbow.dmg,
   icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
 });
 defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
@@ -2926,7 +2945,7 @@ for (const t of toolTiers) {
   }
 }
 
-// Proportional 5-Tier Armor Sets on 0..50 Scale (Equal +10 jumps: 10/20/30/40/50; exact 20%/40%/30%/10% slot ratio!)
+// Proportional 5-Tier Armor Sets on 0..50 Scale (10/15/20/25/30 DEF leaving 31-50 for future tiers; MC 11:16:15:13 durability ratio!)
 const armorTiers = [
   { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], color: '#a86438', accent: '#6b3b1c' },
   { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], color: '#ffd954', accent: '#c98817' },
@@ -18113,7 +18132,7 @@ class Inventory {
     return Math.min(BALANCE_CONFIG.armorMaxPoints || MAX_ARMOR_POINTS, this.getRawArmorPoints());
   }
 
-  // Armor toughness bonus per tier (Leather 0, Gold 2, Iron 4, Diamond 8, Emerald 12 for full set)
+  // Armor toughness bonus per tier (Leather 0, Gold 1, Iron 2, Diamond 4, Emerald 6 for full set)
   getArmorToughness() {
     let t = 0;
     for (const key of ARMOR_SLOT_NAMES) {
@@ -18123,10 +18142,10 @@ class Inventory {
       const cfg = tier ? BALANCE_CONFIG.armorTiers?.[tier] : null;
       if (cfg && typeof cfg.toughnessPerPiece === 'number') {
         t += cfg.toughnessPerPiece;
-      } else if (tier === 'emerald') t += 3.0;
-      else if (tier === 'diamond') t += 2.0;
-      else if (tier === 'iron') t += 1.0;
-      else if (tier === 'gold') t += 0.5;
+      } else if (tier === 'emerald') t += 1.5;
+      else if (tier === 'diamond') t += 1.0;
+      else if (tier === 'iron') t += 0.5;
+      else if (tier === 'gold') t += 0.25;
     }
     return t;
   }
@@ -19554,7 +19573,7 @@ class Player {
 
     const powerLvl = getEnchantLevel(held, 'power');
     const clampedCharge = Math.max(0.45, Math.min(1.0, chargeFrac));
-    let dmg = (7.5 * clampedCharge + 1.5) * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0);
+    let dmg = getItemEffectiveDamage(ITEM.BOW) * (0.45 + 0.55 * clampedCharge);
     if (powerLvl > 0) dmg *= (1 + 0.25 * (powerLvl + 1));
     dmg = Math.round(dmg * 10) / 10;
 
@@ -19615,7 +19634,7 @@ class Player {
     const [ox, oy, oz] = this.getEyePos();
     const angles = hasMultishot ? [-0.175, 0, 0.175] : [0]; // ±10° fan spread!
     const spd = 38.0;
-    const cbDmg = Math.round(9.5 * Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0) * 10) / 10;
+    const cbDmg = getItemEffectiveDamage(ITEM.CROSSBOW);
 
     for (let ai = 0; ai < angles.length; ai++) {
       const yawA = this.yaw + angles[ai];
@@ -21068,9 +21087,8 @@ class Player {
     }
   }
 
-  // Pure proportional damage mitigation calculator (0..50 armor scale + toughness + Protection headroom, capped at 85% DR!)
+  // Proportional damage mitigation calculator (0..50 scale: 1.5%/DEF up to 75% base DR + 1.25%/EPF Protection up to 85% total DR)
   computeDamageMitigation(rawAmount, source = 'melee', attackerStrength = null) {
-    const attackStrength = Math.max(1, attackerStrength ?? rawAmount);
     const armorPts = this.inv.getArmorPoints();
     const toughness = this.inv.getArmorToughness();
     const protEPF = this.inv.getProtectionEPF();
@@ -21082,25 +21100,26 @@ class Player {
 
     if (source === 'fall') {
       const ffLvl = this.inv.getFeatherFallingLevel();
-      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, ffLvl * 0.12 + protEPF * (BALANCE_CONFIG.protectionPerLevel ?? 0.03));
+      const protPerLvl = BALANCE_CONFIG.protectionPerLevel ?? 0.0125;
+      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, ffLvl * 0.12 + protEPF * protPerLvl);
       finalDmg = totalDR > 0 ? Math.max(0, Math.round(rawAmount * (1 - totalDR) * 2) / 2) : rawAmount;
       return { raw: rawAmount, finalDmg, baseDR: 0, protDR: totalDR, totalDR, armorPts, toughness, protEPF };
     }
 
     if (source !== 'drown') {
-      const maxPts = BALANCE_CONFIG.armorMaxPoints || MAX_ARMOR_POINTS || 50;
-      const maxBaseDR = BALANCE_CONFIG.maxArmorDR ?? 0.68;
+      const defPerPt = BALANCE_CONFIG.armorDefDRPerPoint ?? 0.015;
+      const maxBaseDR = BALANCE_CONFIG.maxArmorDR ?? 0.75;
+      const maxTotalDR = BALANCE_CONFIG.maxTotalDR ?? 0.85;
       const armorScale = Math.max(0.1, BALANCE_CONFIG.armorMitigationScale ?? 1.0);
+      const protPerLvl = BALANCE_CONFIG.protectionPerLevel ?? 0.0125;
 
       if (armorPts > 0) {
-        const penetration = Math.max(0, attackStrength - 2) * (1.2 / (1.0 + toughness * 0.22));
-        const effArmor = Math.max(armorPts * 0.55, armorPts - penetration);
-        baseDR = Math.min(maxBaseDR, (effArmor / maxPts) * maxBaseDR * armorScale);
+        baseDR = Math.min(maxBaseDR, armorPts * defPerPt * armorScale);
       }
       if (protEPF > 0) {
-        protDR = Math.min(0.48, protEPF * (BALANCE_CONFIG.protectionPerLevel ?? 0.03));
+        protDR = protEPF * protPerLvl;
       }
-      totalDR = Math.min(BALANCE_CONFIG.maxTotalDR ?? 0.85, 1 - (1 - baseDR) * (1 - protDR));
+      totalDR = Math.min(maxTotalDR, baseDR + protDR);
       finalDmg = Math.max(0.5, Math.round(rawAmount * (1 - totalDR) * 2) / 2);
     }
 
@@ -21171,6 +21190,7 @@ class Player {
     if (source !== 'fall' && source !== 'drown' && mit.armorPts > 0) {
       const armorWear = Math.max(1, Math.round(attackStrength / 4));
       const broken = this.inv.damageArmor(armorWear);
+      if (this.onInventoryChanged) this.onInventoryChanged();
       if (broken.length && this.onToast) {
         this.onToast(`Armor shattered: ${broken.join(', ')}!`);
       }
@@ -21950,6 +21970,7 @@ class UIManager {
     let inner = keyHint ? `<span class="slot-key">${keyHint}</span>` : '';
     let enchClass = '';
     let styleAttr = '';
+    let slotTitleAttr = '';
     if (item && item.count > 0) {
       const def = getDef(item.id);
       const url = this.game.atlas.getIconDataURL(item.id);
@@ -21967,15 +21988,20 @@ class UIManager {
       const maxD = getEffectiveMaxDurability(def);
       const curDur = maxD > 0 ? Math.max(0, Math.min(maxD, item.durability ?? maxD)) : null;
       const durTip = curDur != null ? ` [${curDur}/${maxD}]` : '';
-      inner += `<img src="${url}" alt="${tooltip}" title="${tooltip}${durTip}" />`;
+      const fullTip = `${tooltip}${durTip}`.replace(/"/g, '&quot;');
+      if (!/\btitle=/.test(attrs)) {
+        slotTitleAttr = ` title="${fullTip}"`;
+      }
+      inner += `<img src="${url}" alt="${tooltip.replace(/"/g, '&quot;')}" title="${fullTip}" />`;
       if (item.count > 1) inner += `<span class="slot-count">${item.count}</span>`;
       if (maxD > 0) {
         const pct = Math.max(0, Math.min(100, (curDur / maxD) * 100));
-        const col = pct > 50 ? '#62d68a' : pct > 22 ? '#efb752' : '#f26457';
-        inner += `<div class="slot-dur" title="Durability ${curDur}/${maxD}"><div style="width:${pct}%;background:${col}"></div></div>`;
+        const col = pct > 50 ? '#3ee05c' : pct >= 25 ? '#facc15' : '#ef4444';
+        const lowCls = (pct <= 10 || curDur <= 3) ? ' low-dur' : '';
+        inner += `<div class="slot-dur${lowCls}" data-dur-cur="${curDur}" data-dur-max="${maxD}" title="Durability ${curDur}/${maxD}"><div class="slot-dur-fill" style="width:${pct}%;background:${col}"></div></div>`;
       }
     }
-    return `<div class="slot ${extraClass}${enchClass}"${styleAttr} ${attrs}>${inner}</div>`;
+    return `<div class="slot ${extraClass}${enchClass}"${styleAttr}${slotTitleAttr} ${attrs}>${inner}</div>`;
   }
 
   _updateCursorItemVisual() {
@@ -22158,10 +22184,11 @@ class UIManager {
           }
           el.armorDurFill.style.width = `${durPct}%`;
           el.armorDurFill.style.background = durPct > 50
-            ? 'linear-gradient(90deg, #52c980, #88f0ad)'
-            : durPct > 22
-              ? 'linear-gradient(90deg, #cf8c32, #efb752)'
-              : 'linear-gradient(90deg, #d83b48, #f26457)';
+            ? '#3ee05c'
+            : durPct >= 25
+              ? '#facc15'
+              : '#ef4444';
+          el.armorDurFill.classList.toggle('low-dur', durPct <= 10);
           el.armorValLabel.textContent = `${armorPts}/${maxArmor} · ${durPct}%`;
         }
       }
@@ -22602,13 +22629,28 @@ class UIManager {
     }
 
     const armorLabels = { helmet: 'HELM', chestplate: 'CHEST', leggings: 'LEGS', boots: 'BOOTS' };
-    const armorSlotsHtml = ARMOR_SLOT_NAMES.map((slotName) =>
-      this._slotHTML(inv.armor[slotName], 'armor-slot', `data-armor="${slotName}" title="${inv.armor[slotName] ? `${formatItemDisplayName(inv.armor[slotName])} (Click to unequip)` : `Equip ${slotName}`}"`, inv.armor[slotName] ? '' : armorLabels[slotName])
-    ).join('');
+    const armorSlotsHtml = ARMOR_SLOT_NAMES.map((slotName) => {
+      const piece = inv.armor[slotName];
+      let slotTitle = `Equip ${slotName}`;
+      if (piece) {
+        const pMax = getEffectiveMaxDurability(getDef(piece.id));
+        const pCur = pMax > 0 ? Math.max(0, Math.min(pMax, piece.durability ?? pMax)) : null;
+        const pDur = pCur != null ? ` [${pCur}/${pMax}]` : '';
+        slotTitle = `${formatItemDisplayName(piece)}${pDur} (Click to unequip)`.replace(/"/g, '&quot;');
+      }
+      return this._slotHTML(piece, 'armor-slot', `data-armor="${slotName}" title="${slotTitle}"`, piece ? '' : armorLabels[slotName]);
+    }).join('');
+    let offTitle = 'Dedicated Left-Hand Slot — Holds Shield or ANY item!';
+    if (inv.offhand) {
+      const oMax = getEffectiveMaxDurability(getDef(inv.offhand.id));
+      const oCur = oMax > 0 ? Math.max(0, Math.min(oMax, inv.offhand.durability ?? oMax)) : null;
+      const oDur = oCur != null ? ` [${oCur}/${oMax}]` : '';
+      offTitle = `${formatItemDisplayName(inv.offhand)}${oDur} (Left Hand · Click to swap/unequip)`.replace(/"/g, '&quot;');
+    }
     const offhandSlotHtml = this._slotHTML(
       inv.offhand,
       'armor-slot offhand-slot',
-      `data-offhand="1" title="${inv.offhand ? `${formatItemDisplayName(inv.offhand)} (Left Hand · Click to swap/unequip)` : 'Dedicated Left-Hand Slot — Holds Shield or ANY item!'}"`,
+      `data-offhand="1" title="${offTitle}"`,
       inv.offhand ? 'L' : 'L-HAND'
     );
     const armorPts = inv.getArmorPoints();
@@ -23923,10 +23965,10 @@ class UIManager {
 
     const armorSets = [
       { key: 'leather', label: 'Leather (10)', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS] },
-      { key: 'gold',    label: 'Gold (20)',    ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS] },
-      { key: 'iron',    label: 'Iron (30)',    ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS] },
-      { key: 'diamond', label: 'Diamond (40)', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS] },
-      { key: 'emerald', label: 'Emerald (50)', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS] },
+      { key: 'gold',    label: 'Gold (15)',    ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS] },
+      { key: 'iron',    label: 'Iron (20)',    ids: [ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_LEGGINGS, ITEM.IRON_BOOTS] },
+      { key: 'diamond', label: 'Diamond (25)', ids: [ITEM.DIAMOND_HELMET, ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_LEGGINGS, ITEM.DIAMOND_BOOTS] },
+      { key: 'emerald', label: 'Emerald (30)', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS] },
       { key: 'emprot4', label: 'Emerald + Prot IV', ids: [ITEM.EMERALD_HELMET, ITEM.EMERALD_CHESTPLATE, ITEM.EMERALD_LEGGINGS, ITEM.EMERALD_BOOTS], ench: { protection: 4 } },
     ];
 
@@ -24066,6 +24108,7 @@ class UIManager {
       el.addEventListener('input', (e) => {
         BALANCE_CONFIG[key] = parseFloat(e.target.value);
         if (lb) lb.textContent = fmt(BALANCE_CONFIG[key]);
+        if (key === 'durabilityMultiplier') this.refreshHotbar();
         const rEl = document.getElementById('dev-live-readout');
         if (rEl) {
           const m = p.computeDamageMitigation(10, 'mob', 8);
@@ -24085,6 +24128,7 @@ class UIManager {
 
     this.elModal.querySelector('#dev-reset-cfg').addEventListener('click', () => {
       resetBalanceConfig();
+      this.refreshHotbar();
       this.showToast('BALANCE_CONFIG Reset to Defaults');
       this.renderModal();
     });

@@ -816,7 +816,7 @@ defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#
 defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 3, heal: 2, category: 'food' });
 defItem(ITEM.RAW_FISH, 'Fresh Reef Fish', { icon: 'fish', color: '#45b8e8', accent: '#f5a638', food: 3, heal: 2, category: 'food' });
 defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
-defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 64, category: 'tools' });
+defItem(ITEM.ORE_SCANNER, 'Ore Sonar Detector', { icon: 'scanner', special: 'scanner', color: '#4de8f5', accent: '#e8b85c', durability: 40, category: 'tools' });
 defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special: 'excavator', color: '#ff8a2b', accent: '#d6362b', stackSize: 16, category: 'tools' });
 
 // Village Crops, Foods & Crafting Materials
@@ -882,9 +882,10 @@ export const DEFAULT_BALANCE_CONFIG = {
   durabilityMultiplier: 1.0,
   weaponDamageMultiplier: 1.0,
   armorMitigationScale: 1.0,
-  maxArmorDR: 0.68,          // Max base DR from 50/50 Emerald armor (before Protection)
-  maxTotalDR: 0.85,          // Hard DR cap with Protection IV x4 (never invincible!)
-  protectionPerLevel: 0.03,  // +3% multiplicative reduction per Protection level (max 16 = 48% on remainder)
+  armorDefDRPerPoint: 0.015,  // 1.5% base DR per defense point (30 DEF Emerald = 45% DR; 50 DEF future cap = 75% DR)
+  maxArmorDR: 0.75,           // Max base DR from 50/50 future endgame armor (before Protection)
+  maxTotalDR: 0.85,           // Hard DR cap with Protection enchantments (never invincible!)
+  protectionPerLevel: 0.0125, // +1.25% additive DR per Protection EPF (+20% at Prot IV x4 = EPF 16)
   armorMaxPoints: MAX_ARMOR_POINTS,
   cactusDamage: 2.0,
   cactusCooldown: 0.6,
@@ -892,26 +893,36 @@ export const DEFAULT_BALANCE_CONFIG = {
   godMode: false,
   infiniteDurability: false,
   showFloatingDamage: false,
+  // Authentic MC piece defense hierarchy (Chest > Legs > Helm >= Boots) & 11:16:15:13 durability ratio
+  // Emerald capped at 30/50 DEF leaving 31-50 DEF for future endgame tiers
   armorTiers: {
-    leather: { totalDef: 10, slots: [2, 4, 3, 1], toughnessPerPiece: 0.0, dur: [55, 80, 75, 65] },
-    gold:    { totalDef: 20, slots: [4, 8, 6, 2], toughnessPerPiece: 0.5, dur: [85, 120, 110, 95] },
-    iron:    { totalDef: 30, slots: [6, 12, 9, 3], toughnessPerPiece: 1.0, dur: [165, 240, 225, 195] },
-    diamond: { totalDef: 40, slots: [8, 16, 12, 4], toughnessPerPiece: 2.0, dur: [330, 480, 450, 390] },
-    emerald: { totalDef: 50, slots: [10, 20, 15, 5], toughnessPerPiece: 3.0, dur: [520, 760, 700, 600] },
+    leather: { totalDef: 10, slots: [2, 4, 3, 1],  toughnessPerPiece: 0.00, dur: [22, 32, 30, 26] },
+    gold:    { totalDef: 15, slots: [3, 6, 4, 2],  toughnessPerPiece: 0.25, dur: [28, 40, 38, 32] },
+    iron:    { totalDef: 20, slots: [3, 8, 6, 3],  toughnessPerPiece: 0.50, dur: [44, 64, 60, 52] },
+    diamond: { totalDef: 25, slots: [4, 10, 7, 4], toughnessPerPiece: 1.00, dur: [72, 104, 98, 84] },
+    emerald: { totalDef: 30, slots: [5, 12, 8, 5], toughnessPerPiece: 1.50, dur: [110, 160, 150, 130] },
   },
+  // Tighter progression (Pick 1.2x > Sword 1.1x > Axe 1.0x > Shovel 0.9x > Hoe 0.8x) [Pick, Axe, Shovel, Sword, Hoe]
   toolTiers: {
-    wood:    { speed: 2.0, dur: [45, 42, 40, 45, 40], dmg: [2.5, 4.0, 2.0, 4.5, 2.0] },
-    stone:   { speed: 4.0, dur: [95, 90, 85, 95, 85], dmg: [3.5, 5.0, 2.5, 5.5, 2.5] },
-    gold:    { speed: 12.0, dur: [65, 60, 55, 65, 55], dmg: [3.0, 4.5, 2.5, 5.0, 2.5] },
-    iron:    { speed: 6.0, dur: [180, 170, 160, 180, 160], dmg: [4.5, 6.5, 3.5, 7.0, 3.5] },
-    diamond: { speed: 8.5, dur: [420, 400, 380, 420, 380], dmg: [5.5, 8.0, 4.0, 9.0, 4.0] },
-    emerald: { speed: 11.0, dur: [720, 680, 650, 720, 650], dmg: [6.5, 9.5, 5.0, 11.0, 5.0] },
+    wood:    { speed: 2.5, dur: [12, 10, 9, 11, 8],       dmg: [2.5, 3.5, 2.0, 4.0, 1.5] },
+    stone:   { speed: 3.8, dur: [24, 20, 18, 22, 16],     dmg: [3.0, 4.5, 2.5, 5.0, 2.0] },
+    gold:    { speed: 9.5, dur: [10, 8, 7, 9, 6],         dmg: [2.5, 4.0, 2.0, 4.5, 1.5] },
+    iron:    { speed: 5.2, dur: [36, 30, 27, 33, 24],     dmg: [3.5, 5.5, 3.0, 6.0, 2.0] },
+    diamond: { speed: 6.8, dur: [60, 50, 45, 55, 40],     dmg: [4.5, 6.5, 3.5, 7.0, 2.5] },
+    emerald: { speed: 8.2, dur: [120, 100, 90, 110, 80],  dmg: [5.0, 7.5, 4.0, 8.0, 3.0] },
   },
   shieldTiers: {
-    wood:    { dur: 90, power: 5, baseBlock: 0.72 },
-    iron:    { dur: 180, power: 8, baseBlock: 0.85 },
-    diamond: { dur: 360, power: 12, baseBlock: 0.94 },
-    emerald: { dur: 600, power: 18, baseBlock: 1.0 },
+    wood:    { dur: 25,  power: 5,  baseBlock: 0.70 },
+    iron:    { dur: 50,  power: 7,  baseBlock: 0.80 },
+    diamond: { dur: 80,  power: 9,  baseBlock: 0.88 },
+    emerald: { dur: 130, power: 11, baseBlock: 0.95 },
+  },
+  utilityTiers: {
+    bow:           { dur: 45, dmg: 6.0 },
+    crossbow:      { dur: 65, dmg: 7.5 },
+    shears:        { dur: 35 },
+    flintAndSteel: { dur: 20 },
+    oreScanner:    { dur: 40 },
   },
 };
 
@@ -935,24 +946,24 @@ export function getItemEffectiveDamage(defOrId) {
 }
 
 // Update Ore Scanner durability to match balanced progression
-ITEMS[ITEM.ORE_SCANNER].maxDurability = 96;
+ITEMS[ITEM.ORE_SCANNER].maxDurability = DEFAULT_BALANCE_CONFIG.utilityTiers.oreScanner.dur;
 
 // Combat, Utility, Ranged Weapons, Shield & Enchanting Items
 defItem(ITEM.FLINT, 'Flint', { icon: 'flint', color: '#4c525e', accent: '#232730', category: 'materials' });
 defItem(ITEM.FLINT_AND_STEEL, 'Flint and Steel', {
-  toolType: 'flint_steel', special: 'flint_steel', durability: 48,
+  toolType: 'flint_steel', special: 'flint_steel', durability: DEFAULT_BALANCE_CONFIG.utilityTiers.flintAndSteel.dur,
   icon: 'flint_steel', color: '#dfe6ee', accent: '#ff8a2b', category: 'tools',
 });
 defItem(ITEM.SHEARS, 'Iron Shears', {
-  toolType: 'shears', tier: 3, speed: 6.0, durability: 120,
+  toolType: 'shears', tier: 3, speed: 6.0, durability: DEFAULT_BALANCE_CONFIG.utilityTiers.shears.dur,
   icon: 'shears', color: '#e4ebf2', accent: '#b83c32', category: 'tools',
 });
 defItem(ITEM.BOW, 'Recurve Bow', {
-  toolType: 'bow', durability: 140, damage: 7.5,
+  toolType: 'bow', durability: DEFAULT_BALANCE_CONFIG.utilityTiers.bow.dur, damage: DEFAULT_BALANCE_CONFIG.utilityTiers.bow.dmg,
   icon: 'bow', color: '#9c6838', accent: '#eef2f6', category: 'tools',
 });
 defItem(ITEM.CROSSBOW, 'Heavy Crossbow', {
-  toolType: 'crossbow', durability: 180, damage: 9.5,
+  toolType: 'crossbow', durability: DEFAULT_BALANCE_CONFIG.utilityTiers.crossbow.dur, damage: DEFAULT_BALANCE_CONFIG.utilityTiers.crossbow.dmg,
   icon: 'crossbow', color: '#8a582e', accent: '#cfd8e3', category: 'tools',
 });
 defItem(ITEM.ARROW, 'Arrow', { icon: 'arrow', color: '#c48d52', accent: '#e4ebf2', category: 'tools' });
@@ -1035,7 +1046,7 @@ for (const t of toolTiers) {
   }
 }
 
-// Proportional 5-Tier Armor Sets on 0..50 Scale (Equal +10 jumps: 10/20/30/40/50; exact 20%/40%/30%/10% slot ratio!)
+// Proportional 5-Tier Armor Sets on 0..50 Scale (10/15/20/25/30 DEF leaving 31-50 for future tiers; MC 11:16:15:13 durability ratio!)
 const armorTiers = [
   { prefix: 'Leather', tierKey: 'leather', ids: [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], color: '#a86438', accent: '#6b3b1c' },
   { prefix: 'Gold', tierKey: 'gold', ids: [ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_LEGGINGS, ITEM.GOLD_BOOTS], color: '#ffd954', accent: '#c98817' },
