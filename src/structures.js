@@ -3,9 +3,16 @@
 // Complete Biome Landmarks, Aligned Doorways & Villager-Only Safe House Zones
 // ============================================================================
 
-import { B, ITEM, ENCHANT_LIST, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT, isSolidBlock, getDef, getEffectiveMaxDurability } from './constants.js';
+import {
+  B, ITEM, ENCHANT_LIST, SEA_LEVEL, CHUNK_SIZE, CHUNK_HEIGHT,
+  isSolidBlock, isOpaqueBlock, getDef, getEffectiveMaxDurability,
+  rollWeightedEnchantBook, packBedMeta,
+} from './constants.js';
 import { hashCoords, mulberry32 } from './noise.js';
 import { BIOME } from './biomes.js';
+
+// Bed facing offsets matching world.js BED_DIRS (0=N -Z, 1=E +X, 2=S +Z, 3=W -X)
+const STRUCT_BED_DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
 export const STRUCT_TYPE = {
   VILLAGE: 'Frontier Village',
@@ -38,22 +45,22 @@ export const STRUCT_TYPE = {
 
 // Metadata for Exploration Atlas markers, compass discovery & Dev teleport
 export const STRUCT_META = {
-  [STRUCT_TYPE.VILLAGE]:          { color: '#4ade80', category: 'village',  subtitle: 'Living Procedural Village — Trade with Villagers & Harvest Crops!' },
+  [STRUCT_TYPE.VILLAGE]:          { color: '#4ade80', category: 'village',  subtitle: 'Living Procedural Village — 13 Professions, Blacksmith Forge & Individualized Trades!' },
   [STRUCT_TYPE.DESERT_VILLAGE]:   { color: '#4ade80', category: 'village',  subtitle: 'Sandstone Oasis Village — Trade with Villagers & Restock!' },
   [STRUCT_TYPE.WITCH_HUT]:        { color: '#c084fc', category: 'landmark', subtitle: 'Elevated Swamp Witch Hut — Cauldron, Workbench & Alchemy Cache!' },
-  [STRUCT_TYPE.MINESHAFT]:        { color: '#38bdf8', category: 'mine',     subtitle: 'Branching Mineshaft — 4-Block Arches, Ravine Bridges & Enchanted Book Library!' },
+  [STRUCT_TYPE.MINESHAFT]:        { color: '#38bdf8', category: 'mine',     subtitle: 'Branching Mineshaft — 4-Block Arches, Cave Spiders & Enchanted Book Library!' },
   [STRUCT_TYPE.SURFACE_MINE]:     { color: '#38bdf8', category: 'mine',     subtitle: 'Ravine-Exposed Mineshaft Complex — Rich Veins & Hidden Library!' },
   [STRUCT_TYPE.RAVINE]:           { color: '#0ea5e9', category: 'mine',     subtitle: 'Geological Canyon Ravine — Exposed Ores, Waterfalls & Mineshaft Bridges!' },
   [STRUCT_TYPE.BADLANDS_MINE]:    { color: '#f59e0b', category: 'mine',     subtitle: 'Badlands Surface Mineshaft — Dark-Wood Rails, Gold Veins & Terracotta Spires!' },
-  [STRUCT_TYPE.PYRAMID]:          { color: '#fbbf24', category: 'landmark', subtitle: 'Desert Pyramid — Beware the Pressure-Plate TNT Trap Guarding 4 Treasure Chests!' },
+  [STRUCT_TYPE.PYRAMID]:          { color: '#fbbf24', category: 'landmark', subtitle: 'Desert Pyramid — Beware the Pressure-Plate 9-TNT Trap Guarding 4 Treasure Chests!' },
   [STRUCT_TYPE.DESERT_WELL]:      { color: '#fde047', category: 'landmark', subtitle: 'Ancient Desert Well — Cool Spring Water & Buried Relic Cache!' },
   [STRUCT_TYPE.PILLAGER_OUTPOST]: { color: '#ef4444', category: 'landmark', subtitle: 'Pillager Outpost — Watchtower, Tents, Cage & Raid Loot!' },
   [STRUCT_TYPE.JUNGLE_TEMPLE]:    { color: '#22c55e', category: 'landmark', subtitle: 'Jungle Temple — Solve the Hidden Lever Puzzle to Unlock the Vault!' },
   [STRUCT_TYPE.IGLOO]:            { color: '#e0f2fe', category: 'landmark', subtitle: 'Snowy Alpine Igloo — Check Under the Red Carpet for a Secret Basement Lab!' },
-  [STRUCT_TYPE.WOODLAND_MANSION]: { color: '#a855f7', category: 'landmark', subtitle: 'Woodland Mansion — Multi-Room Manor with Grand Hall, Library & Rare Loot!' },
+  [STRUCT_TYPE.WOODLAND_MANSION]: { color: '#a855f7', category: 'landmark', subtitle: 'Woodland Mansion — 3-Story Illager Manor Guarded by Vindicators & Evokers!' },
   [STRUCT_TYPE.TRAIL_RUINS]:      { color: '#fb923c', category: 'landmark', subtitle: 'Partially Buried Trail Ruins — Excavate Ancient Terracotta & Treasure!' },
   [STRUCT_TYPE.PAGODA]:           { color: '#f472b6', category: 'landmark', subtitle: 'Cherry Hilltop Shrine — Blossom Petals, Bee Nests & Sacred Offerings!' },
-  [STRUCT_TYPE.OCEAN_MONUMENT]:   { color: '#2dd4bf', category: 'ocean',    subtitle: 'Underwater Ocean Monument — Prismarine Halls, Sponges & Gold Core!' },
+  [STRUCT_TYPE.OCEAN_MONUMENT]:   { color: '#2dd4bf', category: 'ocean',    subtitle: 'Underwater Ocean Monument — 3 Elder Guardians, Prismarine Halls, Wet Sponges & 8 Gold Blocks!' },
   [STRUCT_TYPE.SHIPWRECK]:        { color: '#d97706', category: 'ocean',    subtitle: 'Sunken Shipwreck — Explore the Hull & Captain Cabin for Buried Chests!' },
   [STRUCT_TYPE.SUNKEN_RUIN]:      { color: '#06b6d4', category: 'ocean',    subtitle: 'Weathered Ocean Ruins — Submerged Relics & Prismarine Stonework!' },
   [STRUCT_TYPE.RUINED_PORTAL]:    { color: '#f97316', category: 'landmark', subtitle: 'Ruined Obsidian Portal — Netherrack, Gold Block & Ancient Chest!' },
@@ -68,8 +75,7 @@ export const STRUCT_META = {
 const REGION_CHUNKS = 5;        // 1 structure opportunity per 5x5 chunk region (80x80 blocks)
 const RAVINE_REGION_CHUNKS = 6; // 1 geological ravine opportunity per 6x6 chunk region (96x96 blocks)
 
-// Generate curated exploration loot for structure chests
-// STRICT RULE: All 13 types of Enchanted Books drop EXCLUSIVELY in STRUCT_TYPE.MINESHAFT_LIBRARY chests!
+// Generate curated exploration loot for structure & profession-matched village chests
 export function generateLootForStructure(seed, wx, wy, wz, type) {
   const rand = mulberry32((seed ^ (wx * 73856093) ^ (wy * 19349663) ^ (wz * 83492791)) >>> 0);
   const slots = new Array(27).fill(null);
@@ -88,34 +94,130 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     }
   };
   const addItem = (id, count) => {
-    if (count <= 0) return;
+    if (!id || count <= 0) return;
     const stack = { id, count };
     const maxD = getEffectiveMaxDurability(getDef(id));
     if (maxD > 0) stack.durability = maxD;
     addStack(stack);
   };
+  const addWeightedBook = () => {
+    const rolled = rollWeightedEnchantBook(rand, true);
+    if (rolled) addStack(rolled);
+  };
 
   if (type === STRUCT_TYPE.MINESHAFT_LIBRARY) {
-    // EXCLUSIVE SOURCE OF ALL 13 ENCHANTMENT BOOKS!
-    const pool = ENCHANT_LIST.slice();
-    const bookCount = 3;
-    for (let b = 0; b < bookCount && pool.length > 0; b++) {
-      const pickIdx = (rand() * pool.length) | 0;
-      const ench = pool.splice(pickIdx, 1)[0];
-      const lvl = ench.maxLevel === 1 ? 1 : (1 + ((rand() * ench.maxLevel) | 0));
-      addStack({
-        id: ITEM.ENCHANTED_BOOK,
-        count: 1,
-        enchants: { [ench.id]: lvl },
-      });
-    }
+    // Mineshaft Libraries: weighted Enchanted Books from ALL 35 enchants (high-tier & Treasure rarer) + XP Bottles + Lapis!
+    const bookCount = 2 + ((rand() * 2) | 0);
+    for (let b = 0; b < bookCount; b++) addWeightedBook();
     addItem(ITEM.XP_BOTTLE, 3 + ((rand() * 4) | 0));
     addItem(ITEM.BOOK, 3 + ((rand() * 4) | 0));
     addItem(ITEM.LAPIS, 6 + ((rand() * 8) | 0));
-    addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
+    addItem(ITEM.PAPER, 4 + ((rand() * 6) | 0));
+    addItem(ITEM.EMERALD, 1 + ((rand() * 3) | 0));
     addItem(B.TORCH, 8 + ((rand() * 8) | 0));
     addItem(ITEM.BREAD, 2 + ((rand() * 3) | 0));
-    if (rand() > 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    if (rand() > 0.55) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    return slots;
+  }
+
+  // Profession-Specific Village House Chest Loot (all 13 professions!)
+  if (typeof type === 'string' && type.startsWith('village:')) {
+    const prof = type.slice(8);
+    if (prof === 'weaponsmith') {
+      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, very low Diamond/Emerald (never free Emerald gear!)
+      addItem(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
+      addItem(ITEM.COAL, 4 + ((rand() * 6) | 0));
+      addItem(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.APPLE, 1 + ((rand() * 3) | 0));
+      if (rand() < 0.55) addItem(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
+      if (rand() < 0.30) addItem(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.32) addItem(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
+      if (rand() < 0.14) addItem(ITEM.DIAMOND, 1);
+      if (rand() < 0.18) addItem(ITEM.EMERALD, 1);
+    } else if (prof === 'armorer') {
+      addItem(ITEM.COAL, 4 + ((rand() * 6) | 0));
+      addItem(ITEM.IRON_INGOT, 2 + ((rand() * 4) | 0));
+      addItem(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
+      if (rand() < 0.35) addItem(ITEM.BREAD, 2);
+      if (rand() < 0.22) addItem(ITEM.EMERALD, 1);
+    } else if (prof === 'librarian') {
+      addItem(ITEM.PAPER, 6 + ((rand() * 8) | 0));
+      addItem(ITEM.BOOK, 2 + ((rand() * 4) | 0));
+      addItem(B.GLASS, 2 + ((rand() * 4) | 0));
+      if (rand() < 0.42) addWeightedBook();
+      if (rand() < 0.30) addItem(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
+    } else if (prof === 'toolsmith') {
+      addItem(ITEM.COAL, 3 + ((rand() * 5) | 0));
+      addItem(ITEM.STICK, 4 + ((rand() * 6) | 0));
+      addItem(ITEM.IRON_INGOT, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.FLINT, 2 + ((rand() * 4) | 0));
+      addItem(pick([ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.IRON_SHOVEL, ITEM.IRON_PICKAXE]), 1);
+    } else if (prof === 'cleric') {
+      addItem(ITEM.REDSTONE, 4 + ((rand() * 6) | 0));
+      addItem(ITEM.LAPIS, 4 + ((rand() * 6) | 0));
+      addItem(ITEM.GLOW_DUST, 2 + ((rand() * 4) | 0));
+      addItem(ITEM.GLASS_BOTTLE, 3 + ((rand() * 3) | 0));
+      if (rand() < 0.35) addItem(ITEM.XP_BOTTLE, 1 + ((rand() * 2) | 0));
+      if (rand() < 0.28) addItem(ITEM.GOLD_INGOT, 1 + ((rand() * 2) | 0));
+    } else if (prof === 'farmer') {
+      addItem(ITEM.WHEAT, 5 + ((rand() * 6) | 0));
+      addItem(ITEM.BREAD, 2 + ((rand() * 4) | 0));
+      addItem(ITEM.CARROT, 3 + ((rand() * 5) | 0));
+      addItem(ITEM.POTATO, 3 + ((rand() * 5) | 0));
+      addItem(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
+      addItem(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.WOOD_HOE, 1);
+    } else if (prof === 'fletcher') {
+      addItem(ITEM.STICK, 6 + ((rand() * 8) | 0));
+      addItem(ITEM.FLINT, 3 + ((rand() * 5) | 0));
+      addItem(ITEM.FEATHER, 4 + ((rand() * 6) | 0));
+      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
+      addItem(ITEM.ARROW, 6 + ((rand() * 10) | 0));
+      if (rand() < 0.38) addItem(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
+    } else if (prof === 'butcher') {
+      addItem(ITEM.COAL, 4 + ((rand() * 5) | 0));
+      addItem(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
+      addItem(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.STEAK, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.LEATHER, 2 + ((rand() * 3) | 0));
+    } else if (prof === 'fisherman') {
+      addItem(ITEM.FISHING_ROD, 1);
+      addItem(ITEM.RAW_FISH, 3 + ((rand() * 4) | 0));
+      addItem(ITEM.COOKED_FISH, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
+      addItem(ITEM.COAL, 3 + ((rand() * 4) | 0));
+      addItem(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+      if (rand() < 0.45) addItem(ITEM.BUCKET, 1);
+    } else if (prof === 'cartographer') {
+      addItem(ITEM.PAPER, 6 + ((rand() * 8) | 0));
+      addItem(ITEM.COMPASS, 1);
+      addItem(B.GLASS, 3 + ((rand() * 4) | 0));
+      addItem(ITEM.STICK, 4 + ((rand() * 5) | 0));
+      addItem(ITEM.BREAD, 2);
+    } else if (prof === 'leatherworker') {
+      addItem(ITEM.LEATHER, 4 + ((rand() * 5) | 0));
+      addItem(ITEM.STRING, 2 + ((rand() * 4) | 0));
+      addItem(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]), 1);
+      addItem(ITEM.WATER_BUCKET, 1);
+    } else if (prof === 'mason') {
+      addItem(B.COBBLESTONE, 12 + ((rand() * 12) | 0));
+      addItem(B.STONE_BRICKS, 8 + ((rand() * 8) | 0));
+      addItem(ITEM.CLAY_BALL, 6 + ((rand() * 8) | 0));
+      addItem(ITEM.BRICK, 4 + ((rand() * 6) | 0));
+      addItem(B.TERRACOTTA, 6 + ((rand() * 6) | 0));
+      addItem(ITEM.COAL, 3 + ((rand() * 4) | 0));
+    } else if (prof === 'shepherd') {
+      addItem(B.WOOL_WHITE, 4 + ((rand() * 6) | 0));
+      addItem(pick([B.WOOL_RED, B.WOOL_PINK, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN]), 3 + ((rand() * 4) | 0));
+      addItem(ITEM.SHEARS, 1);
+      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
+      if (rand() < 0.38) addItem(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
+    } else {
+      addItem(ITEM.BREAD, 3 + ((rand() * 4) | 0));
+      addItem(ITEM.APPLE, 2 + ((rand() * 3) | 0));
+      addItem(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
+      addItem(B.TORCH, 4 + ((rand() * 6) | 0));
+    }
     return slots;
   }
 
@@ -126,15 +228,10 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
   if (type === STRUCT_TYPE.VILLAGE || type === STRUCT_TYPE.DESERT_VILLAGE) {
     addItem(ITEM.CARROT, 4 + ((rand() * 6) | 0));
     addItem(ITEM.POTATO, 4 + ((rand() * 6) | 0));
-    addItem(ITEM.BEETROOT, 3 + ((rand() * 5) | 0));
-    addItem(ITEM.RICE, 4 + ((rand() * 6) | 0));
     addItem(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
-    addItem(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
-    addItem(ITEM.EMERALD, 3 + ((rand() * 5) | 0));
-    addItem(pick([ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
-    addItem(pick([ITEM.IRON_PICKAXE, ITEM.IRON_SWORD, ITEM.STONE_AXE, ITEM.IRON_HOE]), 1);
-    addItem(ITEM.IRON_INGOT, 4 + ((rand() * 5) | 0));
-    addItem(ITEM.GLASS_BOTTLE, 3);
+    addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
+    addItem(pick([ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
+    addItem(ITEM.IRON_INGOT, 2 + ((rand() * 4) | 0));
   } else if (type === STRUCT_TYPE.WITCH_HUT) {
     addItem(ITEM.GLASS_BOTTLE, 6 + ((rand() * 4) | 0));
     addItem(ITEM.SWAMP_WART_ITEM, 5 + ((rand() * 5) | 0));
@@ -156,22 +253,29 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.FLINT, 3 + ((rand() * 4) | 0));
     addItem(ITEM.ARROW, 6 + ((rand() * 10) | 0));
     addItem(pick([ITEM.IRON_PICKAXE, ITEM.GOLD_PICKAXE, ITEM.STONE_PICKAXE]), 1);
-    addItem(pick([ITEM.IRON_HELMET, ITEM.IRON_LEGGINGS, ITEM.IRON_SWORD]), 1);
     addItem(B.RAIL, 16 + ((rand() * 16) | 0));
     addItem(ITEM.REDSTONE, 8 + ((rand() * 8) | 0));
     addItem(ITEM.LAPIS, 8 + ((rand() * 8) | 0));
     addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
-    addItem(type === STRUCT_TYPE.BADLANDS_MINE ? ITEM.GOLD_INGOT : ITEM.IRON_INGOT, 8 + ((rand() * 8) | 0));
+    addItem(type === STRUCT_TYPE.BADLANDS_MINE ? ITEM.GOLD_INGOT : ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
-    if (rand() > 0.42) addItem(ITEM.DIAMOND, 1 + ((rand() * 3) | 0));
+    if (rand() > 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    if (rand() < 0.35) addWeightedBook();
     if (rand() < 0.32) addItem(ITEM.SADDLE, 1);
   } else if (type === STRUCT_TYPE.PYRAMID) {
-    addItem(ITEM.GOLD_INGOT, 8 + ((rand() * 8) | 0));
-    addItem(pick([ITEM.GOLD_HELMET, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_BOOTS]), 1);
-    addItem(ITEM.DIAMOND, 2 + ((rand() * 3) | 0));
-    addItem(ITEM.EMERALD, 2 + ((rand() * 4) | 0));
+    // Authentic Desert Pyramid 4-Chest Balanced Loot Pool!
     addItem(ITEM.BONE, 4 + ((rand() * 6) | 0));
-    addItem(ITEM.GUNPOWDER, 4 + ((rand() * 6) | 0));
+    addItem(ITEM.ROTTEN_FLESH, 3 + ((rand() * 5) | 0));
+    addItem(ITEM.GUNPOWDER, 3 + ((rand() * 6) | 0));
+    addItem(B.SAND, 4 + ((rand() * 8) | 0));
+    addItem(ITEM.STRING, 2 + ((rand() * 5) | 0));
+    if (rand() < 0.70) addItem(ITEM.IRON_INGOT, 2 + ((rand() * 5) | 0));
+    if (rand() < 0.65) addItem(ITEM.GOLD_INGOT, 2 + ((rand() * 6) | 0));
+    if (rand() < 0.50) addItem(ITEM.EMERALD, 1 + ((rand() * 3) | 0));
+    if (rand() < 0.42) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    if (rand() < 0.40) addItem(ITEM.GOLDEN_APPLE, 1);
+    if (rand() < 0.08) addItem(ITEM.ENCHANTED_GOLDEN_APPLE, 1);
+    if (rand() < 0.52) addWeightedBook();
     if (rand() < 0.35) addItem(ITEM.SADDLE, 1);
   } else if (type === STRUCT_TYPE.DESERT_WELL) {
     addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
@@ -195,19 +299,23 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(pick([ITEM.IRON_SWORD, ITEM.BOW, ITEM.DIAMOND_BOOTS]), 1);
   } else if (type === STRUCT_TYPE.IGLOO) {
     addItem(ITEM.GOLDEN_CARROT, 3 + ((rand() * 3) | 0));
+    addItem(ITEM.GOLDEN_APPLE, 1);
     addItem(ITEM.POTION_HEAL, 1);
-    addItem(ITEM.POTION_REGEN, 1);
     addItem(ITEM.GOLD_INGOT, 5 + ((rand() * 5) | 0));
     addItem(ITEM.COAL, 8 + ((rand() * 6) | 0));
     addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
   } else if (type === STRUCT_TYPE.WOODLAND_MANSION) {
-    addItem(ITEM.DIAMOND_CHESTPLATE, 1);
-    addItem(pick([ITEM.DIAMOND_AXE, ITEM.DIAMOND_SWORD, ITEM.EMERALD_HELMET]), 1);
-    addItem(ITEM.EMERALD, 5 + ((rand() * 6) | 0));
-    addItem(ITEM.GOLD_INGOT, 8 + ((rand() * 6) | 0));
-    addItem(ITEM.XP_BOTTLE, 4 + ((rand() * 4) | 0));
-    addItem(ITEM.BOOK, 6);
-    addItem(ITEM.STEAK, 6);
+    addItem(pick([ITEM.DIAMOND_CHESTPLATE, ITEM.DIAMOND_HOE, ITEM.IRON_CHESTPLATE]), 1);
+    addItem(pick([ITEM.IRON_AXE, ITEM.DIAMOND_AXE, ITEM.DIAMOND_SWORD]), 1);
+    addItem(ITEM.EMERALD, 3 + ((rand() * 5) | 0));
+    addItem(ITEM.GOLD_INGOT, 5 + ((rand() * 6) | 0));
+    addItem(ITEM.GOLDEN_APPLE, 1 + ((rand() * 2) | 0));
+    if (rand() < 0.12) addItem(ITEM.ENCHANTED_GOLDEN_APPLE, 1);
+    addWeightedBook();
+    if (rand() < 0.55) addWeightedBook();
+    addItem(ITEM.XP_BOTTLE, 3 + ((rand() * 4) | 0));
+    addItem(ITEM.BOOK, 4 + ((rand() * 4) | 0));
+    addItem(ITEM.STEAK, 4 + ((rand() * 4) | 0));
   } else if (type === STRUCT_TYPE.TRAIL_RUINS) {
     addItem(ITEM.EMERALD, 3 + ((rand() * 4) | 0));
     addItem(ITEM.GOLD_INGOT, 4 + ((rand() * 5) | 0));
@@ -225,12 +333,14 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.DIAMOND, 2);
     addItem(ITEM.RICE_BOWL, 4);
   } else if (type === STRUCT_TYPE.OCEAN_MONUMENT) {
-    addItem(B.SEA_LANTERN, 8);
-    addItem(B.PRISMARINE, 32);
-    addItem(B.SPONGE, 8);
-    addItem(ITEM.DIAMOND, 4 + ((rand() * 4) | 0));
-    addItem(ITEM.GOLD_INGOT, 12 + ((rand() * 8) | 0));
+    addItem(B.SEA_LANTERN, 6);
+    addItem(B.PRISMARINE, 24);
+    addItem(B.WET_SPONGE, 4);
+    addItem(ITEM.PRISMARINE_SHARD, 8 + ((rand() * 8) | 0));
+    addItem(ITEM.PRISMARINE_CRYSTALS, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.DIAMOND, 2 + ((rand() * 3) | 0));
     addItem(ITEM.POTION_WATER_BREATH, 2);
+    if (rand() < 0.65) addWeightedBook();
   } else if (type === STRUCT_TYPE.SHIPWRECK) {
     addItem(ITEM.GOLD_INGOT, 6 + ((rand() * 8) | 0));
     addItem(ITEM.IRON_INGOT, 8 + ((rand() * 8) | 0));
@@ -240,28 +350,28 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.BOAT, 1);
     addItem(ITEM.POTION_WATER_BREATH, 1);
   } else if (type === STRUCT_TYPE.SUNKEN_RUIN) {
-    addItem(B.SEA_LANTERN, 6);
-    addItem(B.PRISMARINE, 24);
-    addItem(B.SPONGE, 4);
-    addItem(ITEM.DIAMOND, 2 + ((rand() * 2) | 0));
-    addItem(ITEM.GOLD_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(B.SEA_LANTERN, 4);
+    addItem(B.PRISMARINE, 16);
+    addItem(ITEM.FISHING_ROD, 1);
+    addItem(ITEM.GOLD_INGOT, 4 + ((rand() * 5) | 0));
     addItem(ITEM.POTION_WATER_BREATH, 1);
   } else if (type === STRUCT_TYPE.RUINED_PORTAL) {
     addItem(B.OBSIDIAN, 4 + ((rand() * 4) | 0));
     addItem(ITEM.FLINT_AND_STEEL, 1);
-    addItem(ITEM.GOLD_INGOT, 6 + ((rand() * 6) | 0));
+    addItem(ITEM.GOLD_INGOT, 5 + ((rand() * 6) | 0));
     addItem(pick([ITEM.GOLD_SWORD, ITEM.GOLD_PICKAXE, ITEM.GOLD_CHESTPLATE, ITEM.GOLD_HELMET]), 1);
+    addItem(ITEM.GOLDEN_APPLE, 1);
     addItem(ITEM.MAGMA_EMBER, 4);
-    addItem(ITEM.GOLDEN_CARROT, 3);
   } else if (type === STRUCT_TYPE.DUNGEON) {
-    addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
-    addItem(ITEM.GOLD_INGOT, 4 + ((rand() * 4) | 0));
+    addItem(ITEM.IRON_INGOT, 5 + ((rand() * 5) | 0));
+    addItem(ITEM.GOLD_INGOT, 3 + ((rand() * 4) | 0));
     addItem(ITEM.REDSTONE, 6 + ((rand() * 6) | 0));
     addItem(ITEM.GUNPOWDER, 4 + ((rand() * 6) | 0));
     addItem(ITEM.STRING, 4 + ((rand() * 6) | 0));
     addItem(ITEM.BONE, 4 + ((rand() * 6) | 0));
-    addItem(ITEM.SADDLE, rand() < 0.45 ? 1 : 0);
-    if (rand() < 0.45) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    if (rand() < 0.45) addItem(ITEM.SADDLE, 1);
+    if (rand() < 0.45) addWeightedBook();
+    if (rand() < 0.35) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
   } else if (type === STRUCT_TYPE.CABIN) {
     addItem(ITEM.STONE_PICKAXE, 1);
     addItem(ITEM.STONE_AXE, 1);
@@ -276,8 +386,7 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(ITEM.IRON_CHESTPLATE, 1);
     addItem(ITEM.IRON_INGOT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.ARROW, 10 + ((rand() * 8) | 0));
-    addItem(ITEM.EXCAVATOR_CHARGE, 3);
-    addItem(B.TNT, 3);
+    addItem(B.TNT, 2);
     addItem(B.LANTERN, 4);
   } else if (type === STRUCT_TYPE.CRYSTAL_VAULT) {
     addItem(ITEM.DIAMOND_PICKAXE, 1);
@@ -370,6 +479,71 @@ export class StructureManager {
     this.sampler = sampler;
     this.regionCache = new Map();
     this.ravineCache = new Map();
+    this._rareOverrides = new Map();
+    this._initRareLandmarks();
+  }
+
+  // Deterministically place 1-2 rare Woodland Mansions (dense forest >=220m from spawn) and 1-2 rare Ocean Monuments (Deep Ocean <=15) per 2048x2048 map!
+  _initRareLandmarks() {
+    const span = REGION_CHUNKS * CHUNK_SIZE; // 80
+    const mansionCandidates = [];
+    const monumentCandidates = [];
+
+    for (let rz = -11; rz <= 11; rz++) {
+      for (let rx = -11; rx <= 11; rx++) {
+        // Never overwrite curated starter regions near spawn
+        if (Math.abs(rx) <= 1 && Math.abs(rz) <= 1) continue;
+        const ox = Math.floor(hashCoords(this.seed, rx, rz, 101) * (span - 44)) + 22;
+        const oz = Math.floor(hashCoords(this.seed, rx, rz, 202) * (span - 44)) + 22;
+        const wx = rx * span + ox;
+        const wz = rz * span + oz;
+        const dist = Math.hypot(wx, wz);
+        if (dist < 220 || dist > 940) continue;
+
+        const col = this.sampler.sampleColumn(wx, wz);
+        const rank = hashCoords(this.seed, rx, rz, 9941);
+        if ((col.biomeId === BIOME.AUTUMN || col.biomeId === BIOME.HIGHLANDS) && col.height >= SEA_LEVEL + 2 && col.height <= 56 && !col.isRiver) {
+          mansionCandidates.push({ rx, rz, wx, wz, y: col.height, biomeId: col.biomeId, rank });
+        } else if (col.biomeId === BIOME.LAGOON && col.height <= 15) {
+          // Verify deep ocean surround (4 samples at +/-18 blocks all underwater) so Monument never touches dry land!
+          const cN = this.sampler.sampleColumn(wx, wz - 18).height;
+          const cS = this.sampler.sampleColumn(wx, wz + 18).height;
+          const cE = this.sampler.sampleColumn(wx + 18, wz).height;
+          const cW = this.sampler.sampleColumn(wx - 18, wz).height;
+          if (cN <= SEA_LEVEL - 8 && cS <= SEA_LEVEL - 8 && cE <= SEA_LEVEL - 8 && cW <= SEA_LEVEL - 8) {
+            monumentCandidates.push({ rx, rz, wx, wz, y: Math.max(9, Math.min(13, col.height)), biomeId: col.biomeId, rank });
+          }
+        }
+      }
+    }
+
+    mansionCandidates.sort((a, b) => a.rank - b.rank);
+    monumentCandidates.sort((a, b) => a.rank - b.rank);
+
+    const pickedMansions = [];
+    for (const c of mansionCandidates) {
+      if (pickedMansions.length >= 2) break;
+      if (pickedMansions.some((p) => Math.hypot(p.wx - c.wx, p.wz - c.wz) < 420)) continue;
+      pickedMansions.push(c);
+      this._rareOverrides.set(`${c.rx},${c.rz}`, {
+        rx: c.rx, rz: c.rz, x: c.wx, y: c.y, z: c.wz,
+        type: STRUCT_TYPE.WOODLAND_MANSION, biomeId: c.biomeId,
+        radius: 26, clearRadius: 24,
+      });
+    }
+
+    const pickedMonuments = [];
+    for (const c of monumentCandidates) {
+      if (pickedMonuments.length >= 2) break;
+      if (pickedMonuments.some((p) => Math.hypot(p.wx - c.wx, p.wz - c.wz) < 420)) continue;
+      if (pickedMansions.some((p) => Math.hypot(p.wx - c.wx, p.wz - c.wz) < 180)) continue;
+      pickedMonuments.push(c);
+      this._rareOverrides.set(`${c.rx},${c.rz}`, {
+        rx: c.rx, rz: c.rz, x: c.wx, y: c.y, z: c.wz,
+        type: STRUCT_TYPE.OCEAN_MONUMENT, biomeId: c.biomeId,
+        radius: 26, clearRadius: 24,
+      });
+    }
   }
 
   _sampleGroundY(wx, wz) {
@@ -681,88 +855,112 @@ export class StructureManager {
   }
 
   // =========================================================================
-  // NON-REPETITIVE PROCEDURAL VILLAGES (Zero Overlap, Entrance-Aligned Floors)
+  // NON-REPETITIVE PROCEDURAL VILLAGES (All 13 Professions, Zero Overlap, Aligned Floors)
   // =========================================================================
   _planVillageLayout(st) {
     if (st.villageLayout) return st.villageLayout;
     const rand = mulberry32((this.seed ^ Math.imul(st.rx, 49157) ^ Math.imul(st.rz, 98317) ^ 0x55a1) >>> 0);
     const isStarter = st.rx === 0 && st.rz === 0;
-    const targetCount = isStarter ? 8 : (3 + ((rand() * 8) | 0)); // 3..10 inclusive!
 
-    // Strictly non-overlapping plots cleanly flanking the crossroads (minimum 2-3 blocks between roof overhangs & roads!)
+    // 16 strictly non-overlapping plots cleanly flanking the crossroads (5+ blocks between every building footprint!)
     const candidatePlots = [
-      { ox: 0,   oz: 0,   doorFace: 's', kindHint: 'central_well', halfW: 2, halfD: 2 },
-      { ox: -10, oz: -9,  doorFace: 's', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: 10,  oz: -9,  doorFace: 's', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: -10, oz: 9,   doorFace: 'n', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: 10,  oz: 9,   doorFace: 'n', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: -10, oz: -20, doorFace: 'e', kindHint: 'farm_plot',    halfW: 4, halfD: 3 },
-      { ox: 10,  oz: -20, doorFace: 'w', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: -10, oz: 20,  doorFace: 'e', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: 10,  oz: 20,  doorFace: 'w', kindHint: null,           halfW: 4, halfD: 3 },
-      { ox: -22, oz: -9,  doorFace: 's', kindHint: null,           halfW: 3, halfD: 3 },
-      { ox: 22,  oz: 9,   doorFace: 'n', kindHint: null,           halfW: 3, halfD: 3 },
+      { ox: 0,   oz: 0,   doorFace: 's', halfW: 2, halfD: 2 },
+      // Ring 1 (inner plaza corners)
+      { ox: -11, oz: -10, doorFace: 's', halfW: 5, halfD: 4 },
+      { ox: 11,  oz: -10, doorFace: 's', halfW: 4, halfD: 4 },
+      { ox: -11, oz: 10,  doorFace: 'n', halfW: 4, halfD: 4 },
+      { ox: 11,  oz: 10,  doorFace: 'n', halfW: 4, halfD: 3 },
+      // Ring 2 (N/S main road)
+      { ox: -11, oz: -23, doorFace: 'e', halfW: 4, halfD: 3 },
+      { ox: 11,  oz: -23, doorFace: 'w', halfW: 3, halfD: 3 },
+      { ox: -11, oz: 23,  doorFace: 'e', halfW: 4, halfD: 3 },
+      { ox: 11,  oz: 23,  doorFace: 'w', halfW: 4, halfD: 3 },
+      // Ring 3 (E/W main road)
+      { ox: -25, oz: -10, doorFace: 's', halfW: 4, halfD: 3 },
+      { ox: 25,  oz: -10, doorFace: 's', halfW: 4, halfD: 3 },
+      { ox: -25, oz: 10,  doorFace: 'n', halfW: 4, halfD: 3 },
+      { ox: 25,  oz: 10,  doorFace: 'n', halfW: 4, halfD: 3 },
+      // Ring 4 (outer corners)
+      { ox: -25, oz: -23, doorFace: 's', halfW: 4, halfD: 3 },
+      { ox: 25,  oz: -23, doorFace: 's', halfW: 4, halfD: 3 },
+      { ox: -25, oz: 23,  doorFace: 'n', halfW: 4, halfD: 3 },
+      { ox: 25,  oz: 23,  doorFace: 'n', halfW: 3, halfD: 3 },
     ];
 
-    const buildingPool = [
-      'small_house',
-      'two_story_house',
-      'blacksmith',
-      'farm_plot',
-      'watchtower',
-      'animal_pen',
-      'small_house',
+    const ALL_PROF_BUILDINGS = [
+      { kind: 'blacksmith',       prof: 'weaponsmith',   halfW: 5, halfD: 4, wallH: 4 },
+      { kind: 'library',          prof: 'librarian',     halfW: 4, halfD: 4, wallH: 8 },
+      { kind: 'armorer_forge',    prof: 'armorer',       halfW: 4, halfD: 4, wallH: 5 },
+      { kind: 'butcher_shop',     prof: 'butcher',       halfW: 4, halfD: 3, wallH: 4 },
+      { kind: 'farmer_cottage',   prof: 'farmer',        halfW: 4, halfD: 3, wallH: 4 },
+      { kind: 'temple_tower',     prof: 'cleric',        halfW: 3, halfD: 3, wallH: 9 },
+      { kind: 'tool_workshop',    prof: 'toolsmith',     halfW: 4, halfD: 3, wallH: 4 },
+      { kind: 'archery_shop',     prof: 'fletcher',      halfW: 4, halfD: 3, wallH: 4 },
+      { kind: 'fisherman_dock',   prof: 'fisherman',     halfW: 4, halfD: 3, wallH: 4 },
+      { kind: 'drafting_house',   prof: 'cartographer',  halfW: 4, halfD: 3, wallH: 5 },
+      { kind: 'tannery',          prof: 'leatherworker', halfW: 4, halfD: 3, wallH: 4 },
+      { kind: 'mason_house',      prof: 'mason',         halfW: 4, halfD: 3, wallH: 5 },
+      { kind: 'shepherd_cottage', prof: 'shepherd',      halfW: 4, halfD: 3, wallH: 4 },
     ];
-
-    const outer = candidatePlots.slice(1);
-    for (let i = outer.length - 1; i > 0; i--) {
-      const j = (rand() * (i + 1)) | 0;
-      const tmp = outer[i]; outer[i] = outer[j]; outer[j] = tmp;
-    }
 
     const buildings = [];
     buildings.push({
       ...candidatePlots[0],
+      hx: st.x,
+      hz: st.z,
       kind: 'central_well',
+      prof: null,
       cropIdx: 0,
       floorY: st.y,
       wallH: 4,
+      bedColorIdx: 0,
     });
 
-    const starterKinds = ['blacksmith', 'two_story_house', 'small_house', 'farm_plot', 'watchtower', 'animal_pen', 'farm_plot'];
-    let hasBlacksmith = false;
-    let hasFarm = false;
-
-    for (let i = 0; i < outer.length && buildings.length < targetCount; i++) {
-      const plot = outer[i];
-      let kind;
-      if (isStarter && i < starterKinds.length) {
-        kind = starterKinds[i];
-      } else if (plot.kindHint && !hasFarm && rand() < 0.7) {
-        kind = plot.kindHint;
-      } else {
-        kind = buildingPool[(rand() * buildingPool.length) | 0];
-        if (kind === 'blacksmith' && hasBlacksmith) kind = 'two_story_house';
+    let specList;
+    if (isStarter) {
+      // Starter village showcases ALL 13 distinct profession buildings + Farm Plot + Animal Pen + Residential Cottage!
+      specList = [
+        ...ALL_PROF_BUILDINGS,
+        { kind: 'farm_plot',   prof: null, halfW: 4, halfD: 3, wallH: 2 },
+        { kind: 'animal_pen',  prof: null, halfW: 4, halfD: 3, wallH: 3 },
+        { kind: 'small_house', prof: 'unemployed', halfW: 3, halfD: 3, wallH: 4 },
+      ];
+    } else {
+      // Outer villages: shuffle the 13 professions, pick 4..8 distinct professions + farm + pen + 1..2 cottages!
+      const shuffled = ALL_PROF_BUILDINGS.slice();
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = (rand() * (i + 1)) | 0;
+        const t = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = t;
       }
-      if (kind === 'blacksmith') hasBlacksmith = true;
-      if (kind === 'farm_plot') hasFarm = true;
+      const profCount = 4 + ((rand() * 5) | 0); // 4..8
+      specList = shuffled.slice(0, profCount);
+      specList.push({ kind: 'farm_plot', prof: null, halfW: 4, halfD: 3, wallH: 2 });
+      specList.push({ kind: 'animal_pen', prof: null, halfW: 4, halfD: 3, wallH: 3 });
+      specList.push({ kind: 'small_house', prof: rand() < 0.45 ? 'nitwit' : 'unemployed', halfW: 3, halfD: 3, wallH: 4 });
+      if (rand() < 0.55) specList.push({ kind: 'small_house', prof: 'unemployed', halfW: 3, halfD: 3, wallH: 4 });
+    }
 
-      let halfW = plot.halfW;
-      let halfD = plot.halfD;
-      let wallH = 4;
-      if (kind === 'watchtower') { halfW = 2; halfD = 2; wallH = 10; }
-      else if (kind === 'two_story_house') { halfW = 4; halfD = 3; wallH = 8; }
-      else if (kind === 'animal_pen') { halfW = 4; halfD = 3; wallH = 3; }
-      else if (kind === 'farm_plot') { halfW = 4; halfD = 3; wallH = 2; }
-      else if (kind === 'small_house') { halfW = 3; halfD = 3; wallH = 4; }
-      else if (kind === 'blacksmith') { halfW = 4; halfD = 3; wallH = 4; }
+    const outer = candidatePlots.slice(1);
+    if (!isStarter) {
+      // Keep plot 0 (largest 5x4) if blacksmith is first, shuffle the rest
+      for (let i = outer.length - 1; i > 1; i--) {
+        const j = 1 + ((rand() * i) | 0);
+        const tmp = outer[i]; outer[i] = outer[j]; outer[j] = tmp;
+      }
+    }
 
+    for (let i = 0; i < outer.length && i < specList.length; i++) {
+      const plot = outer[i];
+      const spec = specList[i];
+      const halfW = Math.min(plot.halfW, spec.halfW);
+      const halfD = Math.min(plot.halfD, spec.halfD);
+      const wallH = spec.wallH;
       const hx = st.x + plot.ox;
       const hz = st.z + plot.oz;
       const fv = doorFaceVec(plot.doorFace);
       const doorX = hx + fv.dx * halfW;
       const doorZ = hz + fv.dz * halfD;
-      const floorY = (kind === 'farm_plot' || kind === 'animal_pen')
+      const floorY = (spec.kind === 'farm_plot' || spec.kind === 'animal_pen')
         ? this._sampleGroundY(hx, hz)
         : this.computeAlignedFloorY(hx, hz, doorX, doorZ, fv.dx, fv.dz);
 
@@ -774,16 +972,18 @@ export class StructureManager {
         doorX,
         doorZ,
         doorFace: plot.doorFace,
-        kind,
+        kind: spec.kind,
+        prof: spec.prof,
         halfW,
         halfD,
         wallH,
         floorY,
         cropIdx: (rand() * 4) | 0,
+        bedColorIdx: ((rand() * 7) | 0), // varied authentic bed colors (Red/White/Pink/Blue/Yellow/Green/Black)
       });
     }
 
-    const maxRoad = targetCount >= 7 ? 25 : (targetCount >= 5 ? 21 : 15);
+    const maxRoad = buildings.length >= 10 ? 32 : (buildings.length >= 7 ? 26 : 20);
     const layout = { buildings, roadHalfLen: maxRoad };
     st.villageLayout = layout;
     return layout;
@@ -800,8 +1000,8 @@ export class StructureManager {
     if (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE) {
       const layout = this._planVillageLayout(st);
       for (const bld of layout.buildings) {
-        if (bld.kind === 'small_house' || bld.kind === 'two_story_house' || bld.kind === 'blacksmith' || bld.kind === 'watchtower') {
-          const roofExtra = bld.kind === 'watchtower' ? 3 : (bld.halfD + 4);
+        if (bld.kind !== 'central_well' && bld.kind !== 'farm_plot' && bld.kind !== 'animal_pen') {
+          const roofExtra = bld.kind === 'temple_tower' ? 4 : (bld.halfD + 4);
           zones.push({
             minX: bld.hx - bld.halfW - 1,
             minY: bld.floorY,
@@ -874,16 +1074,23 @@ export class StructureManager {
     const layout = this._planVillageLayout(st);
     const houses = [];
     const pens = [];
-    for (const bld of layout.buildings) {
-      if (bld.kind === 'small_house' || bld.kind === 'two_story_house' || bld.kind === 'blacksmith') {
-        const role = bld.kind === 'blacksmith' ? 'Blacksmith' : (bld.kind === 'two_story_house' ? 'Alchemist' : 'Farmer');
+    const villageKey = `v:${st.rx},${st.rz}`;
+    for (let idx = 0; idx < layout.buildings.length; idx++) {
+      const bld = layout.buildings[idx];
+      if (bld.prof) {
+        const fv = doorFaceVec(bld.doorFace);
         houses.push({
-          x: bld.hx + 0.5,
+          x: bld.hx + fv.dx * (bld.halfW + 1.4) + 0.5,
           y: bld.floorY + 1.0,
-          z: bld.hz + 0.5,
-          role,
-          name: `Village ${role}`,
+          z: bld.hz + fv.dz * (bld.halfD + 1.4) + 0.5,
+          homeX: bld.hx + 0.5,
+          homeY: bld.floorY + 1.0,
+          homeZ: bld.hz + 0.5,
+          professionId: bld.prof,
+          role: bld.prof,
           kind: bld.kind,
+          villageKey,
+          villagerSeed: (this.seed ^ Math.imul(st.rx + 17, 73856093) ^ Math.imul(st.rz + 31, 19349663) ^ Math.imul(idx + 7, 83492791)) >>> 0,
         });
       } else if (bld.kind === 'animal_pen') {
         pens.push({
@@ -895,7 +1102,76 @@ export class StructureManager {
         });
       }
     }
+    // Add 1 roaming Nitwit near the central village well in Starter Village so Nitwit behavior is always testable
+    if (st.rx === 0 && st.rz === 0) {
+      houses.push({
+        x: st.x + 2.5,
+        y: st.y + 1.0,
+        z: st.z + 2.5,
+        homeX: st.x + 0.5,
+        homeY: st.y + 1.0,
+        homeZ: st.z + 0.5,
+        professionId: 'nitwit',
+        role: 'nitwit',
+        kind: 'central_well',
+        villageKey,
+        villagerSeed: (this.seed ^ 0x91827364) >>> 0,
+      });
+    }
     return { houses, pens };
+  }
+
+  // Authentic Woodland Mansion Illager Garrison (~4:1 ratio: 12 Vindicators patrolling halls vs 3 Evokers in upper/sanctum rooms; Vexes summoned dynamically!)
+  getMansionSpawnAnchors(st) {
+    if (!st || st.type !== STRUCT_TYPE.WOODLAND_MANSION) return [];
+    const sy = st.alignedY ?? this.computeAlignedFloorY(st.x, st.z, st.x, st.z + 12, 0, 1);
+    const sx = st.x, sz = st.z;
+    const key = `mansion:${st.rx},${st.rz}`;
+    return [
+      // Ground floor Vindicators (6)
+      { type: 'vindicator', id: `${key}:v1`, x: sx - 9, y: sy + 1, z: sz + 4 },
+      { type: 'vindicator', id: `${key}:v2`, x: sx + 9, y: sy + 1, z: sz + 4 },
+      { type: 'vindicator', id: `${key}:v3`, x: sx - 10, y: sy + 1, z: sz - 5 },
+      { type: 'vindicator', id: `${key}:v4`, x: sx + 10, y: sy + 1, z: sz - 5 },
+      { type: 'vindicator', id: `${key}:v5`, x: sx - 2, y: sy + 1, z: sz + 6 },
+      { type: 'vindicator', id: `${key}:v6`, x: sx + 2, y: sy + 1, z: sz - 4 },
+      // Second floor Vindicators (4)
+      { type: 'vindicator', id: `${key}:v7`, x: sx - 10, y: sy + 6, z: sz + 2 },
+      { type: 'vindicator', id: `${key}:v8`, x: sx + 10, y: sy + 6, z: sz + 2 },
+      { type: 'vindicator', id: `${key}:v9`, x: sx - 8, y: sy + 6, z: sz - 7 },
+      { type: 'vindicator', id: `${key}:v10`, x: sx + 8, y: sy + 6, z: sz - 7 },
+      // Third floor Vindicators (2)
+      { type: 'vindicator', id: `${key}:v11`, x: sx - 7, y: sy + 11, z: sz },
+      { type: 'vindicator', id: `${key}:v12`, x: sx + 7, y: sy + 11, z: sz },
+      // Upper Sanctum & Study Evokers (3 — guaranteed Totem of Undying drop each!)
+      { type: 'evoker', id: `${key}:e1`, x: sx - 11, y: sy + 6, z: sz - 2 },
+      { type: 'evoker', id: `${key}:e2`, x: sx + 11, y: sy + 6, z: sz - 2 },
+      { type: 'evoker', id: `${key}:e3`, x: sx, y: sy + 11, z: sz - 6 },
+    ];
+  }
+
+  // Authentic Ocean Monument Guardians: EXACTLY 3 non-respawning Elder Guardians (Top Penthouse + Left Wing + Right Wing) + Guardian minions!
+  getMonumentSpawnAnchors(st) {
+    if (!st || st.type !== STRUCT_TYPE.OCEAN_MONUMENT) return { elders: [], guardians: [] };
+    const sy = Math.max(9, Math.min(13, st.y));
+    const sx = st.x, sz = st.z;
+    const key = `monument:${st.rx},${st.rz}`;
+    return {
+      elders: [
+        { type: 'elder_guardian', bossId: `${key}:elder_top`,   room: 'top_penthouse', x: sx + 0.5,  y: sy + 14.5, z: sz + 0.5 },
+        { type: 'elder_guardian', bossId: `${key}:elder_left`,  room: 'left_wing',     x: sx - 12.5, y: sy + 6.5,  z: sz + 0.5 },
+        { type: 'elder_guardian', bossId: `${key}:elder_right`, room: 'right_wing',    x: sx + 12.5, y: sy + 6.5,  z: sz + 0.5 },
+      ],
+      guardians: [
+        { type: 'guardian', x: sx + 0.5,  y: sy + 4.5, z: sz + 15.5 },
+        { type: 'guardian', x: sx - 9.5,  y: sy + 5.5, z: sz + 12.5 },
+        { type: 'guardian', x: sx + 9.5,  y: sy + 5.5, z: sz + 12.5 },
+        { type: 'guardian', x: sx - 11.5, y: sy + 5.5, z: sz - 10.5 },
+        { type: 'guardian', x: sx + 11.5, y: sy + 5.5, z: sz - 10.5 },
+        { type: 'guardian', x: sx + 0.5,  y: sy + 11.5, z: sz - 12.5 },
+      ],
+      bounds: { minX: sx - 22, maxX: sx + 22, minY: sy, maxY: SEA_LEVEL, minZ: sz - 22, maxZ: sz + 22 },
+    };
   }
 
   // =========================================================================
@@ -1135,13 +1411,20 @@ export class StructureManager {
     const key = `${rx},${rz}`;
     if (this.regionCache.has(key)) return this.regionCache.get(key);
 
+    // Rare map-wide landmarks (strictly 1-2 Woodland Mansions & 1-2 Ocean Monuments per map!)
+    if (this._rareOverrides && this._rareOverrides.has(key)) {
+      const rareSt = this._rareOverrides.get(key);
+      this.regionCache.set(key, rareSt);
+      return rareSt;
+    }
+
     // Curated starter landmarks around Spawn:
     if (rx === 0 && rz === 0) {
       const wx = 38, wz = 38;
       const col = this.sampler.sampleColumn(wx, wz);
       const st = {
         rx, rz, x: wx, y: Math.max(SEA_LEVEL + 2, col.height), z: wz,
-        type: STRUCT_TYPE.VILLAGE, biomeId: col.biomeId, radius: 34, clearRadius: 34,
+        type: STRUCT_TYPE.VILLAGE, biomeId: col.biomeId, radius: 44, clearRadius: 44,
       };
       this.regionCache.set(key, st);
       return st;
@@ -1191,8 +1474,29 @@ export class StructureManager {
       return st;
     }
 
+    // Deterministic 2x2 macro-cell minimum spacing (160x160m): at most 1 standard structure per 2x2 block of 80m regions!
+    // Eliminates wall-to-wall Exploration Atlas marker clustering while preserving rich biome landmarks everywhere.
+    const mx = Math.floor(rx / 2);
+    const mz = Math.floor(rz / 2);
+    const winSlot = Math.floor(hashCoords(this.seed, mx, mz, 613) * 4) & 3;
+    const mySlot = ((rx & 1) | ((rz & 1) << 1));
+    if (mySlot !== winSlot) {
+      this.regionCache.set(key, null);
+      return null;
+    }
+    // Skip standard structure if a rare landmark (Mansion/Monument) already owns this 2x2 macro-cell
+    if (this._rareOverrides) {
+      for (let oz = 0; oz <= 1; oz++) {
+        for (let ox = 0; ox <= 1; ox++) {
+          if (this._rareOverrides.has(`${mx * 2 + ox},${mz * 2 + oz}`)) {
+            this.regionCache.set(key, null);
+            return null;
+          }
+        }
+      }
+    }
     const rChance = hashCoords(this.seed, rx, rz, 777);
-    if (rChance > 0.90) {
+    if (rChance > 0.64) {
       this.regionCache.set(key, null);
       return null;
     }
@@ -1217,24 +1521,20 @@ export class StructureManager {
       return { mineSize: 'large', radius: 62, clearRadius: 0, y: 18 };
     };
 
-    // Underground Monster Dungeons & Overworld Ruined Portals can spawn in ANY biome!
-    if (pickVal > 0.91 && col.height > SEA_LEVEL + 2) {
+    // Underground Monster Dungeons & Overworld Ruined Portals can spawn sparsely in ANY biome!
+    if (pickVal > 0.92 && col.height > SEA_LEVEL + 2) {
       type = STRUCT_TYPE.DUNGEON;
       y = 11 + Math.floor(hashCoords(this.seed, rx, rz, 409) * 11);
       radius = 8;
       clearRadius = 0;
-    } else if (pickVal > 0.84 && col.height >= SEA_LEVEL + 1) {
+    } else if (pickVal > 0.87 && col.height >= SEA_LEVEL + 1) {
       type = STRUCT_TYPE.RUINED_PORTAL;
       y = col.height;
       radius = 12;
       clearRadius = 12;
     } else if (col.height <= SEA_LEVEL - 2) {
-      if (col.height <= SEA_LEVEL - 4 && pickVal < 0.34) {
-        type = STRUCT_TYPE.OCEAN_MONUMENT;
-        y = Math.max(10, col.height);
-        radius = 18;
-        clearRadius = 18;
-      } else if (pickVal < 0.72) {
+      // Normal ocean regions spawn Shipwrecks & Sunken Ruins (Ocean Monuments are strictly rare 1-2/map overrides!)
+      if (pickVal < 0.56) {
         type = STRUCT_TYPE.SHIPWRECK;
         y = Math.max(11, col.height);
         radius = 15;
@@ -1250,67 +1550,74 @@ export class StructureManager {
         clearRadius = 12;
       }
     } else if (col.biomeId === BIOME.DESERT) {
-      if (pickVal < 0.34) { type = STRUCT_TYPE.PYRAMID; radius = 18; clearRadius = 18; }
-      else if (pickVal < 0.56) { type = STRUCT_TYPE.DESERT_WELL; radius = 8; clearRadius = 8; }
-      else if (pickVal < 0.78) { type = STRUCT_TYPE.DESERT_VILLAGE; radius = 34; clearRadius = 34; }
+      if (pickVal < 0.42) { type = STRUCT_TYPE.PYRAMID; radius = 18; clearRadius = 18; }
+      else if (pickVal < 0.62) { type = STRUCT_TYPE.DESERT_WELL; radius = 8; clearRadius = 8; }
+      else if (pickVal < 0.82) { type = STRUCT_TYPE.DESERT_VILLAGE; radius: 42; clearRadius: 42; }
       else { type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize }; }
     } else if (col.biomeId === BIOME.HIGHLANDS) {
-      if (pickVal < 0.28) { type = STRUCT_TYPE.PILLAGER_OUTPOST; radius = 20; clearRadius = 20; }
-      else if (pickVal < 0.56) { type = STRUCT_TYPE.VILLAGE; radius = 34; clearRadius = 34; }
-      else if (pickVal < 0.70) { type = STRUCT_TYPE.TRAIL_RUINS; radius = 14; clearRadius = 14; }
+      if (pickVal < 0.24) { type = STRUCT_TYPE.PILLAGER_OUTPOST; radius = 20; clearRadius = 20; }
+      else if (pickVal < 0.56) { type = STRUCT_TYPE.VILLAGE; radius: 42; clearRadius: 42; }
+      else if (pickVal < 0.72) { type = STRUCT_TYPE.TRAIL_RUINS; radius = 14; clearRadius = 14; }
       else { type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize }; }
     } else if (col.biomeId === BIOME.LAGOON) {
       if (col.height <= SEA_LEVEL + 2 && pickVal < 0.32) {
         type = STRUCT_TYPE.SHIPWRECK; radius = 15; clearRadius = 15;
         extra = { tilted: hashCoords(this.seed, rx, rz, 521) > 0.45, chestCount: 1 + ((hashCoords(this.seed, rx, rz, 523) * 3) | 0) };
-      } else if (pickVal < 0.66) {
+      } else if (pickVal < 0.64) {
         type = STRUCT_TYPE.JUNGLE_TEMPLE; radius = 16; clearRadius = 16;
       } else if (pickVal < 0.80) {
-        type = STRUCT_TYPE.VILLAGE; radius = 34; clearRadius = 34;
+        type = STRUCT_TYPE.VILLAGE; radius: 42; clearRadius: 42;
       } else {
         type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize };
       }
     } else if (col.biomeId === BIOME.SWAMP) {
-      if (pickVal < 0.62) {
+      if (pickVal < 0.58) {
         type = STRUCT_TYPE.WITCH_HUT;
         y = Math.max(SEA_LEVEL + 1, col.height);
         radius = 14; clearRadius = 14;
-      } else if (pickVal < 0.80) {
+      } else if (pickVal < 0.78) {
         type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize };
       } else {
-        type = STRUCT_TYPE.VILLAGE; y = Math.max(SEA_LEVEL + 2, col.height); radius = 34; clearRadius = 34;
+        type = STRUCT_TYPE.VILLAGE; y = Math.max(SEA_LEVEL + 2, col.height); radius: 42; clearRadius: 42;
       }
     } else if (col.biomeId === BIOME.ALPINE) {
-      if (pickVal < 0.48) {
+      if (pickVal < 0.46) {
         type = STRUCT_TYPE.IGLOO; radius = 12; clearRadius = 12;
         extra = { hasBasement: hashCoords(this.seed, rx, rz, 541) < 0.50 };
       } else if (pickVal < 0.68) {
-        type = STRUCT_TYPE.VILLAGE; radius = 34; clearRadius = 34;
-      } else if (pickVal < 0.80) {
+        type = STRUCT_TYPE.VILLAGE; radius: 42; clearRadius: 42;
+      } else if (pickVal < 0.82) {
         type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize };
       } else {
         type = STRUCT_TYPE.BRIDGE; radius = 14; clearRadius = 14;
       }
     } else if (col.biomeId === BIOME.SAVANNA) {
-      if (pickVal < 0.48) {
+      if (pickVal < 0.30) {
         type = STRUCT_TYPE.BADLANDS_MINE; radius = 28; clearRadius = 26;
-      } else if (pickVal < 0.76) {
-        type = STRUCT_TYPE.VILLAGE; radius = 34; clearRadius = 34;
-      } else {
+      } else if (pickVal < 0.64) {
+        type = STRUCT_TYPE.VILLAGE; radius = 42; clearRadius: 42;
+      } else if (pickVal < 0.80) {
         type = STRUCT_TYPE.PILLAGER_OUTPOST; radius = 20; clearRadius = 20;
+      } else {
+        type = STRUCT_TYPE.TRAIL_RUINS; radius = 14; clearRadius = 14;
       }
     } else if (col.biomeId === BIOME.AUTUMN) {
-      if (pickVal < 0.34) { type = STRUCT_TYPE.WOODLAND_MANSION; radius = 20; clearRadius = 20; }
-      else if (pickVal < 0.60) { type = STRUCT_TYPE.TRAIL_RUINS; radius = 14; clearRadius = 14; }
-      else if (pickVal < 0.78) { type = STRUCT_TYPE.VILLAGE; radius = 34; clearRadius = 34; }
+      // Woodland Mansions are strictly rare 1-2/map overrides!
+      if (pickVal < 0.34) { type = STRUCT_TYPE.TRAIL_RUINS; radius = 14; clearRadius = 14; }
+      else if (pickVal < 0.66) { type = STRUCT_TYPE.VILLAGE; radius = 42; clearRadius = 42; }
       else { type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize }; }
     } else if (col.biomeId === BIOME.SAKURA) {
       if (pickVal < 0.44) { type = STRUCT_TYPE.PAGODA; radius = 15; clearRadius = 15; }
-      else if (pickVal < 0.72) { type = STRUCT_TYPE.VILLAGE; radius = 34; clearRadius = 34; }
+      else if (pickVal < 0.72) { type = STRUCT_TYPE.VILLAGE; radius = 42; clearRadius = 42; }
       else { type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize }; }
     } else if (col.biomeId === BIOME.VOLCANIC) {
-      if (pickVal < 0.46) { type = STRUCT_TYPE.RUINED_PORTAL; radius = 12; clearRadius = 12; }
-      else if (pickVal < 0.76) { type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize }; }
+      // Moderate spacing in Volcanic caldera (never wall-to-wall orange portal diamonds!)
+      if (rChance > 0.36) {
+        this.regionCache.set(key, null);
+        return null;
+      }
+      if (pickVal < 0.34) { type = STRUCT_TYPE.RUINED_PORTAL; radius = 12; clearRadius = 12; }
+      else if (pickVal < 0.68) { type = STRUCT_TYPE.MINESHAFT; const m = assignMineTier(); y = m.y; radius = m.radius; clearRadius = m.clearRadius; extra = { mineSize: m.mineSize }; }
       else { type = STRUCT_TYPE.WAYSTONE; radius = 12; clearRadius = 12; }
     }
 
@@ -1433,6 +1740,42 @@ export class StructureManager {
       }
     };
 
+    // Unified linked 2-block Bed placement helper for ALL generated structures (100% identical meta to world.placeLinkedBed -> ZERO 1->2 bed dupe!)
+    const placeLinkedBedInChunk = (footX, y, footZ, facing, colorIdx = 0) => {
+      const f = facing & 3;
+      const [dx, dz] = STRUCT_BED_DIRS[f];
+      const meta = packBedMeta(f, colorIdx & 0x0F);
+      setB(footX, y, footZ, B.BED_FOOT, meta);
+      setB(footX + dx, y, footZ + dz, B.BED_HEAD, meta);
+    };
+
+    // Safe interior wall-torch helper: NEVER places a torch on glass, air, bars, or doors!
+    const placeWallTorchSafe = (wx, wy, wz, torchId) => {
+      if (wx < minX || wx > maxX || wz < minZ || wz > maxZ || wy < 2 || wy >= CHUNK_HEIGHT - 2) return;
+      if (getB(wx, wy, wz) !== B.AIR) return;
+      let bx = wx, bz = wz;
+      if (torchId === B.TORCH_N) bz = wz - 1;
+      else if (torchId === B.TORCH_S) bz = wz + 1;
+      else if (torchId === B.TORCH_W) bx = wx - 1;
+      else if (torchId === B.TORCH_E) bx = wx + 1;
+      else {
+        const below = getB(wx, wy - 1, wz);
+        if (below === -1 || (isOpaqueBlock(below) && below !== B.GLASS && below !== B.ICE)) {
+          setB(wx, wy, wz, torchId);
+        }
+        return;
+      }
+      const back = getB(bx, wy, bz);
+      if (back === -1) {
+        // Backing wall lies in adjacent chunk; safe when placed on solid structural row (y+3 / y+7)
+        setB(wx, wy, wz, torchId);
+        return;
+      }
+      if (isOpaqueBlock(back) && back !== B.GLASS && back !== B.ICE && back !== B.IRON_BARS && back !== B.DOOR_CLOSED && back !== B.DOOR_TOP_CLOSED) {
+        setB(wx, wy, wz, torchId);
+      }
+    };
+
     // Unified Doorway Helper: aligns entrance threshold, clears interior 2x2x3 entry vestibule,
     // builds leveled exterior landing pad + auto-steps if raised, and places door LAST!
     const carveAndAlignDoorway = (doorX, floorY, doorZ, dirX, dirZ, opts = {}) => {
@@ -1475,8 +1818,7 @@ export class StructureManager {
           setB(ix, floorY, iz, floorBlock);
           for (let y = 1; y <= 3; y++) {
             const cur = getB(ix, floorY + y, iz);
-            // Preserve crimson carpet inside igloo/mansion, clear everything solid/blocking
-            if (cur !== B.CARPET_RED) setB(ix, floorY + y, iz, B.AIR);
+            if (cur !== B.CARPET_RED && cur !== B.CARPET_WHITE) setB(ix, floorY + y, iz, B.AIR);
           }
         }
       }
@@ -1507,7 +1849,6 @@ export class StructureManager {
             for (let y = syStep + 1; y <= floorY + 5; y++) setB(sxStep, y, szStep, B.AIR);
           }
         }
-        // Clear landing directly at bottom of stairs
         const footD = 2 + drop + 1;
         for (let w = -padHalfW; w <= padHalfW; w++) {
           const fx = doorX + dirX * footD + px * w;
@@ -1516,7 +1857,6 @@ export class StructureManager {
           for (let y = Math.min(fy, floorY - drop) + 1; y <= floorY + 4; y++) setB(fx, y, fz, B.AIR);
         }
       } else {
-        // Level d=3 and smoothly terrace d=4..5 if hillside climbs upward outside the porch
         const climb = Math.min(3, extGroundY - floorY);
         for (let d = 3; d <= 3 + climb + 1; d++) {
           const targetY = floorY + Math.min(climb, Math.max(0, d - 3));
@@ -1530,15 +1870,15 @@ export class StructureManager {
         }
       }
 
-      // 5. Place 2-block Door LAST + Flanking Porch Torches!
+      // 5. Place 2-block Door LAST + Flanking Porch Torches (strictly on solid backing wall!)
       if (placeDoor) {
         for (let w = wStart; w <= wEnd; w++) {
           placeDoor2(doorX + px * w, floorY + 1, doorZ + pz * w);
         }
       }
       if (porchTorches) {
-        setB(doorX + dirX + px * (wStart - 1), floorY + 2, doorZ + dirZ + pz * (wStart - 1), porchTorchB);
-        setB(doorX + dirX + px * (wEnd + 1), floorY + 2, doorZ + dirZ + pz * (wEnd + 1), porchTorchB);
+        placeWallTorchSafe(doorX + dirX + px * (wStart - 1), floorY + 2, doorZ + dirZ + pz * (wStart - 1), porchTorchB);
+        placeWallTorchSafe(doorX + dirX + px * (wEnd + 1), floorY + 2, doorZ + dirZ + pz * (wEnd + 1), porchTorchB);
       }
     };
 
@@ -1550,18 +1890,18 @@ export class StructureManager {
         if (st.x + st.radius < minX || st.x - st.radius > maxX || st.z + st.radius < minZ || st.z - st.radius > maxZ) {
           continue;
         }
-        this._buildStructure(st, setB, getB, fillFoundation, placeChest, placeDoor2, placeCobwebSafe, carveAndAlignDoorway);
+        this._buildStructure(st, setB, getB, fillFoundation, placeChest, placeDoor2, placeCobwebSafe, carveAndAlignDoorway, placeLinkedBedInChunk, placeWallTorchSafe);
       }
     }
   }
 
-  _buildStructure(st, setB, getB, fillFoundation, placeChest, placeDoor2, placeCobwebSafe, carveAndAlignDoorway) {
+  _buildStructure(st, setB, getB, fillFoundation, placeChest, placeDoor2, placeCobwebSafe, carveAndAlignDoorway, placeLinkedBedInChunk, placeWallTorchSafe) {
     const { x: sx, z: sz, type } = st;
     const sampleY = (wx, wz) => this._sampleGroundY(wx, wz);
 
     // =========================================================================
-    // 1. NON-REPETITIVE PROCEDURAL VILLAGES (Zero Overlap, Entrance-Aligned Floors,
-    //    Complete Sealed Walls/Roofs, Bright Lit Interiors, Auto-Steps!)
+    // 1. NON-REPETITIVE PROCEDURAL VILLAGES (All 13 Professions, Ultra-Realistic
+    //    Blacksmith Forge, Unlit Furnaces, Linked Colored Beds, Safe Wall Torches!)
     // =========================================================================
     if (type === STRUCT_TYPE.VILLAGE || type === STRUCT_TYPE.DESERT_VILLAGE) {
       const desert = type === STRUCT_TYPE.DESERT_VILLAGE;
@@ -1587,8 +1927,8 @@ export class StructureManager {
         }
       }
 
-      // Street lamp posts at clean non-overlapping intersections
-      for (const [lx, lz] of [[sx + 4, sz + 4], [sx - 4, sz - 4], [sx + 16, sz + 3], [sx - 16, sz - 3], [sx + 3, sz - 15], [sx - 3, sz + 15]]) {
+      // Street lamp posts with Lanterns & Torches along crossroads
+      for (const [lx, lz] of [[sx + 4, sz + 4], [sx - 4, sz - 4], [sx + 18, sz + 3], [sx - 18, sz - 3], [sx + 3, sz - 17], [sx - 3, sz + 17]]) {
         const ly = sampleY(lx, lz);
         fillFoundation(lx, ly, lz, pal.found);
         setB(lx, ly, lz, pal.wallLow);
@@ -1596,28 +1936,154 @@ export class StructureManager {
         setB(lx, ly + 1, lz, B.OAK_FENCE);
         setB(lx, ly + 2, lz, B.OAK_FENCE);
         setB(lx, ly + 3, lz, pal.corner);
-        setB(lx, ly + 3, lz + 1, B.TORCH_N);
-        setB(lx, ly + 3, lz - 1, B.TORCH_S);
-        setB(lx + 1, ly + 3, lz, B.TORCH_W);
-        setB(lx - 1, ly + 3, lz, B.TORCH_E);
+        setB(lx, ly + 4, lz, B.LANTERN);
       }
 
-      const buildBoxHouse = (bld, role) => {
-        const { hx, hz, halfW, halfD, wallH, doorFace, floorY: hy, doorX, doorZ } = bld;
+      // SIGNATURE BUILDING — Ultra-Realistic Fireproof Blacksmith Forge Complex (Weaponsmith)
+      const buildBlacksmithComplex = (bld) => {
+        const { hx, hz, halfW, halfD, floorY: hy } = bld;
+        // Full cobblestone foundation + clear air up to chimney top
+        for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+          for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
+            fillFoundation(hx + dx, hy, hz + dz, B.COBBLESTONE);
+            // West side (dx <= 0): fireproof stone-brick forge hearth & open covered porch; East side (dx > 0): oak-planked interior workshop!
+            const inWorkshop = dx >= 1 && dx <= halfW - 1 && dz >= -halfD + 1 && dz <= halfD - 1;
+            setB(hx + dx, hy, hz + dz, inWorkshop ? B.OAK_PLANKS : B.COBBLESTONE);
+            for (let y = 1; y <= 12; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+          }
+        }
+
+        // Stone-brick corner pillars + back & side cobblestone walls (strictly stone near lava hearth so NOTHING flammable can ignite!)
+        for (let y = 1; y <= 4; y++) {
+          for (let dx = -halfW; dx <= halfW; dx++) {
+            for (let dz = -halfD; dz <= halfD; dz++) {
+              const onBack = dz === -halfD;
+              const onLeft = dx === -halfW;
+              const onRight = dx === halfW;
+              const onFront = dz === halfD;
+              const isCorner = (dx === -halfW || dx === halfW || dx === 0) && (dz === -halfD || dz === halfD);
+              // Open-air forge porch occupies West-front quadrant (dx < 0, dz >= 0)!
+              if (onFront && dx < 0) continue;
+              if (onLeft && dz > 0) continue;
+              if (!onBack && !onLeft && !onRight && !onFront) continue;
+              // Interior workshop doorway on +Z wall at dx === 2
+              if (onFront && dx === 2 && (y === 1 || y === 2)) continue;
+              // Iron-bar workshop windows (never wooden window frames near forge!)
+              const isBarWin = y === 2 && ((onRight && dz === 0) || (onFront && dx === 4) || (onBack && dx === 3));
+              if (isBarWin) {
+                setB(hx + dx, hy + y, hz + dz, B.IRON_BARS);
+              } else if (isCorner) {
+                setB(hx + dx, hy + y, hz + dz, B.STONE_BRICKS);
+              } else {
+                setB(hx + dx, hy + y, hz + dz, (dx <= 0 || y === 1) ? B.COBBLESTONE : B.STONE_BRICKS);
+              }
+            }
+          }
+        }
+
+        // Dividing wall between open porch (dx < 0) and enclosed workshop (dx >= 1) along dx = 0, with open archway!
+        for (let dz = -halfD + 1; dz <= halfD - 1; dz++) {
+          for (let y = 1; y <= 4; y++) {
+            if (dz >= 0 && dz <= 1 && y <= 2) continue; // open walk-through from porch into workshop
+            setB(hx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.STONE_BRICKS);
+          }
+        }
+
+        // Open-air forge porch pillars on the Southwest corner (-halfW, +halfD) using stone base + timber fence posts (safely 4+ blocks away from recessed lava!)
+        setB(hx - halfW, hy + 1, hz + halfD, B.STONE_BRICKS);
+        setB(hx - halfW, hy + 2, hz + halfD, B.OAK_FENCE);
+        setB(hx - halfW, hy + 3, hz + halfD, B.OAK_FENCE);
+        setB(hx - halfW, hy + 4, hz + halfD, B.STONE_BRICKS);
+        setB(hx - 2, hy + 1, hz + halfD, B.STONE_BRICKS);
+        setB(hx - 2, hy + 2, hz + halfD, B.OAK_FENCE);
+        setB(hx - 2, hy + 3, hz + halfD, B.OAK_FENCE);
+        setB(hx - 2, hy + 4, hz + halfD, B.STONE_BRICKS);
+
+        // Flat stone-slab / stone-brick overhanging roof edged with cobblestone trim
+        for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+          for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
+            const isRim = Math.abs(dx) === halfW + 1 || Math.abs(dz) === halfD + 1;
+            setB(hx + dx, hy + 5, hz + dz, isRim ? B.COBBLESTONE : B.STONE_BRICKS);
+          }
+        }
+
+        // FIREPROOF FORGE HEARTH in NW corner (-halfW+1..-halfW+2, -halfD+1):
+        // Recessed real B.LAVA framed completely in cobblestone/stone behind IRON_BARS safety grate!
+        const lx0 = hx - halfW + 1, lz0 = hz - halfD + 1;
+        setB(lx0, hy, lz0, B.COBBLESTONE);
+        setB(lx0 + 1, hy, lz0, B.COBBLESTONE);
+        setB(lx0, hy + 1, lz0, B.LAVA);
+        setB(lx0 + 1, hy + 1, lz0, B.LAVA);
+        // Fireproof stone surround & iron bars grate in front of lava
+        setB(lx0, hy + 1, lz0 + 1, B.IRON_BARS);
+        setB(lx0 + 1, hy + 1, lz0 + 1, B.IRON_BARS);
+        setB(lx0, hy + 2, lz0 + 1, B.STONE_BRICKS);
+        setB(lx0 + 1, hy + 2, lz0 + 1, B.STONE_BRICKS);
+        setB(lx0 + 2, hy + 1, lz0, B.COBBLESTONE);
+        setB(lx0 + 2, hy + 2, lz0, B.STONE_BRICKS);
+        // Tall Stone Chimney rising through roof with safe Campfire smoke vent at top (y = hy + 9)
+        for (let cy = 3; cy <= 9; cy++) {
+          setB(lx0, hy + cy, lz0, cy === 9 ? B.CAMPFIRE : B.AIR);
+          setB(lx0 - 1, hy + cy, lz0, B.STONE_BRICKS);
+          setB(lx0 + 1, hy + cy, lz0, B.STONE_BRICKS);
+          setB(lx0, hy + cy, lz0 - 1, B.STONE_BRICKS);
+          setB(lx0, hy + cy, lz0 + 1, B.STONE_BRICKS);
+        }
+
+        // REALISTIC FORGE PROPS: strictly UNLIT Furnace & Blast Furnace, working ANVIL, GRINDSTONE, water CAULDRON, Barrels, Lanterns, Worktable & Forge Chest!
+        setB(lx0 + 3, hy + 1, lz0, B.FURNACE, 0);          // strictly UNLIT! faces +Z
+        setB(lx0 + 3, hy + 2, lz0, B.BLAST_FURNACE, 0);    // strictly UNLIT! faces +Z
+        setB(hx - 2, hy + 1, hz + 1, B.ANVIL, 0);          // Working Anvil under covered porch!
+        setB(hx - 4, hy + 1, hz + 1, B.GRINDSTONE, 0);     // Weaponsmith job site under porch!
+        setB(hx - 1, hy + 1, hz + 2, B.CAULDRON, 1);       // Water-filled quenching Cauldron!
+        // Interior Workshop (dx = 1..4): worktable, barrels, hanging lanterns, Forge Chest
+        setB(hx + 4, hy + 1, hz - 3, B.CRAFTING_TABLE);
+        setB(hx + 4, hy + 1, hz - 2, B.BARREL);
+        setB(hx + 4, hy + 2, hz - 2, B.BARREL);
+        placeChest(hx + 1, hy + 1, hz - 3, 'village:weaponsmith');
+        setB(hx - 3, hy + 4, hz + 2, B.LANTERN);
+        setB(hx + 2, hy + 4, hz, B.LANTERN);
+        setB(hx + 3, hy + 4, hz - 2, B.LANTERN);
+
+        // Aligned doorway & steps into the interior workshop on +Z at (hx + 2, hz + halfD)
+        carveAndAlignDoorway(hx + 2, hy, hz + halfD, 0, 1, {
+          doorWidth: 1, doorHeight: 2, placeDoor: true,
+          padBlock: pal.road, floorBlock: B.OAK_PLANKS, stairBlock: B.COBBLE_STAIRS,
+          foundBlock: B.COBBLESTONE, porchTorches: true, interiorDepth: 1, intHalfW: 0,
+        });
+      };
+
+      // DISTINCT ARCHITECTURAL BUILDER FOR ALL OTHER 12 PROFESSIONS + RESIDENTIAL COTTAGES
+      const buildProfessionHouse = (bld) => {
+        const { hx, hz, halfW, halfD, wallH, doorFace, floorY: hy, doorX, doorZ, kind, prof, bedColorIdx } = bld;
         const fv = doorFaceVec(doorFace);
         const roofPeak = pal.flatRoof ? (wallH + 3) : (wallH + halfD + 3);
 
-        // STEP 1 & 2: Clear ENTIRE footprint + roof overhang air, auto-fill solid foundation downward
+        // Customize building silhouette/palette per profession so NO two professions look like clones!
+        const isStoneHeavy = kind === 'armorer_forge' || kind === 'mason_house' || kind === 'temple_tower';
+        const isDarkWood = kind === 'fisherman_dock' || kind === 'tannery' || kind === 'archery_shop';
+        const wallLowB = isStoneHeavy ? B.STONE_BRICKS : (isDarkWood ? B.SPRUCE_LOG : pal.wallLow);
+        const wallHiB = kind === 'mason_house' ? B.ANDESITE
+          : kind === 'armorer_forge' ? B.STONE_BRICKS
+          : kind === 'temple_tower' ? B.COBBLESTONE
+          : kind === 'drafting_house' ? B.BIRCH_PLANKS
+          : kind === 'fisherman_dock' ? B.SPRUCE_PLANKS
+          : pal.wallHi;
+        const cornerB = isStoneHeavy ? B.STONE_BRICKS : pal.corner;
+        const floorB = isStoneHeavy ? B.COBBLESTONE : pal.floor;
+        const winBlock = kind === 'armorer_forge' ? B.IRON_BARS : B.GLASS;
+
+        // STEP 1: Clear footprint & foundation
         for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
           for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
             fillFoundation(hx + dx, hy, hz + dz, pal.found);
             const inside = Math.abs(dx) <= halfW && Math.abs(dz) <= halfD;
-            setB(hx + dx, hy, hz + dz, inside ? pal.floor : pal.wallLow);
-            for (let y = 1; y <= roofPeak + 2; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+            setB(hx + dx, hy, hz + dz, inside ? floorB : wallLowB);
+            for (let y = 1; y <= roofPeak + 4; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
           }
         }
 
-        // STEP 3: Complete 4 closed walls, sealed corners & glass windows
+        // STEP 2: 4 closed walls, profession-matched windows
         const isDoorCol = (dx, dz) => (hx + dx === doorX && hz + dz === doorZ);
         for (let y = 1; y <= wallH; y++) {
           for (let dx = -halfW; dx <= halfW; dx++) {
@@ -1627,29 +2093,47 @@ export class StructureManager {
               if (!onWall) continue;
               if (isDoorCol(dx, dz) && (y === 1 || y === 2)) continue;
               const isWinY = y === 2 || (wallH >= 7 && y === 6);
-              if (!corner && isWinY && (Math.abs(dx) === 2 || (Math.abs(dx) === halfW && dz === 0) || (Math.abs(dz) === halfD && dx === 0))) {
-                setB(hx + dx, hy + y, hz + dz, B.GLASS);
+              const winSlot = kind === 'drafting_house'
+                ? (!corner && ((Math.abs(dz) === halfD && Math.abs(dx) === 2) || (Math.abs(dx) === halfW && Math.abs(dz) <= 1 && !isDoorCol(dx, dz))))
+                : (!corner && (Math.abs(dx) === 2 || (Math.abs(dx) === halfW && dz === 0) || (Math.abs(dz) === halfD && dx === 0)));
+              if (isWinY && winSlot) {
+                setB(hx + dx, hy + y, hz + dz, winBlock);
               } else if (corner) {
-                setB(hx + dx, hy + y, hz + dz, pal.corner);
+                setB(hx + dx, hy + y, hz + dz, cornerB);
               } else {
-                setB(hx + dx, hy + y, hz + dz, (y === 1 || y === 5) ? pal.wallLow : pal.wallHi);
+                setB(hx + dx, hy + y, hz + dz, (y === 1 || y === 5) ? wallLowB : wallHiB);
               }
             }
           }
         }
 
-        // Complete intact roof (with sealed gable ends & overhang!)
-        if (pal.flatRoof) {
+        // STEP 3: Distinct roof style per profession!
+        if (kind === 'temple_tower') {
+          // Cleric Temple Tower: stepped crenellated cobblestone roof & tall central spire!
           for (let dx = -halfW; dx <= halfW; dx++) {
             for (let dz = -halfD; dz <= halfD; dz++) {
-              setB(hx + dx, hy + wallH + 1, hz + dz, pal.roof);
-              const edge = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
-              if (edge && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 2, hz + dz, pal.roofAccent);
+              const rim = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
+              if (rim && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 1, hz + dz, B.STONE_BRICKS);
+              else if (!rim) setB(hx + dx, hy + wallH, hz + dz, B.COBBLESTONE);
+            }
+          }
+          setB(hx, hy + wallH + 1, hz, B.GOLD_BLOCK);
+          setB(hx, hy + wallH + 2, hz, B.LANTERN);
+        } else if (pal.flatRoof || kind === 'armorer_forge') {
+          for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+            for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
+              setB(hx + dx, hy + wallH + 1, hz + dz, kind === 'armorer_forge' ? B.STONE_BRICKS : pal.roof);
+              const edge = Math.abs(dx) === halfW + 1 || Math.abs(dz) === halfD + 1;
+              if (edge && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 2, hz + dz, kind === 'armorer_forge' ? B.COBBLESTONE : pal.roofAccent);
             }
           }
         } else {
           const roofLayers = halfD + 1;
-          const rMat = role === 'two_story_house' ? pal.roofAccent : pal.roof;
+          const rMat = kind === 'library' ? B.RED_BRICK_ROOF
+            : kind === 'mason_house' ? B.STONE_BRICKS
+            : kind === 'butcher_shop' ? B.ROOF_SHINGLES
+            : kind === 'shepherd_cottage' ? B.OAK_PLANKS
+            : pal.roof;
           for (let r = 0; r <= roofLayers; r++) {
             const zOff = halfD + 1 - r;
             for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
@@ -1664,22 +2148,48 @@ export class StructureManager {
           }
         }
 
-        // Tailored Furnished & Brightly Lit Interiors (abundant torches + high lanterns so hostiles stay out!)
-        // Place corner furniture strictly away from doorway vestibule!
+        // Colorful wool awning for Shepherd, red/white awning for Butcher, wooden awning for Toolsmith/Tannery
+        if (kind === 'shepherd_cottage' || kind === 'butcher_shop' || kind === 'tool_workshop' || kind === 'tannery') {
+          const awY = hy + 3;
+          const px = -fv.dz, pz = fv.dx;
+          const woolColors = kind === 'shepherd_cottage'
+            ? [B.WOOL_RED, B.WOOL_YELLOW, B.WOOL_BLUE, B.WOOL_PINK, B.WOOL_WHITE]
+            : kind === 'butcher_shop'
+              ? [B.WOOL_RED, B.WOOL_WHITE, B.WOOL_RED, B.WOOL_WHITE, B.WOOL_RED]
+              : [pal.planks, pal.planks, pal.planks, pal.planks, pal.planks];
+          for (let w = -2; w <= 2; w++) {
+            const ax = doorX + fv.dx + px * w;
+            const az = doorZ + fv.dz + pz * w;
+            setB(ax, awY, az, woolColors[w + 2]);
+          }
+        }
+
+        // STEP 4: Profession-Specific Interior Furnishings, Job Site Block, Strictly UNLIT Stations & Linked Beds!
         const backZ = doorFace === 's' ? (-halfD + 1) : (doorFace === 'n' ? (halfD - 1) : (-halfD + 1));
         const farX = doorFace === 'e' ? (-halfW + 1) : (halfW - 1);
         const nearX = -farX;
+        const stepX = farX > 0 ? -1 : 1;
+        const nearStepX = nearX < 0 ? 1 : -1;
+        const chestKey = prof ? `village:${prof}` : type;
+        const frontMeta = doorFace === 's' ? 0 : (doorFace === 'w' ? 1 : (doorFace === 'n' ? 2 : 3));
 
-        if (role === 'blacksmith') {
-          setB(hx + nearX, hy + 1, hz + backZ, B.FURNACE_LIT);
-          setB(hx + nearX + (nearX < 0 ? 1 : -1), hy + 1, hz + backZ, B.FURNACE_LIT);
-          setB(hx + farX, hy + 1, hz + backZ, B.LAVA);
-          setB(hx + farX, hy + 2, hz + backZ, B.IRON_BARS);
-          setB(hx + farX + (farX > 0 ? -1 : 1), hy + 1, hz + backZ, B.COBBLESTONE);
-          placeChest(hx + nearX, hy + 1, hz - backZ, type);
-          setB(hx, hy + wallH, hz, B.LANTERN);
-        } else if (role === 'two_story_house') {
-          // Ground floor ceiling = hy + 4 (leaving 3 full walkable blocks hy+1..hy+3!)
+        // Helper: place a properly linked bed tucked neatly along an interior wall away from doorway vestibule!
+        const placeInteriorBed = (by) => {
+          if (doorFace === 's' || doorFace === 'n') {
+            const headZ = hz - backZ;
+            const footZ = -backZ > 0 ? (headZ - 1) : (headZ + 1);
+            const bedFacing = headZ < footZ ? 0 : 2; // 0=N(-Z), 2=S(+Z)
+            placeLinkedBedInChunk(hx + farX, by, footZ, bedFacing, bedColorIdx);
+          } else {
+            const headX = hx + farX;
+            const footX = headX + stepX;
+            const bedFacing = headX > footX ? 1 : 3; // 1=E(+X), 3=W(-X)
+            placeLinkedBedInChunk(footX, by, hz - backZ, bedFacing, bedColorIdx);
+          }
+        };
+
+        if (kind === 'library') {
+          // 2-Story Scholar Library: Bookshelf walls, Lectern reading desk, Glass window bays, upstairs bedroom!
           for (let dx = -halfW + 1; dx <= halfW - 1; dx++) {
             for (let dz = -halfD + 1; dz <= halfD - 1; dz++) {
               if (dx === nearX && dz === backZ) continue;
@@ -1687,48 +2197,137 @@ export class StructureManager {
             }
           }
           for (let ly = 1; ly <= 5; ly++) setB(hx + nearX, hy + ly, hz + backZ, B.LADDER);
-          setB(hx + farX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
-          setB(hx + farX + (farX > 0 ? -1 : 1), hy + 1, hz + backZ, B.FURNACE_LIT);
-          // Upstairs bedroom + scholar shelves
+          setB(hx + farX, hy + 1, hz + backZ, B.BOOKSHELF);
+          setB(hx + farX, hy + 2, hz + backZ, B.BOOKSHELF);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.BOOKSHELF);
+          setB(hx + farX + stepX, hy + 2, hz + backZ, B.BOOKSHELF);
+          setB(hx, hy + 1, hz + backZ, B.LECTERN); // Librarian job site!
           setB(hx + farX, hy + 5, hz + backZ, B.BOOKSHELF);
-          setB(hx + farX + (farX > 0 ? -1 : 1), hy + 5, hz + backZ, B.BOOKSHELF);
-          setB(hx + nearX, hy + 5, hz - backZ, B.BED_HEAD);
-          setB(hx + nearX + (nearX < 0 ? 1 : -1), hy + 5, hz - backZ, B.BED_FOOT);
-          placeChest(hx + farX, hy + 5, hz - backZ, type);
-          // Bright upper torches + high ceiling lantern (never low head-bonk lanterns!)
-          setB(hx - halfW + 1, hy + 6, hz, B.TORCH_W);
-          setB(hx + halfW - 1, hy + 6, hz, B.TORCH_E);
+          setB(hx + farX + stepX, hy + 5, hz + backZ, B.BOOKSHELF);
+          placeLinkedBedInChunk(hx + nearX + nearStepX, hy + 5, hz - backZ, nearStepX > 0 ? 3 : 1, bedColorIdx);
+          placeChest(hx + farX, hy + 5, hz - backZ, chestKey);
+          setB(hx, hy + 3, hz, B.LANTERN);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'armorer_forge') {
+          // Heavy Stone-Brick Armorer Forge: strictly UNLIT Blast Furnace, chimney, water Cauldron, spare Anvil!
+          setB(hx + farX, hy + 1, hz + backZ, B.BLAST_FURNACE, frontMeta); // strictly UNLIT!
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.ANVIL, frontMeta);
+          setB(hx + nearX, hy + 1, hz + backZ, B.CAULDRON, 1);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          for (let cy = 2; cy <= 8; cy++) setB(hx + farX, hy + cy, hz + backZ, B.STONE_BRICKS);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'tool_workshop') {
+          setB(hx + farX, hy + 1, hz + backZ, B.SMITHING_TABLE);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.GRINDSTONE);
+          setB(hx + nearX, hy + 1, hz + backZ, B.ANVIL, frontMeta);
+          setB(hx + nearX + nearStepX, hy + 1, hz + backZ, B.BARREL);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'temple_tower') {
+          // Tall narrow Cleric Temple Tower with Brewing Stand altar + ladder to rooftop!
+          for (let dx = -halfW + 1; dx <= halfW - 1; dx++) {
+            for (let dz = -halfD + 1; dz <= halfD - 1; dz++) {
+              if (dx === nearX && dz === backZ) continue;
+              setB(hx + dx, hy + 5, hz + dz, B.COBBLESTONE);
+            }
+          }
+          for (let ly = 1; ly <= wallH; ly++) setB(hx + nearX, hy + ly, hz + backZ, B.LADDER);
+          setB(hx + farX, hy + 1, hz + backZ, B.BREWING_STAND);
+          setB(hx, hy + 1, hz + backZ, B.ENCHANT_TABLE); // scholarly temple relic
+          placeChest(hx + farX, hy + 6, hz + backZ, chestKey);
+          setB(hx, hy + 4, hz, B.LANTERN);
+          setB(hx, hy + wallH - 1, hz, B.LANTERN);
+        } else if (kind === 'farmer_cottage') {
+          setB(hx + nearX, hy + 1, hz + backZ, B.COMPOSTER);
+          setB(hx + nearX + nearStepX, hy + 1, hz + backZ, B.HAY_BALE);
+          setB(hx + farX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
+          placeInteriorBed(hy + 1);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'archery_shop') {
+          setB(hx + farX, hy + 1, hz + backZ, B.FLETCHING_TABLE);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
+          setB(hx + nearX, hy + 1, hz + backZ, B.BARREL);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          // Outdoor target post right beside shop
+          setB(hx + farX + (farX > 0 ? 2 : -2), hy + 1, hz, B.OAK_FENCE);
+          setB(hx + farX + (farX > 0 ? 2 : -2), hy + 2, hz, B.HAY_BALE);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'butcher_shop') {
+          // Butcher Shop with strictly UNLIT SMOKER under stone chimney + counter!
+          setB(hx + farX, hy + 1, hz + backZ, B.SMOKER, frontMeta); // strictly UNLIT!
+          for (let cy = 2; cy <= 7; cy++) setB(hx + farX, hy + cy, hz + backZ, B.COBBLESTONE);
+          setB(hx + nearX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
+          setB(hx + nearX + nearStepX, hy + 1, hz + backZ, B.BARREL);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'fisherman_dock') {
+          // Fisherman Cottage with stacked Barrels, safe Campfire outside on stone, Fishing Rod chest!
+          setB(hx + farX, hy + 1, hz + backZ, B.BARREL);
+          setB(hx + farX, hy + 2, hz + backZ, B.BARREL);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.BARREL);
+          setB(hx + nearX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          // Safe shoreline stone campfire beside porch
+          const cfx = hx - fv.dz * 2 + fv.dx * (halfW + 1);
+          const cfz = hz + fv.dx * 2 + fv.dz * (halfD + 1);
+          setB(cfx, hy, cfz, B.COBBLESTONE);
+          setB(cfx, hy + 1, cfz, B.CAMPFIRE);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'drafting_house') {
+          setB(hx + farX, hy + 1, hz + backZ, B.CARTOGRAPHY_TABLE);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.BOOKSHELF);
+          setB(hx + nearX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
+          placeInteriorBed(hy + 1);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'tannery') {
+          setB(hx + farX, hy + 1, hz + backZ, B.CAULDRON, 1);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.CAULDRON, 1);
+          setB(hx + nearX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
+          setB(hx + nearX + nearStepX, hy + 1, hz + backZ, B.OAK_FENCE);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'mason_house') {
+          setB(hx + farX, hy + 1, hz + backZ, B.STONECUTTER);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.SMOOTH_STONE);
+          setB(hx + nearX, hy + 1, hz + backZ, B.FURNACE, frontMeta); // strictly UNLIT!
+          setB(hx + nearX + nearStepX, hy + 1, hz + backZ, B.BRICKS);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
+          setB(hx, hy + wallH, hz, B.LANTERN);
+        } else if (kind === 'shepherd_cottage') {
+          setB(hx + farX, hy + 1, hz + backZ, B.LOOM, frontMeta);
+          setB(hx + farX + stepX, hy + 1, hz + backZ, B.WOOL_WHITE);
+          setB(hx + nearX, hy + 1, hz + backZ, B.WOOL_PINK);
+          placeInteriorBed(hy + 1);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
           setB(hx, hy + wallH, hz, B.LANTERN);
         } else {
+          // Residential cottage (Unemployed / Nitwit): strictly UNLIT Furnace + properly linked colored Bed!
           setB(hx + nearX, hy + 1, hz + backZ, B.CRAFTING_TABLE);
-          setB(hx + farX, hy + 1, hz + backZ, B.FURNACE_LIT);
-          if (doorFace === 's' || doorFace === 'n') {
-            // Hug outer side wall farX along Z so bed stays 100% outside the central doorway vestibule!
-            const bedZ2 = -backZ > 0 ? (-backZ - 1) : (-backZ + 1);
-            setB(hx + farX, hy + 1, hz - backZ, B.BED_HEAD);
-            setB(hx + farX, hy + 1, hz + bedZ2, B.BED_FOOT);
-          } else {
-            // Hug outer wall -backZ along X when door faces East/West
-            setB(hx + farX, hy + 1, hz - backZ, B.BED_HEAD);
-            setB(hx + farX + (farX > 0 ? -1 : 1), hy + 1, hz - backZ, B.BED_FOOT);
-          }
-          placeChest(hx + nearX, hy + 1, hz - backZ, type);
+          setB(hx + farX, hy + 1, hz + backZ, B.FURNACE, frontMeta); // strictly UNLIT!
+          placeInteriorBed(hy + 1);
+          placeChest(hx + nearX, hy + 1, hz - backZ, chestKey);
           setB(hx, hy + wallH, hz, B.LANTERN);
         }
 
-        // Bright ground-floor interior wall torches on side walls (y = hy + 3, well above head height!)
-        setB(hx - halfW + 1, hy + 3, hz, B.TORCH_W);
-        setB(hx + halfW - 1, hy + 3, hz, B.TORCH_E);
-        setB(hx, hy + 3, hz - halfD + 1, B.TORCH_N);
-        setB(hx, hy + 3, hz + halfD - 1, B.TORCH_S);
+        // SAFE interior wall torches strictly on solid wall row y = hy + 3 (never on y=2 glass windows!)
+        placeWallTorchSafe(hx - halfW + 1, hy + 3, hz, B.TORCH_W);
+        placeWallTorchSafe(hx + halfW - 1, hy + 3, hz, B.TORCH_E);
+        placeWallTorchSafe(hx, hy + 3, hz - halfD + 1, B.TORCH_N);
+        placeWallTorchSafe(hx, hy + 3, hz + halfD - 1, B.TORCH_S);
+        if (wallH >= 8) {
+          placeWallTorchSafe(hx - halfW + 1, hy + 7, hz, B.TORCH_W);
+          placeWallTorchSafe(hx + halfW - 1, hy + 7, hz, B.TORCH_E);
+        }
 
-        // STEP 4: Unified Doorway Alignment, Landing Pad, Auto-Steps & Door LAST!
+        // STEP 5: Unified Doorway Alignment, Landing Pad, Auto-Steps & Door LAST!
         carveAndAlignDoorway(doorX, hy, doorZ, fv.dx, fv.dz, {
           doorWidth: 1,
           doorHeight: 2,
           placeDoor: true,
           padBlock: pal.road,
-          floorBlock: pal.floor,
+          floorBlock: floorB,
           stairBlock: pal.stair,
           foundBlock: pal.found,
           porchTorches: true,
@@ -1773,48 +2372,8 @@ export class StructureManager {
             for (let dz = -2; dz <= 1; dz++) setB(sx + dx, sy + 4, sz + dz, pal.roof);
           }
           setB(sx, sy + 3, sz, B.LANTERN);
-        } else if (bld.kind === 'small_house' || bld.kind === 'two_story_house' || bld.kind === 'blacksmith') {
-          buildBoxHouse(bld, bld.kind);
-        } else if (bld.kind === 'watchtower') {
-          const ty = bld.floorY;
-          const H = bld.wallH;
-          const fv = doorFaceVec(bld.doorFace);
-          for (let dx = -2; dx <= 2; dx++) {
-            for (let dz = -2; dz <= 2; dz++) {
-              fillFoundation(bx + dx, ty, bz + dz, pal.found);
-              setB(bx + dx, ty, bz + dz, pal.wallLow);
-              for (let y = 1; y <= H + 4; y++) setB(bx + dx, ty + y, bz + dz, B.AIR);
-            }
-          }
-          for (let y = 1; y <= H; y++) {
-            for (let dx = -2; dx <= 2; dx++) {
-              for (let dz = -2; dz <= 2; dz++) {
-                const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
-                const corner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
-                if (!edge) continue;
-                if (bx + dx === bld.doorX && bz + dz === bld.doorZ && (y === 1 || y === 2)) continue;
-                if (y === H && !corner && ((dx + dz) & 1) === 0) continue;
-                setB(bx + dx, ty + y, bz + dz, corner ? pal.corner : (y <= 5 ? pal.wallLow : pal.planks));
-              }
-            }
-            if (y < H) setB(bx - 1, ty + y, bz - 1, B.LADDER);
-          }
-          for (let dx = -1; dx <= 1; dx++) {
-            for (let dz = -1; dz <= 1; dz++) {
-              if (dx === -1 && dz === -1) continue;
-              setB(bx + dx, ty + H - 1, bz + dz, pal.planks);
-            }
-          }
-          setB(bx + 1, ty + 3, bz, B.TORCH_E);
-          setB(bx + 1, ty + 7, bz, B.TORCH_E);
-          placeChest(bx + 1, ty + H, bz + 1, type);
-          setB(bx, ty + H + 1, bz, B.LANTERN);
-
-          carveAndAlignDoorway(bld.doorX, ty, bld.doorZ, fv.dx, fv.dz, {
-            doorWidth: 1, doorHeight: 2, placeDoor: true,
-            padBlock: pal.road, floorBlock: pal.wallLow, stairBlock: pal.stair, foundBlock: pal.found,
-            porchTorches: true, interiorDepth: 1, intHalfW: 0,
-          });
+        } else if (bld.kind === 'blacksmith') {
+          buildBlacksmithComplex(bld);
         } else if (bld.kind === 'animal_pen') {
           const py = bld.floorY;
           for (let dx = -bld.halfW; dx <= bld.halfW; dx++) {
@@ -1873,24 +2432,27 @@ export class StructureManager {
               }
             }
           }
+        } else {
+          buildProfessionHouse(bld);
         }
       }
       return;
     }
 
     // =========================================================================
-    // 2. DESERT PYRAMID (Full Slope Air Clearing, Entrance-Aligned Floor,
-    //    Twin Towers, 4 Chests, Center Stone Pressure Plate over 3x3 TNT Trap!)
+    // 2. AUTHENTIC DESERT PYRAMID (Stepped Sandstone, Twin Watchtowers w/ Orange
+    //    Ankh Facades & Internal Stairwells, Orange/Blue Terracotta Diamond Mosaic
+    //    Centered on BLUE_TERRACOTTA, 10-Block Shaft, 4 Chests & 9-TNT Plate Trap!)
     // =========================================================================
     if (type === STRUCT_TYPE.PYRAMID) {
-      const baseR = 9;
+      const baseR = 10;
       const sy = this.computeAlignedFloorY(sx, sz, sx, sz + baseR, 0, 1);
       st.alignedY = sy;
 
-      // Clear full exterior volume above dunes so sand NEVER clips or buries the pyramid!
+      // Clear full exterior volume above dunes so sand NEVER buries the pyramid!
       for (let dx = -baseR - 1; dx <= baseR + 1; dx++) {
-        for (let dz = -baseR - 1; dz <= baseR + 2; dz++) {
-          for (let y = 1; y <= baseR + 4; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
+        for (let dz = -baseR - 1; dz <= baseR + 3; dz++) {
+          for (let y = 1; y <= baseR + 5; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
         }
       }
       for (let step = 0; step <= baseR; step++) {
@@ -1900,9 +2462,17 @@ export class StructureManager {
             const onEdge = Math.abs(dx) === r || Math.abs(dz) === r;
             if (step === 0) {
               fillFoundation(sx + dx, sy, sz + dz, B.SANDSTONE);
-              setB(sx + dx, sy, sz + dz, (dx === 0 && dz === 0) ? B.CARVED_STONE : B.SANDSTONE_BRICKS);
+              // Orange & Blue Terracotta Diamond Floor Mosaic centered squarely on BLUE_TERRACOTTA keystone!
+              const adx = Math.abs(dx), adz = Math.abs(dz);
+              let fMat = B.SANDSTONE;
+              if (adx === 0 && adz === 0) fMat = B.BLUE_TERRACOTTA;
+              else if (adx + adz === 2 || adx + adz === 4 || (adx === 1 && adz === 1)) fMat = B.ORANGE_TERRACOTTA;
+              else if ((adx + adz) % 2 === 0 && adx <= 5 && adz <= 5) fMat = B.CUT_SANDSTONE;
+              setB(sx + dx, sy, sz + dz, fMat);
             } else if (onEdge || step === baseR) {
-              const mat = step === baseR ? B.GOLD_BLOCK : (step % 2 === 0 ? B.SANDSTONE_BRICKS : B.SANDSTONE);
+              const mat = step === baseR ? B.CHISELED_SANDSTONE
+                : (step === 5 && (Math.abs(dx) === 0 || Math.abs(dz) === 0) ? B.ORANGE_TERRACOTTA
+                  : (step % 2 === 0 ? B.CUT_SANDSTONE : B.SANDSTONE));
               setB(sx + dx, sy + step, sz + dz, mat);
             } else {
               setB(sx + dx, sy + step, sz + dz, B.AIR);
@@ -1910,62 +2480,80 @@ export class StructureManager {
           }
         }
       }
-      // Iconic twin front entrance towers flanking +Z doorway
+
+      // Iconic twin front watchtowers with authentic Orange Terracotta Ankh facades & internal stairwells!
       for (const side of [-1, 1]) {
-        const tx = sx + side * 6;
+        const tx = sx + side * 7;
         const tz = sz + 8;
         for (let dx = -2; dx <= 2; dx++) {
           for (let dz = -2; dz <= 2; dz++) {
             fillFoundation(tx + dx, sy, tz + dz, B.SANDSTONE);
-            for (let y = 0; y <= 8; y++) {
-              const shell = Math.abs(dx) === 2 || Math.abs(dz) === 2 || y === 0 || y === 8;
+            for (let y = 0; y <= 9; y++) {
+              const shell = Math.abs(dx) === 2 || Math.abs(dz) === 2 || y === 0 || y === 9;
               if (shell) {
-                const band = y === 4 || y === 6 ? B.TERRACOTTA : B.SANDSTONE_BRICKS;
-                setB(tx + dx, sy + y, tz + dz, band);
+                // Classic Desert Temple Ankh / Hieroglyph orange terracotta pattern on front (+Z) face!
+                const isFront = dz === 2;
+                const isAnkh = isFront && (
+                  (dx === 0 && y >= 2 && y <= 6) ||
+                  (Math.abs(dx) === 1 && (y === 4 || y === 6)) ||
+                  (Math.abs(dx) === 1 && y === 7)
+                );
+                const isDoorwayIn = dx === -side * 2 && dz === 0 && (y === 1 || y === 2);
+                if (isDoorwayIn) setB(tx + dx, sy + y, tz + dz, B.AIR);
+                else if (isAnkh) setB(tx + dx, sy + y, tz + dz, B.ORANGE_TERRACOTTA);
+                else if (y === 8 && (Math.abs(dx) === 2 || Math.abs(dz) === 2)) setB(tx + dx, sy + y, tz + dz, B.CHISELED_SANDSTONE);
+                else setB(tx + dx, sy + y, tz + dz, y % 2 === 0 ? B.CUT_SANDSTONE : B.SANDSTONE);
               } else {
                 setB(tx + dx, sy + y, tz + dz, B.AIR);
               }
             }
           }
         }
+        // Internal tower stairwell climbing up to the upper walkway
+        for (let y = 1; y <= 8; y++) {
+          const stepPos = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]][(y - 1) & 7];
+          setB(tx + stepPos[0], sy + y, tz + stepPos[1], B.CUT_SANDSTONE);
+        }
       }
-      // Interior archway corridor into central chamber
-      for (let dz = 4; dz <= 9; dz++) {
+
+      // Grand entrance archway corridor into central mosaic hall
+      for (let dz = 4; dz <= baseR; dz++) {
         for (let y = 1; y <= 3; y++) {
           setB(sx - 1, sy + y, sz + dz, B.AIR);
           setB(sx, sy + y, sz + dz, B.AIR);
           setB(sx + 1, sy + y, sz + dz, B.AIR);
         }
       }
-      for (const [px, pz] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) setB(sx + px, sy, sz + pz, B.TERRACOTTA);
-      for (const [px, pz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
-        for (let y = 1; y <= 4; y++) setB(sx + px, sy + y, sz + pz, B.CARVED_STONE);
-        setB(sx + px, sy + 5, sz + pz, B.GLOWSTONE);
+      // 4 Sandstone interior hall pillars + recessed torches
+      for (const [px, pz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) {
+        for (let y = 1; y <= 5; y++) setB(sx + px, sy + y, sz + pz, y === 3 ? B.CHISELED_SANDSTONE : B.CUT_SANDSTONE);
+        setB(sx + px, sy + 6, sz + pz, B.ORANGE_TERRACOTTA);
       }
 
-      // HIDDEN UNDERGROUND TREASURE CHAMBER (-9 blocks below pyramid floor!)
-      const pitFloor = Math.max(5, sy - 9);
+      // HIDDEN DARK VERTICAL TREASURE SHAFT (~10 blocks deep directly beneath center BLUE_TERRACOTTA!)
+      const pitFloor = Math.max(5, sy - 10);
       for (let y = pitFloor + 3; y < sy; y++) {
         for (let dx = -2; dx <= 2; dx++) {
           for (let dz = -2; dz <= 2; dz++) {
             const wall = Math.abs(dx) === 2 || Math.abs(dz) === 2;
-            setB(sx + dx, y, sz + dz, wall ? B.SANDSTONE_BRICKS : B.AIR);
+            setB(sx + dx, y, sz + dz, wall ? B.CUT_SANDSTONE : B.AIR);
           }
         }
       }
+      // Treasure chamber with 4 Loot Chests, 1 center STONE_PRESSURE_PLATE, and 3x3 = 9x TNT directly underneath!
       for (let y = pitFloor - 2; y <= pitFloor + 3; y++) {
         for (let dx = -3; dx <= 3; dx++) {
           for (let dz = -3; dz <= 3; dz++) {
             const wall = Math.abs(dx) === 3 || Math.abs(dz) === 3;
-            if (y === pitFloor - 2) setB(sx + dx, y, sz + dz, B.SANDSTONE_BRICKS);
+            if (y === pitFloor - 2) setB(sx + dx, y, sz + dz, B.SANDSTONE);
             else if (y === pitFloor - 1) setB(sx + dx, y, sz + dz, (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) ? B.TNT : B.SANDSTONE);
-            else if (y === pitFloor) setB(sx + dx, y, sz + dz, B.SANDSTONE_BRICKS);
-            else if (wall) setB(sx + dx, y, sz + dz, y === pitFloor + 2 ? B.TERRACOTTA : B.SANDSTONE_BRICKS);
+            else if (y === pitFloor) setB(sx + dx, y, sz + dz, B.CUT_SANDSTONE);
+            else if (wall) setB(sx + dx, y, sz + dz, y === pitFloor + 2 ? B.ORANGE_TERRACOTTA : B.CUT_SANDSTONE);
             else setB(sx + dx, y, sz + dz, B.AIR);
           }
         }
       }
-      setB(sx, pitFloor + 1, sz, B.PRESSURE_PLATE);
+      setB(sx, pitFloor + 1, sz, B.PRESSURE_PLATE, 0);
       placeChest(sx - 2, pitFloor + 1, sz, type);
       placeChest(sx + 2, pitFloor + 1, sz, type);
       placeChest(sx, pitFloor + 1, sz - 2, type);
@@ -1974,7 +2562,7 @@ export class StructureManager {
       // Unified aligned entrance pad + auto-steps LAST!
       carveAndAlignDoorway(sx, sy, sz + baseR, 0, 1, {
         doorWidth: 3, doorHeight: 3, placeDoor: false,
-        padBlock: B.SANDSTONE_BRICKS, floorBlock: B.SANDSTONE_BRICKS,
+        padBlock: B.CUT_SANDSTONE, floorBlock: B.CUT_SANDSTONE,
         stairBlock: B.STONE_BRICK_STAIRS, foundBlock: B.SANDSTONE,
         porchTorches: true, interiorDepth: 2, intHalfW: 1,
       });
@@ -2322,12 +2910,11 @@ export class StructureManager {
       setB(sx, sy + 3, sz + 4, B.SNOW_BLOCK);
       setB(sx + 1, sy + 3, sz + 4, B.SNOW_BLOCK);
 
-      // Cozy Bright Igloo Interior
-      setB(sx - 2, sy + 1, sz - 1, B.BED_HEAD);
-      setB(sx - 2, sy + 1, sz, B.BED_FOOT);
-      setB(sx + 2, sy + 1, sz - 1, B.FURNACE_LIT);
+      // Cozy Bright Igloo Interior (strictly linked Red Bed + UNLIT Furnace!)
+      placeLinkedBedInChunk(sx - 2, sy + 1, sz, 0, 0);
+      setB(sx + 2, sy + 1, sz - 1, B.FURNACE, 0);
       setB(sx + 2, sy + 1, sz, B.CRAFTING_TABLE);
-      setB(sx, sy + 2, sz - 2, B.TORCH_N);
+      placeWallTorchSafe(sx, sy + 2, sz - 2, B.TORCH_N);
       for (let dz = -1; dz <= 2; dz++) setB(sx, sy + 1, sz + dz, B.CARPET_RED);
 
       if (st.hasBasement) {
@@ -2387,7 +2974,6 @@ export class StructureManager {
     // =========================================================================
     if (type === STRUCT_TYPE.BADLANDS_MINE) {
       const sy = st.y;
-      // Dramatic Layered Terracotta Spires flanking the open-air mine!
       for (const [ox, oz, spireH, rad] of [[-14, -12, 16, 4], [15, -10, 14, 3], [-12, 13, 12, 3], [13, 13, 17, 4]]) {
         const spx = sx + ox, spz = sz + oz, spy = sampleY(spx, spz);
         for (let y = 0; y <= spireH; y++) {
@@ -2404,7 +2990,6 @@ export class StructureManager {
         }
       }
 
-      // Main East-West dark-wood surface mineshaft rail line (4-block arch clearance, NO low lanterns!)
       for (let d = -18; d <= 18; d++) {
         const wx = sx + d;
         for (let w = -1; w <= 1; w++) {
@@ -2413,9 +2998,7 @@ export class StructureManager {
           setB(wx, sy, wz, B.SPRUCE_PLANKS);
           for (let y = 1; y <= 5; y++) setB(wx, sy + y, wz, B.AIR);
         }
-        // Intact surface rails across the open mesa
         setB(wx, sy + 1, sz, B.RAIL);
-        // Dark-wood 4-block-high support arches every 4 blocks (pillars y+1..y+3, crossbeam y+4, wall torch y+3!)
         if (Math.abs(d) % 4 === 2) {
           for (let y = 1; y <= 3; y++) {
             setB(wx, sy + y, sz - 2, B.OAK_FENCE);
@@ -2428,14 +3011,12 @@ export class StructureManager {
           for (let w = -2; w <= 2; w++) setB(wx, sy + 4, sz + w, B.SPRUCE_PLANKS);
           if (Math.abs(d) % 8 === 2) setB(wx, sy + 3, sz - 1, B.TORCH_N);
         }
-        // High-altitude exposed Gold Ore seams flanking the mesa cut!
         if (Math.abs(d) % 2 === 0) {
           setB(wx, sy + 1, sz - 3, (Math.abs(d) % 4 === 0) ? B.GOLD_ORE : B.TERRACOTTA);
           setB(wx, sy + 2, sz + 3, (Math.abs(d) % 6 === 0) ? B.GOLD_ORE : B.TERRACOTTA);
         }
       }
 
-      // North & South surface rail spurs into rich mesa Gold Ore outcrops!
       for (let dz = -14; dz <= 12; dz++) {
         if (Math.abs(dz) <= 1) continue;
         const wz = sz + dz;
@@ -2455,14 +3036,13 @@ export class StructureManager {
         }
       }
 
-      // Rich surface Gold Ore wall face at North spur end + supply chests + attached cobwebs
       for (let dx = -2; dx <= 2; dx++) {
         for (let y = 1; y <= 3; y++) {
           setB(sx + dx, sy + y, sz - 15, ((dx + y) & 1) === 0 ? B.GOLD_ORE : B.TERRACOTTA);
         }
       }
       setB(sx - 2, sy + 1, sz - 1, B.CRAFTING_TABLE);
-      setB(sx - 2, sy + 1, sz + 1, B.FURNACE_LIT);
+      setB(sx - 2, sy + 1, sz + 1, B.FURNACE, 0); // strictly UNLIT!
       placeChest(sx + 2, sy + 1, sz - 1, type);
       placeChest(sx - 1, sy + 1, sz - 13, type);
       placeChest(sx + 1, sy + 1, sz + 11, type);
@@ -2472,87 +3052,190 @@ export class StructureManager {
     }
 
     // =========================================================================
-    // 9. COMPACT WOODLAND MANSION (Full Roof Clearing, Sealed Double Doors, Steps!)
+    // 9. GRAND 3-STORY WOODLAND MANSION (Dark-Oak & Cobblestone Manor, Red/White
+    //    Carpeted Lobby, Grand Staircase, Banquet Hall, Library, Storage, Prison
+    //    Cells, Upper Sanctum, Multi-Pane Windows & Guarded Treasure Chests!)
     // =========================================================================
     if (type === STRUCT_TYPE.WOODLAND_MANSION) {
-      const W = 9, D = 7, H = 9;
+      const W = 15, D = 12, H = 15; // 31x25 grand 3-story footprint (floors at y=0, y=5, y=10; roof peak y=24)
       const sy = this.computeAlignedFloorY(sx, sz, sx, sz + D, 0, 1);
       st.alignedY = sy;
 
-      // Clear full footprint up to roof ridge peak (H + D + 3 = 19) so hills/trees NEVER slice the roof!
+      // 1. Clear full footprint + roof peak volume and build solid cobblestone foundation down into hills!
       for (let dx = -W - 1; dx <= W + 1; dx++) {
         for (let dz = -D - 1; dz <= D + 2; dz++) {
           fillFoundation(sx + dx, sy, sz + dz, B.COBBLESTONE);
-          setB(sx + dx, sy, sz + dz, (Math.abs(dx) <= W && Math.abs(dz) <= D) ? B.SPRUCE_PLANKS : B.COBBLESTONE);
-          for (let y = 1; y <= H + D + 4; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
+          const inside = Math.abs(dx) <= W && Math.abs(dz) <= D;
+          setB(sx + dx, sy, sz + dz, inside ? B.DARK_OAK_PLANKS : B.COBBLESTONE);
+          for (let y = 1; y <= H + 11; y++) setB(sx + dx, sy + y, sz + dz, B.AIR);
         }
       }
-      // Exterior 2-story walls
+
+      // 2. Grand 3-story exterior Dark-Oak & Cobblestone facade with multi-pane glass windows!
       for (let y = 1; y <= H; y++) {
         for (let dx = -W; dx <= W; dx++) {
           for (let dz = -D; dz <= D; dz++) {
             const onWall = Math.abs(dx) === W || Math.abs(dz) === D;
-            const pillar = (Math.abs(dx) === W || dx === 0 || Math.abs(dx) === 4) && (Math.abs(dz) === D || dz === 0);
             if (!onWall) continue;
-            if (dz === D && (dx === -1 || dx === 0) && y <= 2) continue; // Clean contiguous double doors!
-            const isWin = (y === 2 || y === 3 || y === 6 || y === 7) && !pillar && (Math.abs(dx) % 4 === 2 || Math.abs(dz) === 3);
-            if (isWin) setB(sx + dx, sy + y, sz + dz, B.GLASS);
-            else if (pillar || (dz === D && (dx === -2 || dx === 1))) setB(sx + dx, sy + y, sz + dz, B.SPRUCE_LOG);
-            else setB(sx + dx, sy + y, sz + dz, (y === 1 || y === 5) ? B.COBBLESTONE : B.WITCHWOOD_PLANKS);
+            // Grand double-door entrance on +Z wall
+            if (dz === D && (dx === -1 || dx === 0) && y <= 3) continue;
+            const isPillar = (Math.abs(dx) === W || Math.abs(dx) === 5 || Math.abs(dx) === 10) && (Math.abs(dz) === D || Math.abs(dz) === 4 || Math.abs(dz) === 8 || dz === 0);
+            const isCornice = y === 1 || y === 5 || y === 10 || y === H;
+            const isWinY = (y === 2 || y === 3 || y === 7 || y === 8 || y === 12 || y === 13);
+            const isWinCol = !isPillar && (
+              (Math.abs(dz) === D && Math.abs(dx) >= 2 && Math.abs(dx) <= W - 2 && (Math.abs(dx) % 5 === 2 || Math.abs(dx) % 5 === 3)) ||
+              (Math.abs(dx) === W && Math.abs(dz) >= 2 && Math.abs(dz) <= D - 2 && (Math.abs(dz) % 4 === 2 || Math.abs(dz) % 4 === 3))
+            );
+            if (isWinY && isWinCol) {
+              setB(sx + dx, sy + y, sz + dz, B.GLASS);
+            } else if (isPillar || (dz === D && (dx === -2 || dx === 1))) {
+              setB(sx + dx, sy + y, sz + dz, B.DARK_OAK_LOG);
+            } else if (isCornice) {
+              setB(sx + dx, sy + y, sz + dz, y === 1 ? B.COBBLESTONE : B.STONE_BRICKS);
+            } else {
+              setB(sx + dx, sy + y, sz + dz, B.DARK_OAK_PLANKS);
+            }
           }
         }
       }
-      // Second floor deck
+
+      // 3. Floor 2 (y=sy+5) & Floor 3 (y=sy+10) decks with open central Grand Atrium stairwells!
       for (let dx = -W + 1; dx <= W - 1; dx++) {
         for (let dz = -D + 1; dz <= D - 1; dz++) {
-          if (Math.abs(dx) <= 2 && dz >= -2 && dz <= 4) continue;
-          setB(sx + dx, sy + 5, sz + dz, B.BIRCH_PLANKS);
+          const inAtrium2 = Math.abs(dx) <= 3 && dz >= -5 && dz <= 4;
+          if (!inAtrium2) setB(sx + dx, sy + 5, sz + dz, B.BIRCH_PLANKS);
+          const inAtrium3 = Math.abs(dx) <= 2 && dz >= -5 && dz <= 2;
+          if (!inAtrium3) setB(sx + dx, sy + 10, sz + dz, B.DARK_OAK_PLANKS);
         }
       }
-      for (let dz = -D + 1; dz <= D - 1; dz++) {
-        if (Math.abs(dz) <= 1) continue;
-        for (let y = 1; y <= 4; y++) {
-          setB(sx - 4, sy + y, sz + dz, B.SPRUCE_PLANKS);
-          setB(sx + 4, sy + y, sz + dz, B.SPRUCE_PLANKS);
-        }
-      }
-      for (let dz = -D + 2; dz <= D - 1; dz++) setB(sx, sy + 1, sz + dz, B.CARPET_RED);
-      for (let step = 0; step < 5; step++) {
-        setB(sx - 1, sy + 1 + step, sz - 2 - step, B.OAK_PLANKS);
-        setB(sx, sy + 1 + step, sz - 2 - step, B.OAK_PLANKS);
-        setB(sx + 1, sy + 1 + step, sz - 2 - step, B.OAK_PLANKS);
-      }
-      for (let dz = -D + 1; dz <= D - 1; dz++) {
-        for (let y = 1; y <= 3; y++) setB(sx - W + 1, sy + y, sz + dz, B.BOOKSHELF);
-      }
-      placeChest(sx - W + 2, sy + 1, sz, type);
-      setB(sx + W - 1, sy + 1, sz - 2, B.GOLD_BLOCK);
-      setB(sx + W - 1, sy + 1, sz + 2, B.CRAFTING_TABLE);
-      setB(sx + W - 1, sy + 1, sz, B.FURNACE_LIT);
-      placeChest(sx + W - 2, sy + 1, sz - 4, type);
-      setB(sx + W - 2, sy + 6, sz - 2, B.BED_HEAD);
-      setB(sx + W - 2, sy + 6, sz - 1, B.BED_FOOT);
-      placeChest(sx - W + 2, sy + 6, sz - 4, type);
 
-      // Steep Dark Pitched Manor Roof
-      for (let r = 0; r <= D + 1; r++) {
-        const zOff = D + 1 - r;
-        for (let dx = -W - 1; dx <= W + 1; dx++) {
-          setB(sx + dx, sy + H + r, sz - zOff, B.ROOF_SHINGLES);
-          setB(sx + dx, sy + H + r, sz + zOff, B.ROOF_SHINGLES);
-          if (Math.abs(dx) === W && r > 0 && r <= D) {
-            for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) setB(sx + dx, sy + H + r, sz + dz, B.SPRUCE_PLANKS);
+      // 4. Interior Room Partitions (Ground Floor: Lobby, Banquet Hall West, Prison & Storage East; Floor 2: Library West, Armory/Barracks East; Floor 3: Upper Sanctum!)
+      for (let dz = -D + 1; dz <= D - 1; dz++) {
+        const doorGap = Math.abs(dz) <= 1 || dz === 6 || dz === -6;
+        if (!doorGap) {
+          for (let y = 1; y <= 4; y++) {
+            setB(sx - 5, sy + y, sz + dz, B.DARK_OAK_PLANKS);
+            setB(sx + 5, sy + y, sz + dz, B.DARK_OAK_PLANKS);
+          }
+          for (let y = 6; y <= 9; y++) {
+            setB(sx - 5, sy + y, sz + dz, B.DARK_OAK_PLANKS);
+            setB(sx + 5, sy + y, sz + dz, B.DARK_OAK_PLANKS);
           }
         }
       }
-      setB(sx, sy + H - 1, sz + 1, B.LANTERN);
-      setB(sx - 6, sy + 4, sz, B.LANTERN);
-      setB(sx + 6, sy + 4, sz, B.LANTERN);
+      // East wing divider separating Storage (+Z) from Prison Cells (-Z)
+      for (let dx = 6; dx <= W - 1; dx++) {
+        if (dx === 10) continue;
+        for (let y = 1; y <= 4; y++) setB(sx + dx, sy + y, sz, B.COBBLESTONE);
+      }
 
-      // Unified contiguous double-door portico + aligned front stairs LAST!
+      // 5. Red & White Carpeted Entrance Lobby + Grand Oak Staircase (Ground -> Floor 2 -> Floor 3)
+      for (let dz = -5; dz <= D - 1; dz++) {
+        setB(sx, sy + 1, sz + dz, B.CARPET_RED);
+        setB(sx - 1, sy + 1, sz + dz, B.CARPET_RED);
+        setB(sx - 2, sy + 1, sz + dz, B.CARPET_WHITE);
+        setB(sx + 1, sy + 1, sz + dz, B.CARPET_WHITE);
+      }
+      // Grand central staircase ascending north from Floor 1 -> Floor 2
+      for (let step = 0; step < 5; step++) {
+        for (let ox = -2; ox <= 2; ox++) {
+          setB(sx + ox, sy + 1 + step, sz - 2 - step, B.OAK_STAIRS, 0);
+        }
+      }
+      // Second staircase rising along rear gallery from Floor 2 -> Floor 3
+      for (let step = 0; step < 5; step++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          setB(sx + ox, sy + 6 + step, sz - 7 - Math.min(4, step), B.OAK_STAIRS, 0);
+        }
+      }
+
+      // 6. Ground Floor West Wing — Banquet Hall (long oak feast table, chairs & hanging lantern chandelier!)
+      for (let dz = -8; dz <= 6; dz++) {
+        setB(sx - 10, sy + 1, sz + dz, B.DARK_OAK_PLANKS);
+        setB(sx - 11, sy + 1, sz + dz, B.DARK_OAK_PLANKS);
+        if (Math.abs(dz) % 2 === 0) {
+          setB(sx - 9, sy + 1, sz + dz, B.OAK_STAIRS, 3);
+          setB(sx - 12, sy + 1, sz + dz, B.OAK_STAIRS, 1);
+        }
+      }
+      setB(sx - 10, sy + 4, sz, B.LANTERN);
+      setB(sx - 10, sy + 4, sz - 6, B.LANTERN);
+      setB(sx - 10, sy + 4, sz + 6, B.LANTERN);
+
+      // 7. Ground Floor East Wing South — Storage Room (Barrels, Crafting Table, UNLIT Furnace & Chest!)
+      for (let dx = 7; dx <= 13; dx += 2) {
+        setB(sx + dx, sy + 1, sz + 10, B.BARREL);
+        setB(sx + dx, sy + 2, sz + 10, B.BARREL);
+      }
+      setB(sx + 13, sy + 1, sz + 4, B.CRAFTING_TABLE);
+      setB(sx + 13, sy + 1, sz + 6, B.FURNACE, 1); // strictly UNLIT!
+      placeChest(sx + 12, sy + 1, sz + 8, type);
+
+      // 8. Ground Floor East Wing North — Prison Cells (Iron Bars + Stone Floors)
+      for (let dx = 6; dx <= 14; dx++) {
+        if (dx !== 8 && dx !== 12) {
+          setB(sx + dx, sy + 1, sz - 5, B.IRON_BARS);
+          setB(sx + dx, sy + 2, sz - 5, B.IRON_BARS);
+          setB(sx + dx, sy + 3, sz - 5, B.IRON_BARS);
+        }
+      }
+      placeChest(sx + 13, sy + 1, sz - 10, type);
+
+      // 9. Second Floor West Wing — Grand Study / Library (Bookshelves, Lectern & Enchanted Chest!)
+      for (let dz = -10; dz <= 10; dz += 2) {
+        for (let y = 6; y <= 8; y++) setB(sx - W + 1, sy + y, sz + dz, B.BOOKSHELF);
+      }
+      setB(sx - 10, sy + 6, sz - 2, B.LECTERN);
+      placeChest(sx - 12, sy + 6, sz - 8, type);
+
+      // 10. Second Floor East Wing — Illager Quarters (linked dark/red Beds & Treasure Chest!)
+      placeLinkedBedInChunk(sx + 12, sy + 6, sz - 4, 0, 0);
+      placeLinkedBedInChunk(sx + 12, sy + 6, sz + 4, 0, 6);
+      placeChest(sx + 13, sy + 6, sz - 9, type);
+
+      // 11. Third Floor — Upper Evoker Sanctum (Gold & Red Carpet Shrine + Guarded Treasure Chests!)
+      for (let dx = -4; dx <= 4; dx++) {
+        for (let dz = -9; dz <= -2; dz++) {
+          setB(sx + dx, sy + 11, sz + dz, ((dx + dz) & 1) === 0 ? B.CARPET_RED : B.CARPET_WHITE);
+        }
+      }
+      setB(sx, sy + 11, sz - 9, B.GOLD_BLOCK);
+      setB(sx - 1, sy + 11, sz - 9, B.EMERALD_BLOCK);
+      setB(sx + 1, sy + 11, sz - 9, B.EMERALD_BLOCK);
+      placeChest(sx - 3, sy + 11, sz - 9, type);
+      placeChest(sx + 3, sy + 11, sz - 9, type);
+
+      // 12. Chandeliers & Wall Lighting
+      for (const [lx, ly, lz] of [
+        [0, 9, 2], [0, 14, -4], [-10, 9, 0], [10, 9, 0], [10, 4, 6], [10, 4, -8],
+      ]) {
+        setB(sx + lx, sy + ly, sz + lz, B.LANTERN);
+      }
+
+      // 13. Grand Steep Gabled Dark-Oak Roof with Stone Trim!
+      const roofSteps = Math.min(9, D);
+      for (let r = 0; r <= roofSteps; r++) {
+        const zOff = D + 1 - r;
+        const rMat = r === 0 ? B.COBBLESTONE : B.ROOF_SHINGLES;
+        for (let dx = -W - 1; dx <= W + 1; dx++) {
+          setB(sx + dx, sy + H + r, sz - zOff, rMat);
+          setB(sx + dx, sy + H + r, sz + zOff, rMat);
+          if (Math.abs(dx) === W && r > 0 && r < roofSteps) {
+            for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) setB(sx + dx, sy + H + r, sz + dz, B.DARK_OAK_PLANKS);
+          }
+        }
+      }
+      // Flat top ridge deck capping the gable cleanly
+      for (let dx = -W - 1; dx <= W + 1; dx++) {
+        for (let dz = -(D + 1 - roofSteps); dz <= (D + 1 - roofSteps); dz++) {
+          setB(sx + dx, sy + H + roofSteps, sz + dz, B.DARK_OAK_PLANKS);
+        }
+      }
+
+      // Unified grand double-door portico + aligned front stairs LAST!
       carveAndAlignDoorway(sx, sy, sz + D, 0, 1, {
-        doorWidth: 2, doorHeight: 2, placeDoor: true,
-        padBlock: B.COBBLESTONE, floorBlock: B.SPRUCE_PLANKS,
+        doorWidth: 2, doorHeight: 3, placeDoor: true,
+        padBlock: B.COBBLESTONE, floorBlock: B.DARK_OAK_PLANKS,
         stairBlock: B.COBBLE_STAIRS, foundBlock: B.COBBLESTONE,
         porchTorches: true, interiorDepth: 2, intHalfW: 1,
       });
@@ -2665,42 +3348,152 @@ export class StructureManager {
     }
 
     // =========================================================================
-    // 12. UNDERWATER OCEAN MONUMENT
+    // 12. GRAND UNDERWATER OCEAN MONUMENT (41x41 Prismarine Temple, Seabed Pillars,
+    //     Pillared Front Archway, Central 8x GOLD_BLOCK Core in Dark Prismarine,
+    //     24x WET_SPONGE Room, Left/Right Wing & Penthouse Chambers for 3 Elder Guardians!)
     // =========================================================================
     if (type === STRUCT_TYPE.OCEAN_MONUMENT) {
-      const sy = st.y;
-      const baseR = 11;
-      for (let step = 0; step <= 8; step++) {
-        const r = baseR - step;
-        for (let dx = -r; dx <= r; dx++) {
-          for (let dz = -r; dz <= r; dz++) {
-            const onEdge = Math.abs(dx) === r || Math.abs(dz) === r;
-            if (step === 0) {
-              fillFoundation(sx + dx, sy, sz + dz, B.PRISMARINE);
-              setB(sx + dx, sy, sz + dz, B.PRISMARINE);
-            } else if (onEdge || step === 8) {
-              const isLight = (Math.abs(dx) === r && Math.abs(dz) === r) || (step === 8 && dx === 0 && dz === 0);
-              setB(sx + dx, sy + step, sz + dz, isLight ? B.SEA_LANTERN : B.PRISMARINE);
-            } else {
-              setB(sx + dx, sy + step, sz + dz, B.WATER);
+      const sy = Math.max(9, Math.min(12, st.y)); // top sy + 19 <= 31 < SEA_LEVEL(32) — fully submerged!
+      const R = 20; // 41x41 grand monument footprint
+
+      // 1. Tall Prismarine Support Pillars anchoring monument cleanly down to seabed (spaced every 5 blocks)
+      for (let dx = -R; dx <= R; dx += 5) {
+        for (let dz = -R; dz <= R; dz += 5) {
+          for (let ox = 0; ox <= 1; ox++) {
+            for (let oz = 0; oz <= 1; oz++) {
+              fillFoundation(sx + dx + ox, sy, sz + dz + oz, B.PRISMARINE);
             }
           }
         }
       }
-      for (let dz = 7; dz <= baseR + 2; dz++) {
-        for (let y = 1; y <= 3; y++) {
-          for (let dx = -1; dx <= 1; dx++) setB(sx + dx, sy + y, sz + dz, B.WATER);
+
+      // 2. Flooded monument foundation deck (y = sy) + clear interior water volume up to SEA_LEVEL
+      for (let dx = -R; dx <= R; dx++) {
+        for (let dz = -R; dz <= R; dz++) {
+          const isTrim = Math.abs(dx) === R || Math.abs(dz) === R || (dx % 4 === 0 && dz % 4 === 0);
+          setB(sx + dx, sy, sz + dz, isTrim ? B.DARK_PRISMARINE : B.PRISMARINE_BRICKS);
+          for (let y = 1; y <= 20; y++) {
+            if (sy + y <= SEA_LEVEL) setB(sx + dx, sy + y, sz + dz, B.WATER);
+          }
         }
       }
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          setB(sx + dx, sy + 1, sz + dz, B.GOLD_BLOCK);
-          setB(sx + dx, sy + 2, sz + dz, (dx === 0 && dz === 0) ? B.SEA_LANTERN : B.PRISMARINE);
+
+      // 3. Stepped Grand Prismarine Pyramid Core (y = sy+1..sy+18, radius 18 -> 5) + Top Penthouse Chamber (y = sy+12..sy+18)!
+      for (let step = 1; step <= 18; step++) {
+        const r = Math.max(5, 19 - Math.floor(step * 0.85));
+        for (let dx = -r; dx <= r; dx++) {
+          for (let dz = -r; dz <= r; dz++) {
+            const onEdge = Math.abs(dx) === r || Math.abs(dz) === r;
+            const isCorner = Math.abs(dx) === r && Math.abs(dz) === r;
+            if (step === 18) {
+              // Penthouse roof cap with glowing Sea Lantern crown
+              const crown = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+              setB(sx + dx, sy + step, sz + dz, crown ? B.SEA_LANTERN : (isCorner ? B.DARK_PRISMARINE : B.PRISMARINE_BRICKS));
+            } else if (onEdge) {
+              const isLantern = (step % 4 === 2 && (Math.abs(dx) === 3 || Math.abs(dz) === 3)) || (isCorner && step % 5 === 0);
+              const mat = isLantern ? B.SEA_LANTERN
+                : (isCorner || step % 5 === 0) ? B.DARK_PRISMARINE
+                : ((dx + dz + step) % 3 === 0 ? B.PRISMARINE : B.PRISMARINE_BRICKS);
+              setB(sx + dx, sy + step, sz + dz, mat);
+            }
+          }
         }
       }
-      for (let dx = -5; dx <= -3; dx++) setB(sx + dx, sy + 1, sz - 4, B.SPONGE);
-      placeChest(sx + 4, sy + 1, sz - 4, type);
-      placeChest(sx - 4, sy + 1, sz + 4, type);
+
+      // 4. Left & Right Flanking Monument Wings (-X and +X, housing Left & Right Elder Guardians + Sponge Room!)
+      for (const side of [-1, 1]) {
+        const wx0 = side * 12;
+        for (let dx = -6; dx <= 6; dx++) {
+          for (let dz = -11; dz <= 11; dz++) {
+            const onWall = Math.abs(dx) === 6 || Math.abs(dz) === 11;
+            const isArchGap = (dx === -side * 6 && Math.abs(dz) <= 2); // connects wing to central hall!
+            for (let y = 1; y <= 9; y++) {
+              if (y === 9) {
+                setB(sx + wx0 + dx, sy + y, sz + dz, (Math.abs(dx) % 3 === 0 && Math.abs(dz) % 4 === 0) ? B.SEA_LANTERN : B.PRISMARINE_BRICKS);
+              } else if (onWall && !(isArchGap && y <= 4)) {
+                const trim = y === 1 || y === 8 || (Math.abs(dx) === 6 && Math.abs(dz) === 11);
+                setB(sx + wx0 + dx, sy + y, sz + dz, trim ? B.DARK_PRISMARINE : B.PRISMARINE);
+              } else {
+                setB(sx + wx0 + dx, sy + y, sz + dz, B.WATER);
+              }
+            }
+          }
+        }
+        // Decorative Prismarine pillars inside each wing (give players authentic cover from Guardian laser beams!)
+        for (const [px, pz] of [[-3, -5], [3, -5], [-3, 5], [3, 5]]) {
+          for (let y = 1; y <= 8; y++) {
+            setB(sx + wx0 + px, sy + y, sz + pz, y === 5 ? B.SEA_LANTERN : B.PRISMARINE_BRICKS);
+          }
+        }
+      }
+
+      // 5. Grand Pillared Front Entrance Archway (+Z face, leading directly into flooded central corridors!)
+      for (let dz = 11; dz <= R; dz++) {
+        for (let y = 1; y <= 7; y++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            const isPillar = Math.abs(dx) === 4 && (dz === R || dz === R - 3 || dz === R - 6);
+            const isArchTop = y === 7;
+            if (isArchTop) setB(sx + dx, sy + y, sz + dz, Math.abs(dx) === 4 ? B.SEA_LANTERN : B.DARK_PRISMARINE);
+            else if (isPillar) setB(sx + dx, sy + y, sz + dz, B.PRISMARINE_BRICKS);
+            else setB(sx + dx, sy + y, sz + dz, B.WATER);
+          }
+        }
+      }
+
+      // 6. Central Flooded Hall + Penthouse Floor (y = sy + 11) with open central water shaft (access to Top Elder Guardian!)
+      for (let dx = -6; dx <= 6; dx++) {
+        for (let dz = -6; dz <= 6; dz++) {
+          const isShaft = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+          if (!isShaft) {
+            setB(sx + dx, sy + 11, sz + dz, (Math.abs(dx) === 6 || Math.abs(dz) === 6) ? B.DARK_PRISMARINE : B.PRISMARINE_BRICKS);
+          }
+        }
+      }
+      // Interior central hall pillars (laser-breaking cover!)
+      for (const [px, pz] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) {
+        for (let y = 1; y <= 10; y++) {
+          setB(sx + px, sy + y, sz + pz, (y === 4 || y === 8) ? B.SEA_LANTERN : B.PRISMARINE_BRICKS);
+        }
+      }
+
+      // 7. CENTRAL TREASURE CHAMBER: EXACTLY 8x GOLD_BLOCK (2x2x2) encased cleanly inside Dark Prismarine shrine!
+      for (let dx = -2; dx <= 1; dx++) {
+        for (let dz = -2; dz <= 1; dz++) {
+          for (let y = 2; y <= 5; y++) {
+            const innerGold = (dx === -1 || dx === 0) && (dz === -1 || dz === 0) && (y === 3 || y === 4);
+            setB(sx + dx, sy + y, sz + dz, innerGold ? B.GOLD_BLOCK : B.DARK_PRISMARINE);
+          }
+        }
+      }
+      // Pedestal under Treasure Shrine + glowing corner lanterns
+      for (let dx = -2; dx <= 1; dx++) {
+        for (let dz = -2; dz <= 1; dz++) setB(sx + dx, sy + 1, sz + dz, B.PRISMARINE_BRICKS);
+      }
+      setB(sx - 2, sy + 6, sz - 2, B.SEA_LANTERN);
+      setB(sx + 1, sy + 6, sz - 2, B.SEA_LANTERN);
+      setB(sx - 2, sy + 6, sz + 1, B.SEA_LANTERN);
+      setB(sx + 1, sy + 6, sz + 1, B.SEA_LANTERN);
+
+      // 8. SPONGE ROOM (North rear flooded chamber, dz = -14..-9, ceiling lined with 24x WET_SPONGE blocks!)
+      for (let dx = -4; dx <= 3; dx++) {
+        for (let dz = -14; dz <= -9; dz++) {
+          const onWall = dx === -4 || dx === 3 || dz === -14 || dz === -9;
+          const isDoor = dz === -9 && (dx === -1 || dx === 0);
+          for (let y = 1; y <= 6; y++) {
+            if (y === 6) setB(sx + dx, sy + y, sz + dz, B.PRISMARINE_BRICKS);
+            else if (onWall && !(isDoor && y <= 3)) setB(sx + dx, sy + y, sz + dz, B.PRISMARINE);
+            else setB(sx + dx, sy + y, sz + dz, B.WATER);
+          }
+        }
+      }
+      // 6x4 = 24 WET_SPONGE blocks lining the Sponge Room ceiling!
+      for (let dx = -3; dx <= 2; dx++) {
+        for (let dz = -13; dz <= -10; dz++) {
+          setB(sx + dx, sy + 5, sz + dz, B.WET_SPONGE);
+        }
+      }
+      setB(sx - 3, sy + 1, sz - 13, B.SEA_LANTERN);
+      setB(sx + 2, sy + 1, sz - 13, B.SEA_LANTERN);
       return;
     }
 

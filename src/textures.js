@@ -3,7 +3,7 @@
 //               + Isometric 3D Block & Tool Icon Generator
 // ============================================================================
 
-import { B, BLOCKS, ITEMS, TEX, NUM_TEXTURES, RENDER, isTorchBlock } from './constants.js';
+import { B, BLOCKS, ITEMS, TEX, NUM_TEXTURES, RENDER, isTorchBlock, isAnvilBlock, getBedColorByItemId } from './constants.js';
 
 export const TEX_SIZE = 32;
 
@@ -2470,6 +2470,630 @@ function makeTile(layerId) {
       }
       break;
     }
+    case TEX.ANVIL_TOP:
+    case TEX.ANVIL_CHIPPED_TOP:
+    case TEX.ANVIL_DAMAGED_TOP:
+    case TEX.ANVIL_SIDE: {
+      const wear = layerId === TEX.ANVIL_DAMAGED_TOP ? 2 : (layerId === TEX.ANVIL_CHIPPED_TOP ? 1 : 0);
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2301 + layerId);
+          const edge = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+          const innerRim = gx === 1 || gx === 14 || gy === 1 || gy === 14;
+          let r = 68 + n * 16, g = 72 + n * 16, b = 78 + n * 18;
+          if (layerId !== TEX.ANVIL_SIDE) {
+            if (edge) { r = 46; g = 49; b = 55; }
+            else if (innerRim) { r = 92 + n * 14; g = 96 + n * 14; b = 104 + n * 14; }
+            else { r = 74 + n * 14; g = 78 + n * 14; b = 85 + n * 14; }
+            // Crisp dark crack lines on Chipped / Damaged Anvil tops
+            const chip1 = wear >= 1 && ((gx === 5 && gy >= 2 && gy <= 6) || (gx === 6 && gy >= 5 && gy <= 8) || (gx === 11 && gy >= 9 && gy <= 13));
+            const chip2 = wear >= 2 && ((gy === 7 && gx >= 3 && gx <= 12) || (gx === 9 && gy >= 3 && gy <= 12) || (gx === 4 && gy >= 9 && gy <= 13));
+            if (chip1 || chip2) { r = 24; g = 26; b = 30; }
+          } else {
+            if (edge) { r = 42; g = 45; b = 50; }
+            else if (gy === 5 || gy === 11) { r = 52; g = 56; b = 62; }
+            else { r = 62 + n * 14; g = 66 + n * 14; b = 72 + n * 14; }
+          }
+          set16(gx, gy, r, g, b, 255, edge ? 0.45 : 0.72 + n * 0.1, 0.36, 0.78, 0, edge ? 0.78 : 0.96);
+        }
+      }
+      break;
+    }
+    case TEX.BLAST_FURNACE_FRONT:
+    case TEX.BLAST_FURNACE_LIT: {
+      const lit = layerId === TEX.BLAST_FURNACE_LIT;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2311);
+          // Lower smooth-stone base (gy >= 12)
+          if (gy >= 12) {
+            const border = gy === 12 || gy === 15 || gx === 0 || gx === 15;
+            const v = border ? 122 : (152 + n * 16);
+            set16(gx, gy, v, v + 2, v + 5, 255, border ? 0.48 : 0.68, 0.78, 0.12, 0, border ? 0.8 : 0.96);
+          } else if (gy >= 6 && gy <= 10 && gx >= 3 && gx <= 12) {
+            // Slatted forged-iron furnace vents (cold dark when unlit, bright amber-orange when lit!)
+            const slat = (gy === 7 || gy === 9);
+            if (slat) {
+              set16(gx, gy, 44 + n * 8, 48 + n * 8, 54 + n * 8, 255, 0.62, 0.42, 0.74, 0, 0.88);
+            } else if (lit) {
+              const hot = 1 - Math.abs(gx - 7.5) / 6;
+              const c = mixColor([238, 92, 18], [255, 232, 110], Math.min(1, hot * 0.75 + n * 0.35));
+              set16(gx, gy, c[0], c[1], c[2], 255, 0.3, 0.35, 0.15, 0.92, 1);
+            } else {
+              set16(gx, gy, 20, 22, 26, 255, 0.15, 0.95, 0.05, 0, 0.45);
+            }
+          } else {
+            // Dark riveted forged-iron upper cowl/hood
+            const rivet = (gy === 2 && (gx === 2 || gx === 13)) || (gy === 11 && (gx === 2 || gx === 13));
+            const frame = gx === 0 || gx === 15 || gy === 0 || gy === 5 || gy === 11;
+            let r = 64 + n * 12, g = 68 + n * 12, b = 76 + n * 14;
+            if (rivet) { r = 112; g = 118; b = 128; }
+            else if (frame) { r = 44; g = 47; b = 54; }
+            set16(gx, gy, r, g, b, 255, rivet ? 0.9 : (frame ? 0.45 : 0.7), 0.4, 0.72, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BLAST_FURNACE_SIDE:
+    case TEX.BLAST_FURNACE_TOP: {
+      const isTop = layerId === TEX.BLAST_FURNACE_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2319 + layerId);
+          if (!isTop && gy >= 11) {
+            const seam = gy === 11 || gy === 15 || gx === 0 || gx === 15;
+            const v = seam ? 120 : (152 + n * 14);
+            set16(gx, gy, v, v + 2, v + 5, 255, seam ? 0.46 : 0.68, 0.78, 0.12, 0, 0.94);
+          } else {
+            const border = gx === 0 || gx === 15 || gy === 0 || gy === 15 || (isTop && (gx === 4 || gx === 11 || gy === 4 || gy === 11));
+            const rivet = isTop && ((gx === 2 || gx === 13) && (gy === 2 || gy === 13));
+            let r = 66 + n * 14, g = 70 + n * 14, b = 78 + n * 16;
+            if (rivet) { r = 114; g = 120; b = 130; }
+            else if (border) { r = 46; g = 49; b = 56; }
+            set16(gx, gy, r, g, b, 255, rivet ? 0.88 : (border ? 0.48 : 0.72), 0.4, 0.72, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SMOKER_FRONT:
+    case TEX.SMOKER_LIT: {
+      const lit = layerId === TEX.SMOKER_LIT;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2333);
+          // Outer dark oak timber frame
+          const timber = gx <= 2 || gx >= 13 || gy <= 2 || gy >= 14;
+          const arch = gy >= 7 && gy <= 12 && gx >= 5 && gx <= 10 && !(gy === 7 && (gx === 5 || gx === 10));
+          if (timber) {
+            const plank = ((gx <= 2 || gx >= 13) ? (gy % 4 === 0) : (gx % 4 === 0)) ? 0.84 : 1.0;
+            set16(gx, gy, (86 + n * 18) * plank, (58 + n * 14) * plank, (34 + n * 8) * plank, 255, 0.72, 0.84, 0.06, 0, 0.94);
+          } else if (arch) {
+            if (lit) {
+              const fy = (gy - 7) / 5;
+              const c = mixColor([228, 78, 16], [255, 224, 96], Math.min(1, fy * 0.75 + n * 0.35));
+              set16(gx, gy, c[0], c[1], c[2], 255, 0.25, 0.38, 0.12, 0.92, 1);
+            } else {
+              set16(gx, gy, 22, 20, 22, 255, 0.15, 0.95, 0.04, 0, 0.45);
+            }
+          } else {
+            // Cut stone surround
+            const v = 112 + n * 24;
+            set16(gx, gy, v, v + 2, v + 4, 255, 0.62, 0.86, 0.1, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SMOKER_SIDE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2341);
+          const timber = gx <= 2 || gx >= 13 || gy <= 2 || gy >= 13;
+          if (timber) {
+            const grain = (gy % 4 === 0) ? 0.84 : 1.0;
+            set16(gx, gy, (86 + n * 18) * grain, (58 + n * 14) * grain, (34 + n * 8) * grain, 255, 0.72, 0.84, 0.06, 0, 0.94);
+          } else {
+            const seam = (gy === 8) ? 0.82 : 1.0;
+            const v = (116 + n * 22) * seam;
+            set16(gx, gy, v, v + 2, v + 5, 255, 0.6, 0.86, 0.1, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SMOKER_TOP: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2347);
+          const dx = gx - 7.5, dy = gy - 7.5;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 3.4) {
+            // Dark soot chimney vent hole
+            set16(gx, gy, 24 + n * 8, 24 + n * 8, 28 + n * 8, 255, 0.12, 0.96, 0.06, 0, 0.45);
+          } else if (dist < 5.1) {
+            // Iron chimney collar ring
+            set16(gx, gy, 62 + n * 14, 65 + n * 14, 72 + n * 14, 255, 0.82, 0.42, 0.72, 0, 0.92);
+          } else if (gx <= 1 || gx >= 14 || gy <= 1 || gy >= 14) {
+            set16(gx, gy, 84 + n * 16, 56 + n * 12, 32 + n * 8, 255, 0.7, 0.84, 0.06, 0, 0.94);
+          } else {
+            const v = 120 + n * 20;
+            set16(gx, gy, v, v + 2, v + 5, 255, 0.6, 0.84, 0.12, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SMOOTH_STONE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2357);
+          const rim = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+          const inner = gx === 1 || gx === 14 || gy === 1 || gy === 14;
+          let v = 158 + n * 14;
+          if (rim) v = 124 + n * 8;
+          else if (inner) v = 172 + n * 10;
+          set16(gx, gy, v, v + 2, v + 5, 255, rim ? 0.45 : (inner ? 0.76 : 0.66), 0.74, 0.10, 0, rim ? 0.82 : 0.96);
+        }
+      }
+      break;
+    }
+    case TEX.WET_SPONGE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2371);
+          const pore = ((gx * 5 + gy * 7) % 11 === 0) || ((gx * 3 + gy * 13) % 17 === 0);
+          if (pore) {
+            set16(gx, gy, 74 + n * 14, 92 + n * 16, 44 + n * 10, 255, 0.2, 0.65, 0.08, 0, 0.6);
+          } else {
+            set16(gx, gy, 138 + n * 24, 154 + n * 22, 62 + n * 16, 255, 0.64, 0.56, 0.06, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PRISMARINE_BRICKS: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2381);
+          const row = gy >> 2;
+          const offX = (row & 1) ? 4 : 0;
+          const mortar = (gy % 4 === 0) || ((gx + offX) % 8 === 0);
+          if (mortar) {
+            set16(gx, gy, 44 + n * 12, 102 + n * 16, 98 + n * 16, 255, 0.34, 0.78, 0.08, 0, 0.72);
+          } else {
+            set16(gx, gy, 84 + n * 26, 174 + n * 26, 160 + n * 24, 255, 0.72, 0.52, 0.14, 0, 0.96);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.DARK_PRISMARINE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2389);
+          const grid = (gx % 4 === 0) || (gy % 4 === 0);
+          const diag = ((gx + gy) % 4 === 2);
+          if (grid) {
+            set16(gx, gy, 22 + n * 10, 56 + n * 14, 54 + n * 14, 255, 0.36, 0.7, 0.14, 0, 0.74);
+          } else if (diag) {
+            set16(gx, gy, 44 + n * 14, 96 + n * 18, 88 + n * 18, 255, 0.74, 0.5, 0.18, 0, 0.96);
+          } else {
+            set16(gx, gy, 32 + n * 12, 74 + n * 16, 70 + n * 16, 255, 0.62, 0.58, 0.16, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.FROSTED_ICE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2399);
+          const crack = (gx === gy && gx >= 3 && gx <= 12) || (gx + gy === 15 && gx >= 4 && gx <= 11) || (gy === 8 && gx >= 6 && gx <= 13);
+          if (crack) {
+            set16(gx, gy, 226, 244, 255, 220, 0.85, 0.18, 0.08, 0.08, 1);
+          } else {
+            set16(gx, gy, 146 + n * 24, 206 + n * 20, 244 + n * 10, 198, 0.52, 0.16, 0.06, 0.04, 0.96);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_WIRE_DOT:
+    case TEX.REDSTONE_WIRE_LINE: {
+      const isLine = layerId === TEX.REDSTONE_WIRE_LINE;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2411);
+          const inShape = isLine
+            ? (gx >= 6 && gx <= 9)
+            : (Math.hypot(gx - 7.5, gy - 7.5) <= 3.6);
+          if (inShape) {
+            // Neutral bright dust so vertex color drives exact signal 0..15 crimson -> bright glowing red!
+            const v = 215 + n * 40;
+            set16(gx, gy, v, v, v, 255, 0.7, 0.65, 0.1, 0.25, 1);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_TORCH:
+    case TEX.REDSTONE_TORCH_OFF: {
+      const lit = layerId === TEX.REDSTONE_TORCH;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2423);
+          if (gy >= 3 && gy <= 6 && gx >= 6 && gx <= 9) {
+            if (lit) {
+              const core = (gy >= 4 && gy <= 5 && gx >= 7 && gx <= 8);
+              set16(gx, gy, core ? 255 : 235, core ? 175 : 36, core ? 110 : 28, 255, 0.9, 0.25, 0.1, 1.0, 1);
+            } else {
+              set16(gx, gy, 88 + n * 16, 20, 20, 255, 0.7, 0.75, 0.08, 0, 0.82);
+            }
+          } else if (gy >= 7 && gx >= 7 && gx <= 8) {
+            set16(gx, gy, 126 + n * 24, 86 + n * 18, 48 + n * 10, 255, 0.6, 0.85, 0.05, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.REDSTONE_REPEATER:
+    case TEX.REDSTONE_REPEATER_ON: {
+      const lit = layerId === TEX.REDSTONE_REPEATER_ON;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2437);
+          const rim = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+          const channel = (gx === 7 || gx === 8) && gy >= 2 && gy <= 13;
+          const arrow = (gy === 4 && (gx === 6 || gx === 9)) || (gy === 5 && (gx === 5 || gx === 10));
+          if (channel || arrow) {
+            if (lit) set16(gx, gy, 255, 48, 38, 255, 0.85, 0.3, 0.1, 0.95, 1);
+            else set16(gx, gy, 98, 22, 22, 255, 0.45, 0.8, 0.08, 0, 0.82);
+          } else {
+            const v = rim ? 114 : (148 + n * 14);
+            set16(gx, gy, v, v + 2, v + 4, 255, rim ? 0.46 : 0.66, 0.78, 0.1, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PISTON_TOP:
+    case TEX.PISTON_TOP_STICKY: {
+      const sticky = layerId === TEX.PISTON_TOP_STICKY;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2441);
+          const rim = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+          const slime = sticky && gx >= 3 && gx <= 12 && gy >= 3 && gy <= 12 && ((gx + gy) % 3 !== 0 || (gx >= 5 && gx <= 10 && gy >= 5 && gy <= 10));
+          if (slime) {
+            set16(gx, gy, 108 + n * 30, 198 + n * 32, 74 + n * 24, 255, 0.85, 0.36, 0.05, 0.05, 1);
+          } else if (rim) {
+            set16(gx, gy, 118 + n * 14, 86 + n * 12, 48 + n * 8, 255, 0.6, 0.84, 0.06, 0, 0.86);
+          } else {
+            const plank = (gy % 4 === 0) ? 0.86 : 1.0;
+            set16(gx, gy, (176 + n * 22) * plank, (136 + n * 18) * plank, (82 + n * 12) * plank, 255, 0.68, 0.78, 0.06, 0, 0.95);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PISTON_SIDE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2459);
+          if (gy <= 3) {
+            // Wooden pusher rim at top
+            const grain = (gx % 4 === 0) ? 0.88 : 1.0;
+            set16(gx, gy, (174 + n * 20) * grain, (134 + n * 16) * grain, (80 + n * 10) * grain, 255, 0.78, 0.78, 0.06, 0, 0.96);
+          } else if (gy === 4 || gy === 5) {
+            // Forged iron clamp collar
+            set16(gx, gy, 88 + n * 18, 92 + n * 18, 100 + n * 18, 255, 0.84, 0.4, 0.74, 0, 0.92);
+          } else {
+            // Cobblestone base housing
+            const v = 104 + n * 34;
+            set16(gx, gy, v, v + 2, v + 4, 255, 0.56 + n * 0.2, 0.88, 0.08, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.PISTON_BOTTOM: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2467);
+          const v = 98 + n * 36;
+          set16(gx, gy, v, v + 2, v + 4, 255, 0.55 + n * 0.2, 0.88, 0.08, 0, 0.92);
+        }
+      }
+      break;
+    }
+    case TEX.CUT_SANDSTONE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2473);
+          const band = gy <= 2 || gy === 15;
+          const v = band ? 0.92 : 1.0;
+          set16(gx, gy, (226 + n * 14) * v, (206 + n * 14) * v, (152 + n * 14) * v, 255, band ? 0.58 : 0.7, 0.82, 0.04, 0, 0.95);
+        }
+      }
+      break;
+    }
+    case TEX.CHISELED_SANDSTONE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2477);
+          const border = gy <= 1 || gy >= 14 || gx === 0 || gx === 15;
+          // Carved desert hieroglyph / creeper face relief in center
+          const eye = gy >= 5 && gy <= 6 && ((gx >= 5 && gx <= 6) || (gx >= 9 && gx <= 10));
+          const mouth = (gy >= 7 && gy <= 9 && gx >= 7 && gx <= 8) || (gy >= 8 && gy <= 11 && (gx === 6 || gx === 9));
+          const k = (eye || mouth) ? 0.72 : (border ? 0.88 : 1.0);
+          set16(gx, gy, (224 + n * 14) * k, (202 + n * 14) * k, (148 + n * 14) * k, 255, (eye || mouth) ? 0.32 : 0.7, 0.84, 0.04, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.ORANGE_TERRACOTTA: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2503);
+          const strata = Math.sin(gy * 0.65) * 6;
+          set16(gx, gy, 186 + n * 16 + strata, 92 + n * 12 + strata * 0.5, 42 + n * 8, 255, 0.62, 0.82, 0.05, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.BLUE_TERRACOTTA: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2521);
+          const strata = Math.sin(gy * 0.65) * 5;
+          set16(gx, gy, 62 + n * 12, 76 + n * 14 + strata * 0.4, 128 + n * 16 + strata, 255, 0.62, 0.82, 0.06, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.LECTERN_TOP:
+    case TEX.LECTERN_SIDE: {
+      const isTop = layerId === TEX.LECTERN_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2531 + layerId);
+          const book = isTop && gx >= 3 && gx <= 12 && gy >= 3 && gy <= 12;
+          if (book) {
+            const spine = gx === 7 || gx === 8;
+            set16(gx, gy, spine ? 132 : 242, spine ? 44 : 234, spine ? 38 : 210, 255, 0.84, 0.8, 0.04, 0, 0.98);
+          } else {
+            const grain = (gy % 4 === 0) ? 0.86 : 1.0;
+            set16(gx, gy, (164 + n * 22) * grain, (124 + n * 18) * grain, (72 + n * 12) * grain, 255, 0.64, 0.82, 0.05, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.GRINDSTONE_SIDE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2539);
+          const wheel = gx >= 3 && gx <= 12 && gy >= 2 && gy <= 11;
+          const leg = (gx === 2 || gx === 13) && gy >= 7;
+          if (wheel) {
+            const v = 136 + n * 22;
+            set16(gx, gy, v, v + 2, v + 4, 255, 0.74, 0.84, 0.1, 0, 0.94);
+          } else if (leg) {
+            set16(gx, gy, 128 + n * 16, 88 + n * 12, 48 + n * 8, 255, 0.68, 0.82, 0.06, 0, 0.92);
+          } else {
+            set16(gx, gy, 142 + n * 16, 102 + n * 14, 58 + n * 10, 255, 0.56, 0.84, 0.06, 0, 0.9);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.SMITHING_TOP:
+    case TEX.SMITHING_SIDE: {
+      const isTop = layerId === TEX.SMITHING_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2549 + layerId);
+          if (isTop || gy <= 3) {
+            const border = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+            const v = border ? 42 : (64 + n * 16);
+            set16(gx, gy, v, v + 4, v + 10, 255, 0.76, 0.36, 0.76, 0, 0.94);
+          } else {
+            const plank = (gy % 4 === 0) ? 0.85 : 1.0;
+            set16(gx, gy, (78 + n * 16) * plank, (46 + n * 12) * plank, (36 + n * 8) * plank, 255, 0.6, 0.84, 0.06, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.COMPOSTER_TOP:
+    case TEX.COMPOSTER_SIDE: {
+      const isTop = layerId === TEX.COMPOSTER_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2557 + layerId);
+          if (isTop && gx >= 2 && gx <= 13 && gy >= 2 && gy <= 13) {
+            set16(gx, gy, 76 + n * 24, 96 + n * 32, 42 + n * 16, 255, 0.35, 0.92, 0.02, 0, 0.82);
+          } else {
+            const hoop = !isTop && (gy === 4 || gy === 11);
+            const slat = (gx % 3 === 0) ? 0.85 : 1.0;
+            if (hoop) set16(gx, gy, 88, 62, 34, 255, 0.78, 0.84, 0.08, 0, 0.9);
+            else set16(gx, gy, (148 + n * 20) * slat, (106 + n * 16) * slat, (58 + n * 10) * slat, 255, 0.66, 0.84, 0.05, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.FLETCHING_TOP:
+    case TEX.FLETCHING_SIDE: {
+      const isTop = layerId === TEX.FLETCHING_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2579 + layerId);
+          const target = !isTop && gx >= 5 && gx <= 10 && gy >= 5 && gy <= 10;
+          if (target) {
+            const d = Math.hypot(gx - 7.5, gy - 7.5);
+            const bull = d < 1.6;
+            set16(gx, gy, bull ? 210 : 238, bull ? 44 : 234, bull ? 40 : 220, 255, 0.78, 0.75, 0.04, 0, 0.96);
+          } else {
+            const rim = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+            const k = rim ? 0.86 : 1.0;
+            set16(gx, gy, (206 + n * 18) * k, (186 + n * 16) * k, (132 + n * 14) * k, 255, 0.66, 0.8, 0.05, 0, 0.95);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BARREL_TOP:
+    case TEX.BARREL_SIDE: {
+      const isTop = layerId === TEX.BARREL_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2591 + layerId);
+          const hoop = !isTop && (gy === 3 || gy === 12);
+          const lidHole = isTop && gx >= 4 && gx <= 5 && gy >= 4 && gy <= 5;
+          if (hoop) {
+            set16(gx, gy, 74 + n * 12, 78 + n * 12, 86 + n * 12, 255, 0.82, 0.44, 0.72, 0, 0.9);
+          } else if (lidHole) {
+            set16(gx, gy, 42, 32, 22, 255, 0.25, 0.92, 0.04, 0, 0.6);
+          } else {
+            const stave = (isTop ? (gy % 4 === 0) : (gx % 3 === 0)) ? 0.84 : 1.0;
+            set16(gx, gy, (134 + n * 22) * stave, (94 + n * 16) * stave, (54 + n * 10) * stave, 255, 0.66, 0.84, 0.05, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.CARTOGRAPHY_TOP:
+    case TEX.CARTOGRAPHY_SIDE: {
+      const isTop = layerId === TEX.CARTOGRAPHY_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2609 + layerId);
+          const mapArea = isTop && gx >= 2 && gx <= 13 && gy >= 2 && gy <= 13;
+          if (mapArea) {
+            const sea = (gx + gy) % 5 === 0 || (gx >= 8 && gy <= 7);
+            const green = gx <= 6 && gy >= 6;
+            if (sea) set16(gx, gy, 74, 134, 186, 255, 0.74, 0.78, 0.04, 0, 0.96);
+            else if (green) set16(gx, gy, 106, 158, 78, 255, 0.74, 0.8, 0.04, 0, 0.96);
+            else set16(gx, gy, 226 + n * 14, 212 + n * 14, 168 + n * 12, 255, 0.74, 0.8, 0.04, 0, 0.96);
+          } else {
+            const plank = (gy % 4 === 0) ? 0.86 : 1.0;
+            set16(gx, gy, (84 + n * 16) * plank, (56 + n * 12) * plank, (34 + n * 8) * plank, 255, 0.62, 0.84, 0.06, 0, 0.92);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.STONECUTTER_TOP:
+    case TEX.STONECUTTER_SIDE: {
+      const isTop = layerId === TEX.STONECUTTER_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2617 + layerId);
+          const sawSlot = isTop && gy === 8 && gx >= 3 && gx <= 12;
+          const sawBlade = !isTop && gy <= 4 && gx >= 4 && gx <= 11 && ((gx + gy) % 2 === 0 || gy >= 2);
+          if (sawSlot) {
+            set16(gx, gy, 28, 30, 34, 255, 0.2, 0.9, 0.2, 0, 0.55);
+          } else if (sawBlade) {
+            set16(gx, gy, 198 + n * 24, 206 + n * 24, 218 + n * 20, 255, 0.86, 0.28, 0.85, 0, 0.98);
+          } else {
+            const v = 134 + n * 22;
+            set16(gx, gy, v, v + 2, v + 4, 255, 0.64, 0.82, 0.1, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.LOOM_TOP:
+    case TEX.LOOM_FRONT:
+    case TEX.LOOM_SIDE: {
+      const isFront = layerId === TEX.LOOM_FRONT;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2633 + layerId);
+          const threads = isFront && gx >= 3 && gx <= 12 && gy >= 2 && gy <= 11;
+          if (threads) {
+            const stripe = (gx % 2 === 0);
+            set16(gx, gy, stripe ? 236 : 196, stripe ? 228 : 176, stripe ? 210 : 148, 255, 0.72, 0.84, 0.04, 0, 0.96);
+          } else {
+            const grain = (gy % 4 === 0) ? 0.86 : 1.0;
+            set16(gx, gy, (152 + n * 20) * grain, (112 + n * 16) * grain, (68 + n * 10) * grain, 255, 0.64, 0.82, 0.05, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.DARK_OAK_LOG_SIDE: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2647);
+          const ridge = (gx % 3 === 0) ? 0.82 : 1.0;
+          set16(gx, gy, (64 + n * 16) * ridge, (44 + n * 12) * ridge, (26 + n * 8) * ridge, 255, 0.56 + n * 0.2, 0.9, 0.03, 0, 0.92);
+        }
+      }
+      break;
+    }
+    case TEX.DARK_OAK_LOG_TOP: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2657);
+          const bark = gx <= 1 || gx >= 14 || gy <= 1 || gy >= 14;
+          const ring = Math.round(Math.hypot(gx - 7.5, gy - 7.5)) % 2 === 0;
+          if (bark) set16(gx, gy, 56 + n * 12, 38 + n * 10, 22 + n * 6, 255, 0.62, 0.9, 0.03, 0, 0.9);
+          else set16(gx, gy, ring ? 98 : 82, ring ? 68 : 56, ring ? 40 : 32, 255, 0.66, 0.84, 0.04, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.DARK_OAK_PLANKS: {
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2663);
+          const seamH = gy % 4 === 0;
+          const seamV = ((gy >> 2) % 2 === 0) ? (gx === 0 || gx === 8) : (gx === 4 || gx === 12);
+          const k = (seamH || seamV) ? 0.78 : 1.0;
+          set16(gx, gy, (78 + n * 16) * k, (52 + n * 12) * k, (30 + n * 8) * k, 255, seamH ? 0.44 : 0.66, 0.84, 0.04, 0, 0.94);
+        }
+      }
+      break;
+    }
+    case TEX.BED_BLANKET_NEUTRAL: {
+      // Clean solid neutral-white wool blanket (zero glitchy white U-stripe; tinted cleanly per bed color!)
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2671);
+          const weave = ((gx + gy) & 1) ? 0.97 : 1.0;
+          const v = (232 + n * 22) * weave;
+          set16(gx, gy, v, v, v, 255, 0.6 + n * 0.1, 0.92, 0.02, 0, 0.96);
+        }
+      }
+      break;
+    }
+    case TEX.BED_PILLOW: {
+      // Crisp white linen pillow with gentle puffy border shading
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2677);
+          const edge = gx === 0 || gx === 15 || gy === 0 || gy === 15;
+          const v = edge ? (206 + n * 12) : (240 + n * 14);
+          set16(gx, gy, v, v + 1, Math.min(255, v + 4), 255, edge ? 0.56 : 0.74, 0.88, 0.02, 0, 0.96);
+        }
+      }
+      break;
+    }
+    case TEX.BED_OAK_WOOD: {
+      // Clean solid vertical oak timber frame & legs (NO brick-wall planks seams!)
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2683);
+          const grain = (gx % 3 === 0) ? 0.91 : 1.0;
+          set16(gx, gy, (158 + n * 18) * grain, (114 + n * 14) * grain, (64 + n * 10) * grain, 255, 0.64, 0.82, 0.05, 0, 0.94);
+        }
+      }
+      break;
+    }
     default: {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -2576,9 +3200,48 @@ export class TextureAtlas {
     };
   }
 
+  _drawBedIcon(ctx, bedColor) {
+    const col = bedColor || { hex: '#c8262b', lightHex: '#e5393e', darkHex: '#8c171b' };
+    // Clean solid vertical oak legs (NO brick-wall planks!)
+    ctx.fillStyle = '#6f4824';
+    ctx.fillRect(6, 30, 5, 10);
+    ctx.fillRect(37, 24, 5, 10);
+    ctx.fillStyle = '#9c6a38';
+    ctx.fillRect(7, 30, 2, 9);
+    ctx.fillRect(38, 24, 2, 9);
+    // Clean solid oak wood side rail
+    ctx.fillStyle = '#b07b42';
+    ctx.beginPath();
+    ctx.moveTo(6, 27); ctx.lineTo(42, 21); ctx.lineTo(42, 29); ctx.lineTo(6, 35); ctx.closePath();
+    ctx.fill();
+    // Solid matching-color wool blanket covering foot & middle
+    ctx.fillStyle = col.hex;
+    ctx.beginPath();
+    ctx.moveTo(6, 21); ctx.lineTo(28, 17); ctx.lineTo(34, 21); ctx.lineTo(12, 26); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = col.lightHex;
+    ctx.beginPath();
+    ctx.moveTo(6, 21); ctx.lineTo(28, 17); ctx.lineTo(28, 24); ctx.lineTo(6, 28); ctx.closePath();
+    ctx.fill();
+    // Crisp folded white sheet band strictly along the seam beside the pillow
+    ctx.fillStyle = '#eef2f6';
+    ctx.beginPath();
+    ctx.moveTo(26, 17); ctx.lineTo(30, 16); ctx.lineTo(35, 20); ctx.lineTo(31, 21); ctx.closePath();
+    ctx.fill();
+    // White linen pillow at head end
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(29, 15); ctx.lineTo(41, 13); ctx.lineTo(43, 19); ctx.lineTo(31, 21); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
   // Generate crisp 48x48 isometric 3D block icon or handcrafted tool/item icon
-  getIconDataURL(id) {
-    if (this.iconCache.has(id)) return this.iconCache.get(id);
+  getIconDataURL(id, opts = null) {
+    const cacheKey = opts && opts.charged ? `${id}:charged` : id;
+    if (this.iconCache.has(cacheKey)) return this.iconCache.get(cacheKey);
     const c = document.createElement('canvas');
     c.width = 48;
     c.height = 48;
@@ -2589,7 +3252,18 @@ export class TextureAtlas {
     const it = ITEMS[id];
 
     if (b) {
-      if (isTorchBlock(b.id)) {
+      if (b.id === B.REDSTONE_TORCH || b.id === B.REDSTONE_TORCH_OFF) {
+        ctx.fillStyle = '#6b4523';
+        ctx.fillRect(20, 18, 8, 24);
+        ctx.fillStyle = '#9c6a38';
+        ctx.fillRect(21, 19, 4, 22);
+        ctx.fillStyle = '#b91c1c';
+        ctx.beginPath(); ctx.arc(24, 14, 7.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ff3b30';
+        ctx.beginPath(); ctx.arc(24, 13, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd0b0';
+        ctx.beginPath(); ctx.arc(23, 12, 2.2, 0, Math.PI * 2); ctx.fill();
+      } else if (isTorchBlock(b.id)) {
         // Crisp glowing handheld torch icon
         ctx.fillStyle = '#6b4523';
         ctx.fillRect(20, 17, 8, 25);
@@ -2601,6 +3275,56 @@ export class TextureAtlas {
         ctx.beginPath(); ctx.arc(24, 13, 5, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath(); ctx.arc(24, 12, 2.5, 0, Math.PI * 2); ctx.fill();
+      } else if (isAnvilBlock(b.id)) {
+        // Crisp stepped 3D forged-iron Anvil icon (Intact / Chipped / Damaged)
+        ctx.fillStyle = '#2d3138';
+        ctx.fillRect(8, 34, 32, 8);   // wide base foot
+        ctx.fillRect(14, 28, 20, 6);  // lower step
+        ctx.fillRect(18, 21, 12, 8);  // narrow waist
+        ctx.fillRect(6, 10, 36, 11);  // broad forged face
+        ctx.fillStyle = '#5c6370';
+        ctx.fillRect(8, 11, 32, 4);   // specular top plane
+        ctx.fillStyle = '#474d58';
+        ctx.fillRect(10, 35, 28, 3);
+        ctx.fillStyle = '#7c8594';
+        ctx.fillRect(9, 11, 28, 2);
+        if (b.id === B.ANVIL_CHIPPED || b.id === B.ANVIL_DAMAGED) {
+          ctx.strokeStyle = '#181a1f'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(16, 11); ctx.lineTo(19, 17); ctx.lineTo(17, 20); ctx.stroke();
+        }
+        if (b.id === B.ANVIL_DAMAGED) {
+          ctx.strokeStyle = '#181a1f'; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.moveTo(30, 11); ctx.lineTo(27, 16); ctx.lineTo(31, 20); ctx.stroke();
+        }
+      } else if (b.render === RENDER.LEVER) {
+        // Stone base + angled wooden lever handle
+        ctx.fillStyle = '#6d737d';
+        ctx.fillRect(14, 32, 20, 9);
+        ctx.fillStyle = '#9aa1ad';
+        ctx.fillRect(16, 33, 16, 4);
+        ctx.strokeStyle = '#6e4722'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(24, 34); ctx.lineTo(34, 13); ctx.stroke();
+        ctx.strokeStyle = '#b4804a'; ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.moveTo(24, 34); ctx.lineTo(34, 13); ctx.stroke();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(34, 13, 3.5, 0, Math.PI * 2); ctx.fill();
+      } else if (b.render === RENDER.BUTTON) {
+        const isStone = b.id === B.STONE_BUTTON;
+        ctx.fillStyle = isStone ? '#5c626c' : '#734b26';
+        ctx.fillRect(12, 20, 24, 13);
+        ctx.fillStyle = isStone ? '#9ea5b0' : '#be8a52';
+        ctx.fillRect(14, 18, 20, 9);
+      } else if (b.render === RENDER.REPEATER) {
+        ctx.fillStyle = '#7c828c';
+        ctx.fillRect(7, 29, 34, 10);
+        ctx.fillStyle = '#aeb5bf';
+        ctx.fillRect(9, 27, 30, 6);
+        ctx.fillStyle = '#c81e1e';
+        ctx.fillRect(14, 29, 20, 3);
+        ctx.fillStyle = '#7a4e26';
+        ctx.fillRect(14, 17, 4, 12); ctx.fillRect(30, 17, 4, 12);
+        ctx.fillStyle = '#ff3b30';
+        ctx.beginPath(); ctx.arc(16, 16, 3.8, 0, Math.PI * 2); ctx.arc(32, 16, 3.8, 0, Math.PI * 2); ctx.fill();
       } else if (b.id === B.LANTERN) {
         // Sculpted iron lantern with warm glowing core
         ctx.strokeStyle = '#606a78'; ctx.lineWidth = 3;
@@ -2636,17 +3360,15 @@ export class TextureAtlas {
         ctx.fillStyle = '#4ade80';
         ctx.beginPath(); ctx.arc(24, 30, 4, 0, Math.PI * 2); ctx.fill();
       } else if (b.render === RENDER.CAULDRON) {
-        // Cast-iron Witch Cauldron with glowing emerald brew
+        // Cast-iron Cauldron with water fill
         ctx.fillStyle = '#2d323a';
         ctx.fillRect(10, 15, 28, 22);
         ctx.fillRect(12, 37, 6, 5);
         ctx.fillRect(30, 37, 6, 5);
         ctx.fillStyle = '#444b57';
         ctx.fillRect(8, 13, 32, 5);
-        ctx.fillStyle = '#35c768';
+        ctx.fillStyle = '#2889c8';
         ctx.fillRect(13, 14, 22, 4);
-        ctx.fillStyle = '#8ef5a8';
-        ctx.beginPath(); ctx.arc(19, 13, 2.2, 0, Math.PI * 2); ctx.arc(28, 12, 1.8, 0, Math.PI * 2); ctx.fill();
       } else if (b.render === RENDER.DOOR) {
         // Full 2-block-tall wooden oak door icon (upper windowed panel + lower panel)
         ctx.drawImage(this.tileCanvases[TEX.DOOR_TOP], 13, 4, 22, 20);
@@ -2670,27 +3392,23 @@ export class TextureAtlas {
         // Stepped 3D isometric staircase icon
         const tile = this.tileCanvases[b.texSide];
         ctx.save();
-        // Lower step top
         ctx.save();
         ctx.translate(24, 15);
         ctx.transform(0.86, 0.45, -0.86, 0.45, 0, 0);
         ctx.drawImage(tile, 0, 0, 20, 20);
         ctx.restore();
-        // Lower left face
         ctx.save();
         ctx.translate(6.8, 24);
         ctx.transform(0.86, 0.45, 0, 0.52, 0, 0);
         ctx.filter = 'brightness(0.84)';
         ctx.drawImage(tile, 0, 8, 16, 8, 0, 0, 20, 20);
         ctx.restore();
-        // Lower right face
         ctx.save();
         ctx.translate(24, 33);
         ctx.transform(0.86, -0.45, 0, 0.52, 0, 0);
         ctx.filter = 'brightness(0.66)';
         ctx.drawImage(tile, 0, 8, 16, 8, 0, 0, 20, 20);
         ctx.restore();
-        // Upper rear half-step
         ctx.save();
         ctx.translate(24, 6);
         ctx.transform(0.86, 0.45, -0.86, 0.45, 0, 0);
@@ -2710,30 +3428,7 @@ export class TextureAtlas {
         ctx.restore();
         ctx.restore();
       } else if (b.render === RENDER.BED) {
-        // Cozy red quilted Minecraft bed icon with white pillow and oak legs
-        ctx.fillStyle = '#7d5228';
-        ctx.fillRect(6, 30, 5, 10);
-        ctx.fillRect(37, 25, 5, 10);
-        ctx.fillStyle = '#b07b42';
-        ctx.beginPath();
-        ctx.moveTo(6, 26); ctx.lineTo(42, 20); ctx.lineTo(42, 29); ctx.lineTo(6, 35); ctx.closePath();
-        ctx.fill();
-        // Red blanket + white pillow
-        ctx.fillStyle = '#c8262b';
-        ctx.beginPath();
-        ctx.moveTo(6, 22); ctx.lineTo(29, 18); ctx.lineTo(35, 22); ctx.lineTo(12, 27); ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#e5393e';
-        ctx.beginPath();
-        ctx.moveTo(6, 22); ctx.lineTo(29, 18); ctx.lineTo(29, 25); ctx.lineTo(6, 29); ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#f4f6fa';
-        ctx.beginPath();
-        ctx.moveTo(27, 16); ctx.lineTo(41, 14); ctx.lineTo(43, 20); ctx.lineTo(29, 22); ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+        this._drawBedIcon(ctx, getBedColorByItemId(b.id));
       } else if (b.render === RENDER.ENCHANT_TABLE) {
         // Obsidian pedestal + crimson arcane cloth + hovering mystic book
         ctx.fillStyle = '#1b1429';
@@ -2744,7 +3439,6 @@ export class TextureAtlas {
         ctx.fillRect(9, 21, 30, 6);
         ctx.fillStyle = '#4de8f5';
         ctx.fillRect(10, 22, 4, 4); ctx.fillRect(34, 22, 4, 4);
-        // Floating glowing tome
         ctx.save();
         ctx.translate(24, 13);
         ctx.rotate(-0.18);
@@ -2757,7 +3451,7 @@ export class TextureAtlas {
         ctx.restore();
       } else if (b.render === RENDER.FIRE) {
         ctx.drawImage(this.tileCanvases[TEX.FIRE], 5, 5, 38, 38);
-      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.RAIL || b.render === RENDER.PAD || b.id === B.IRON_BARS) {
+      } else if (b.render === RENDER.CROSS || b.render === RENDER.LADDER || b.render === RENDER.CAMPFIRE || b.render === RENDER.RAIL || b.render === RENDER.PAD || b.render === RENDER.REDSTONE_WIRE || b.id === B.IRON_BARS) {
         ctx.save();
         if (b.tintGrass) ctx.filter = 'sepia(1) saturate(2.5) hue-rotate(55deg) brightness(0.95)';
         ctx.drawImage(this.tileCanvases[b.texSide], 6, 6, 36, 36);
@@ -2806,15 +3500,15 @@ export class TextureAtlas {
         ctx.stroke();
       }
     } else if (it) {
-      this._drawItemIcon(ctx, it);
+      this._drawItemIcon(ctx, it, opts);
     }
 
     const url = c.toDataURL();
-    this.iconCache.set(id, url);
+    this.iconCache.set(cacheKey, url);
     return url;
   }
 
-  _drawItemIcon(ctx, it) {
+  _drawItemIcon(ctx, it, opts = null) {
     ctx.imageSmoothingEnabled = true;
     const handle = () => {
       ctx.strokeStyle = '#6f4824';
@@ -3320,25 +4014,69 @@ export class TextureAtlas {
         break;
       }
       case 'shears': {
-        ctx.strokeStyle = '#758291'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        // Redesigned Heavy Forged Iron Shears (curved brushed-steel blades, dark spines, brass pivot rivet, leather-wrapped forged tangs — NO red loops!)
+        ctx.imageSmoothingEnabled = false;
+        // Back curved steel blade (pointing top-left to mid-right)
+        ctx.fillStyle = '#4c5664';
         ctx.beginPath();
-        ctx.moveTo(16, 30); ctx.lineTo(36, 10);
-        ctx.moveTo(30, 32); ctx.lineTo(14, 12);
-        ctx.stroke();
-        ctx.strokeStyle = it.color; ctx.lineWidth = 2.8;
+        ctx.moveTo(22, 24); ctx.quadraticCurveTo(28, 12, 39, 9);
+        ctx.quadraticCurveTo(37, 19, 27, 27);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#b9c6d6';
         ctx.beginPath();
-        ctx.moveTo(16, 30); ctx.lineTo(36, 10);
-        ctx.moveTo(30, 32); ctx.lineTo(14, 12);
+        ctx.moveTo(23, 24); ctx.quadraticCurveTo(28, 14, 37, 11);
+        ctx.quadraticCurveTo(35, 18, 27, 25);
+        ctx.closePath(); ctx.fill();
+        // Front overlapping curved brushed-steel blade (pointing top-left)
+        ctx.fillStyle = '#535e6e';
+        ctx.beginPath();
+        ctx.moveTo(26, 25); ctx.quadraticCurveTo(20, 12, 10, 10);
+        ctx.quadraticCurveTo(11, 20, 21, 28);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#dde7f2';
+        ctx.beginPath();
+        ctx.moveTo(25, 25); ctx.quadraticCurveTo(20, 14, 12, 12);
+        ctx.quadraticCurveTo(13, 19, 21, 26);
+        ctx.closePath(); ctx.fill();
+        // Bright silver beveled cutting edge highlights
+        ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(25, 24); ctx.quadraticCurveTo(20, 15, 12.5, 12.5);
+        ctx.moveTo(24, 24); ctx.quadraticCurveTo(29, 15, 36.5, 11.5);
         ctx.stroke();
-        ctx.strokeStyle = it.accent; ctx.lineWidth = 3.5;
-        ctx.beginPath(); ctx.arc(14, 34, 5, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(32, 35, 5, 0, Math.PI * 2); ctx.stroke();
+        // Stout curved forged-iron tangs + dark leather-wrapped grips
+        ctx.strokeStyle = '#47515e'; ctx.lineWidth = 5.5; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(23, 26); ctx.quadraticCurveTo(14, 30, 12, 39);
+        ctx.moveTo(25, 26); ctx.quadraticCurveTo(34, 30, 36, 39);
+        ctx.stroke();
+        ctx.strokeStyle = '#6d472b'; ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(19, 29); ctx.quadraticCurveTo(14, 33, 12.5, 38.5);
+        ctx.moveTo(29, 29); ctx.quadraticCurveTo(34, 33, 35.5, 38.5);
+        ctx.stroke();
+        // Stitched leather grip bands
+        ctx.strokeStyle = '#3f2614'; ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(14, 33); ctx.lineTo(18, 34);
+        ctx.moveTo(12, 36); ctx.lineTo(16, 37);
+        ctx.moveTo(30, 34); ctx.lineTo(34, 33);
+        ctx.moveTo(32, 37); ctx.lineTo(36, 36);
+        ctx.stroke();
+        // Prominent brass/bronze central pivot rivet
+        ctx.fillStyle = '#8f6218';
+        ctx.beginPath(); ctx.arc(24, 25, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e5b842';
+        ctx.beginPath(); ctx.arc(24, 25, 2.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff3b0';
+        ctx.beginPath(); ctx.arc(23.2, 24.2, 1.1, 0, Math.PI * 2); ctx.fill();
         break;
       }
       case 'bucket':
       case 'water_bucket':
-      case 'lava_bucket': {
-        // Tapered forged iron bucket body + specular rim + liquid contents (Water / Molten Lava)
+      case 'lava_bucket':
+      case 'milk_bucket': {
+        // Tapered forged iron bucket body + specular rim + liquid contents (Water / Lava / Milk)
         ctx.fillStyle = '#5c6675';
         ctx.beginPath();
         ctx.moveTo(10, 14); ctx.lineTo(38, 14); ctx.lineTo(33, 39); ctx.lineTo(15, 39);
@@ -3347,12 +4085,10 @@ export class TextureAtlas {
         ctx.beginPath();
         ctx.moveTo(12, 16); ctx.lineTo(36, 16); ctx.lineTo(31.5, 37); ctx.lineTo(16.5, 37);
         ctx.closePath(); ctx.fill();
-        // Metallic sheen stripe
         ctx.fillStyle = '#edf3f8';
         ctx.beginPath();
         ctx.moveTo(15, 17); ctx.lineTo(20, 17); ctx.lineTo(19, 36); ctx.lineTo(17, 36);
         ctx.closePath(); ctx.fill();
-        // Rim ellipse
         ctx.fillStyle = '#8b96a6';
         ctx.beginPath(); ctx.ellipse(24, 15, 14, 4.8, 0, 0, Math.PI * 2); ctx.fill();
         if (it.icon === 'water_bucket') {
@@ -3365,17 +4101,20 @@ export class TextureAtlas {
           ctx.beginPath(); ctx.ellipse(24, 15, 11.2, 3.6, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#fde047';
           ctx.beginPath(); ctx.ellipse(23, 14.8, 6.5, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (it.icon === 'milk_bucket') {
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath(); ctx.ellipse(24, 15, 11.4, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.ellipse(22, 14.4, 6.5, 2.0, 0, 0, Math.PI * 2); ctx.fill();
         } else {
           ctx.fillStyle = '#47515e';
           ctx.beginPath(); ctx.ellipse(24, 15, 11, 3.4, 0, 0, Math.PI * 2); ctx.fill();
         }
-        // Wire handle arc
         ctx.strokeStyle = '#9aa6b5'; ctx.lineWidth = 2.4;
         ctx.beginPath(); ctx.arc(24, 14, 12, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
         break;
       }
       case 'saddle': {
-        // Curved equestrian leather saddle with pommel, cantle, golden trim & iron stirrups!
         ctx.fillStyle = '#5a2e14';
         ctx.beginPath();
         ctx.moveTo(9, 25); ctx.quadraticCurveTo(14, 12, 24, 16);
@@ -3388,19 +4127,16 @@ export class TextureAtlas {
         ctx.quadraticCurveTo(33, 13, 37, 23);
         ctx.lineTo(34, 30); ctx.lineTo(14, 30);
         ctx.closePath(); ctx.fill();
-        // Girth strap & gold buckle
         ctx.fillStyle = '#3b1c0b';
         ctx.fillRect(21, 22, 6, 15);
         ctx.fillStyle = it.accent;
         ctx.fillRect(20, 27, 8, 5);
-        // Iron stirrup loops
         ctx.strokeStyle = '#cfd8e3'; ctx.lineWidth = 2.6;
         ctx.strokeRect(12, 33, 6, 7);
         ctx.strokeRect(30, 33, 6, 7);
         break;
       }
       case 'bow': {
-        // Curved wooden recurve bow with taut bowstring
         ctx.strokeStyle = it.accent; ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.moveTo(11, 35); ctx.lineTo(35, 11); ctx.stroke();
         ctx.strokeStyle = '#5c3818'; ctx.lineWidth = 6.5; ctx.lineCap = 'round';
@@ -3410,22 +4146,225 @@ export class TextureAtlas {
         break;
       }
       case 'crossbow': {
-        // Heavy mechanical crossbow with iron prod & loaded bolt
-        ctx.strokeStyle = '#6f4824'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        const isLoaded = Boolean(opts && opts.charged);
+        // Stock rail
+        ctx.strokeStyle = '#5c3818'; ctx.lineWidth = 6; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(11, 37); ctx.lineTo(35, 13); ctx.stroke();
         ctx.strokeStyle = it.color; ctx.lineWidth = 3.4;
         ctx.beginPath(); ctx.moveTo(11, 37); ctx.lineTo(35, 13); ctx.stroke();
-        // Steel bow limbs
-        ctx.strokeStyle = '#6b7785'; ctx.lineWidth = 5.5;
-        ctx.beginPath(); ctx.moveTo(13, 13); ctx.quadraticCurveTo(31, 17, 35, 35); ctx.stroke();
+        // Steel prod limbs (pulled tighter when loaded!)
+        ctx.strokeStyle = '#586474'; ctx.lineWidth = 5.5;
+        ctx.beginPath();
+        if (isLoaded) { ctx.moveTo(10, 17); ctx.quadraticCurveTo(30, 16, 31, 38); }
+        else { ctx.moveTo(14, 12); ctx.quadraticCurveTo(32, 16, 36, 34); }
+        ctx.stroke();
         ctx.strokeStyle = it.accent; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(13, 13); ctx.quadraticCurveTo(31, 17, 35, 35); ctx.stroke();
-        // Taut string
-        ctx.strokeStyle = '#f1f5f9'; ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(13, 13); ctx.lineTo(20, 28); ctx.lineTo(35, 35); ctx.stroke();
-        // Bolt head
+        ctx.beginPath();
+        if (isLoaded) { ctx.moveTo(10, 17); ctx.quadraticCurveTo(30, 16, 31, 38); }
+        else { ctx.moveTo(14, 12); ctx.quadraticCurveTo(32, 16, 36, 34); }
+        ctx.stroke();
+        // String (straight when unloaded, deeply cocked to trigger latch when loaded!)
+        ctx.strokeStyle = isLoaded ? '#fef08a' : '#e2e8f0'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (isLoaded) { ctx.moveTo(10, 17); ctx.lineTo(17, 31); ctx.lineTo(31, 38); }
+        else { ctx.moveTo(14, 12); ctx.lineTo(36, 34); }
+        ctx.stroke();
+        // Nocked steel bolt when loaded!
+        if (isLoaded) {
+          ctx.strokeStyle = '#d97706'; ctx.lineWidth = 2.8;
+          ctx.beginPath(); ctx.moveTo(18, 30); ctx.lineTo(37, 11); ctx.stroke();
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath(); ctx.moveTo(41, 7); ctx.lineTo(32, 10); ctx.lineTo(38, 16); ctx.closePath(); ctx.fill();
+        }
+        break;
+      }
+      case 'trident': {
+        // Sea-teal sculpted three-pronged Trident with dark grip wrap & bright cyan-silver tines!
+        ctx.strokeStyle = '#185450'; ctx.lineWidth = 5.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(10, 38); ctx.lineTo(31, 17); ctx.stroke();
+        ctx.strokeStyle = '#47c9b8'; ctx.lineWidth = 3.0;
+        ctx.beginPath(); ctx.moveTo(10, 38); ctx.lineTo(31, 17); ctx.stroke();
+        // Dark leather grip wrap
+        ctx.strokeStyle = '#243440'; ctx.lineWidth = 4.6;
+        ctx.beginPath(); ctx.moveTo(14, 34); ctx.lineTo(20, 28); ctx.stroke();
+        // Crossbar guard
+        ctx.strokeStyle = '#2c8a80'; ctx.lineWidth = 4.8;
+        ctx.beginPath(); ctx.moveTo(23, 13); ctx.lineTo(35, 25); ctx.stroke();
+        // Three gleaming prongs
+        ctx.strokeStyle = '#a8f5e8'; ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(30, 18); ctx.lineTo(40, 8);   // center prong
+        ctx.moveTo(24, 14); ctx.lineTo(33, 5);   // upper prong
+        ctx.moveTo(34, 24); ctx.lineTo(43, 15);  // lower prong
+        ctx.stroke();
+        break;
+      }
+      case 'fishing_rod': {
+        // Curved wooden fishing pole + hanging line + red/white bobber & silver hook
+        ctx.strokeStyle = '#5c3818'; ctx.lineWidth = 5.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(10, 38); ctx.quadraticCurveTo(22, 22, 35, 10); ctx.stroke();
+        ctx.strokeStyle = '#a87442'; ctx.lineWidth = 2.8;
+        ctx.beginPath(); ctx.moveTo(10, 38); ctx.quadraticCurveTo(22, 22, 35, 10); ctx.stroke();
+        // Hanging line
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(35, 10); ctx.lineTo(35, 34); ctx.stroke();
+        // Red & white bobber
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(35, 28, 3.8, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath(); ctx.arc(35, 28, 3.8, 0, Math.PI); ctx.fill();
+        // Silver J-hook
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.arc(33, 35, 3, 0, Math.PI); ctx.stroke();
+        break;
+      }
+      case 'totem': {
+        // Golden winged Totem of Undying idol with glowing green emerald eyes!
+        ctx.fillStyle = '#a66d10';
+        ctx.fillRect(15, 7, 18, 15);    // head border
+        ctx.fillRect(8, 21, 32, 9);     // outstretched golden wings/arms
+        ctx.fillRect(16, 22, 16, 19);   // torso & base
+        ctx.fillStyle = '#f7c93b';
+        ctx.fillRect(17, 9, 14, 12);
+        ctx.fillRect(10, 22, 28, 6);
+        ctx.fillRect(18, 22, 12, 17);
+        ctx.fillStyle = '#fff099';
+        ctx.fillRect(19, 10, 10, 4);
+        ctx.fillRect(12, 23, 6, 3); ctx.fillRect(30, 23, 6, 3);
+        // Glowing emerald eyes
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(18, 14, 4, 4); ctx.fillRect(26, 14, 4, 4);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(19, 15, 2, 2); ctx.fillRect(27, 15, 2, 2);
+        // Chest jewel
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(21, 27, 6, 6);
+        break;
+      }
+      case 'charcoal': {
+        // Matte dark brownish-charcoal lump (distinct from shiny black Coal!)
+        ctx.fillStyle = '#2d241e';
+        ctx.beginPath();
+        ctx.moveTo(15, 14); ctx.lineTo(31, 11); ctx.lineTo(37, 23); ctx.lineTo(32, 36); ctx.lineTo(15, 35); ctx.lineTo(10, 24);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#4f4137';
+        ctx.beginPath();
+        ctx.moveTo(16, 16); ctx.lineTo(29, 14); ctx.lineTo(33, 23); ctx.lineTo(28, 32); ctx.lineTo(17, 31); ctx.lineTo(14, 23);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#746050';
+        ctx.fillRect(18, 17, 8, 4);
+        ctx.fillRect(16, 24, 11, 3);
+        break;
+      }
+      case 'bed': {
+        this._drawBedIcon(ctx, getBedColorByItemId(it.id));
+        break;
+      }
+      case 'prismarine_shard': {
+        ctx.fillStyle = '#2c756c';
+        ctx.beginPath(); ctx.moveTo(24, 7); ctx.lineTo(37, 19); ctx.lineTo(31, 39); ctx.lineTo(14, 34); ctx.lineTo(12, 16); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#53b8a6';
+        ctx.beginPath(); ctx.moveTo(24, 10); ctx.lineTo(33, 20); ctx.lineTo(28, 35); ctx.lineTo(16, 31); ctx.lineTo(16, 18); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#9be8da';
+        ctx.beginPath(); ctx.moveTo(24, 12); ctx.lineTo(29, 20); ctx.lineTo(21, 24); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'prismarine_crystals': {
+        for (const [cx, cy, r] of [[18, 28, 7], [29, 20, 8], [26, 33, 6]]) {
+          ctx.fillStyle = '#4ecdc4';
+          ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.8, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r * 0.8, cy); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#d8fff8';
+          ctx.beginPath(); ctx.arc(cx - 1, cy - 1, r * 0.4, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case 'rotten_flesh': {
+        ctx.fillStyle = '#4b3f22';
+        ctx.beginPath(); ctx.roundRect(10, 14, 28, 20, 6); ctx.fill();
+        ctx.fillStyle = '#736034';
+        ctx.beginPath(); ctx.roundRect(12, 16, 24, 16, 4); ctx.fill();
+        ctx.fillStyle = '#507834';
+        ctx.fillRect(15, 19, 8, 6); ctx.fillRect(26, 24, 7, 5);
+        break;
+      }
+      case 'slimeball': {
+        ctx.fillStyle = '#3da330';
+        ctx.beginPath(); ctx.arc(24, 25, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#72eb60';
+        ctx.beginPath(); ctx.arc(23, 24, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#c8ffc0';
+        ctx.beginPath(); ctx.arc(19, 19, 3.5, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'clay_ball': {
+        ctx.fillStyle = '#6d788a';
+        ctx.beginPath(); ctx.arc(24, 25, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#9ca8ba';
+        ctx.beginPath(); ctx.arc(23, 23, 9.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#c7d1e0';
+        ctx.beginPath(); ctx.arc(20, 19, 3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'paper': {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath(); ctx.moveTo(12, 14); ctx.lineTo(34, 10); ctx.lineTo(37, 35); ctx.lineTo(14, 39); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#f8f6f0';
+        ctx.beginPath(); ctx.moveTo(14, 16); ctx.lineTo(32, 13); ctx.lineTo(34, 33); ctx.lineTo(16, 36); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(18, 20, 12, 2); ctx.fillRect(18, 25, 10, 2); ctx.fillRect(18, 30, 8, 2);
+        break;
+      }
+      case 'compass': {
+        ctx.fillStyle = '#5c6675';
+        ctx.beginPath(); ctx.arc(24, 24, 15, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#cfd8e3';
+        ctx.beginPath(); ctx.arc(24, 24, 12.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath(); ctx.arc(24, 24, 9.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.moveTo(24, 15); ctx.lineTo(27, 24); ctx.lineTo(21, 24); ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#e2e8f0';
-        ctx.beginPath(); ctx.moveTo(39, 9); ctx.lineTo(32, 11); ctx.lineTo(37, 16); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(24, 33); ctx.lineTo(27, 24); ctx.lineTo(21, 24); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'golden_apple':
+      case 'enchanted_golden_apple': {
+        const isEnch = it.icon === 'enchanted_golden_apple';
+        ctx.fillStyle = isEnch ? '#a855f7' : '#b45309';
+        ctx.beginPath(); ctx.arc(24, 27, 13.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd942';
+        ctx.beginPath(); ctx.arc(24, 27, 11.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = isEnch ? '#f0abfc' : '#fff3b0';
+        ctx.beginPath(); ctx.arc(20, 22, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(22, 10, 4, 6);
+        break;
+      }
+      case 'cookie': {
+        ctx.fillStyle = '#9c6428';
+        ctx.beginPath(); ctx.arc(24, 25, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#d49a54';
+        ctx.beginPath(); ctx.arc(24, 24, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#4a2511';
+        for (const [cx, cy] of [[19, 20], [28, 19], [23, 27], [18, 29], [29, 28]]) {
+          ctx.fillRect(cx, cy, 3, 3);
+        }
+        break;
+      }
+      case 'kelp': {
+        ctx.fillStyle = '#243d22';
+        ctx.fillRect(14, 12, 20, 26);
+        ctx.fillStyle = '#3d6338';
+        ctx.fillRect(16, 14, 16, 22);
+        ctx.fillStyle = '#56854d';
+        ctx.fillRect(19, 16, 4, 18); ctx.fillRect(26, 17, 3, 16);
+        break;
+      }
+      case 'nugget': {
+        ctx.fillStyle = it.accent;
+        ctx.beginPath(); ctx.roundRect(16, 16, 16, 16, 4); ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath(); ctx.roundRect(18, 18, 12, 12, 3); ctx.fill();
         break;
       }
       case 'arrow': {
@@ -3442,7 +4381,6 @@ export class TextureAtlas {
         break;
       }
       case 'shield': {
-        // Oak plank kite shield bound with iron rim & central steel boss
         ctx.fillStyle = '#6b7785';
         ctx.beginPath();
         ctx.moveTo(11, 8); ctx.lineTo(37, 8); ctx.lineTo(37, 29); ctx.lineTo(24, 41); ctx.lineTo(11, 29);
@@ -3481,10 +4419,8 @@ export class TextureAtlas {
         ctx.beginPath(); ctx.roundRect(11, 9, 26, 30, 4); ctx.fill();
         ctx.fillStyle = it.color;
         ctx.beginPath(); ctx.roundRect(14, 11, 22, 26, 3); ctx.fill();
-        // Cream pages along right edge
         ctx.fillStyle = '#f8f1dc';
         ctx.fillRect(32, 13, 3, 22);
-        // Ribbon / golden clasp for Enchanted Book
         if (isEnch) {
           ctx.fillStyle = '#ffd859';
           ctx.fillRect(14, 21, 21, 5);
@@ -3500,7 +4436,6 @@ export class TextureAtlas {
         break;
       }
       case 'xp_bottle': {
-        // Bottle o' Enchanting with luminous neon emerald-gold glow!
         ctx.fillStyle = '#9c6838';
         ctx.fillRect(20, 6, 8, 5);
         ctx.strokeStyle = '#e2f2ff'; ctx.lineWidth = 2.2;
@@ -3534,7 +4469,6 @@ export class TextureAtlas {
         break;
       }
       case 'boat': {
-        // Crisp sculpted wooden rowing boat + oars icon
         ctx.fillStyle = it.accent;
         ctx.beginPath();
         ctx.moveTo(7, 24);

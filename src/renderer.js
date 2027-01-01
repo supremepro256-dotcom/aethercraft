@@ -5,11 +5,16 @@
 
 import {
   B, BLOCKS, ITEM, ITEMS, TEX, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
-  BALANCE_CONFIG, getDef, isShieldItem, isBedBlock, isTorchBlock,
-  isItemEnchanted, getEnchantGlintColor,
+  BALANCE_CONFIG, getDef, isShieldItem, isBedBlock, isBedItem, getBedColorByItemId,
+  BED_COLORS, isTorchBlock, isDoorBlock, isItemEnchanted, getEnchantGlintColor,
+  getDifficultyConfig,
 } from './constants.js';
 import { BIOME } from './biomes.js';
 import { STRUCT_TYPE } from './structures.js';
+import {
+  VILLAGER_PROFESSIONS, PROFESSION_IDS, JOB_SITE_TO_PROFESSION,
+  generateVillagerOffers, createVillagerRep, getOfferListSignature,
+} from './villagers.js';
 import {
   SHADOW_VERT, SHADOW_FRAG, WORLD_VERT, WORLD_FRAG,
   SKY_VERT, SKY_FRAG, CLOUD_VERT, CLOUD_FRAG,
@@ -32,7 +37,7 @@ export function getViewmodelSpec(itemId) {
       rotation: [-0.25, -0.42, 0.24],
     };
   }
-  if (isBedBlock(itemId)) {
+  if (isBedBlock(itemId) || isBedItem(itemId)) {
     return {
       category: 'BED',
       meshType: 'bed',
@@ -41,10 +46,19 @@ export function getViewmodelSpec(itemId) {
       rotation: [0.24, -0.56, 0.08],
     };
   }
-  if (isTorchBlock(itemId) || itemId === B.LANTERN) {
+  if (itemId === B.ANVIL || itemId === B.ANVIL_CHIPPED || itemId === B.ANVIL_DAMAGED) {
+    return {
+      category: 'BLOCK',
+      meshType: 'anvil',
+      scale: [1, 1, 1],
+      offset: [0.56, -0.46, -1.05],
+      rotation: [0.22, -0.58, 0.0],
+    };
+  }
+  if (isTorchBlock(itemId) || itemId === B.LANTERN || itemId === B.REDSTONE_TORCH || itemId === B.REDSTONE_TORCH_OFF) {
     return {
       category: 'TORCH',
-      meshType: itemId === B.LANTERN ? 'lantern' : 'torch',
+      meshType: itemId === B.LANTERN ? 'lantern' : (itemId === B.REDSTONE_TORCH || itemId === B.REDSTONE_TORCH_OFF ? 'redstone_torch' : 'torch'),
       scale: [1, 1, 1],
       offset: [0.54, -0.42, -0.98],
       rotation: [0.16, -0.46, 0.14],
@@ -88,12 +102,44 @@ export function getViewmodelSpec(itemId) {
       scale: [1, 1, 1],
       offset: [0.38, -0.36, -0.82],
       rotation: [0.0, -0.12, 0.0],
+      drawOffset: [0.28, -0.26, -0.74],
+      drawRotation: [0.04, -0.05, 0.0],
+    };
+  }
+  if (itemId === ITEM.TRIDENT || def.toolType === 'trident') {
+    return {
+      category: 'TOOL',
+      meshType: 'trident',
+      scale: [1, 1, 1],
+      offset: [0.54, -0.38, -0.96],
+      rotation: [-0.14, -0.36, 0.16],
+      drawOffset: [0.64, -0.06, -0.68],
+      drawRotation: [0.88, -0.18, 0.10],
+    };
+  }
+  if (itemId === ITEM.FISHING_ROD || def.toolType === 'fishing_rod') {
+    return {
+      category: 'TOOL',
+      meshType: 'fishing_rod',
+      scale: [1, 1, 1],
+      offset: [0.54, -0.40, -0.96],
+      rotation: [-0.18, -0.36, 0.18],
+    };
+  }
+  if (itemId === ITEM.TOTEM_OF_UNDYING || def.special === 'totem') {
+    return {
+      category: 'FLAT_ITEM',
+      meshType: 'totem',
+      scale: [1, 1, 1],
+      offset: [0.52, -0.40, -0.94],
+      rotation: [-0.10, -0.38, 0.12],
     };
   }
   if (
     def.toolType ||
     def.special === 'scanner' || def.special === 'excavator' || def.special === 'flint_steel' ||
     def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket' ||
+    def.special === 'milk_bucket' || def.special === 'shears' ||
     def.special === 'saddle' || def.special === 'boat'
   ) {
     return {
@@ -432,6 +478,7 @@ export class Renderer {
     // Dynamic VFX & Living World
     this.particles = [];
     this.entities = [];
+    this.evokerFangs = [];
     this.damageFlash = 0;
 
     // Lighting state updated each frame
@@ -894,9 +941,16 @@ export class Renderer {
   }
 
   _blockApproxColor(id) {
+    if (isBedItem(id)) {
+      const bc = getBedColorByItemId(id);
+      if (bc?.rgb) return bc.rgb;
+    }
     const map = {
       [B.GRASS]: [0.42, 0.72, 0.28], [B.DIRT]: [0.50, 0.35, 0.22], [B.FARMLAND]: [0.34, 0.21, 0.12],
-      [B.STONE]: [0.55, 0.57, 0.60], [B.SAND]: [0.88, 0.80, 0.58], [B.OAK_LOG]: [0.48, 0.34, 0.20],
+      [B.STONE]: [0.55, 0.57, 0.60], [B.SMOOTH_STONE]: [0.64, 0.66, 0.69], [B.SAND]: [0.88, 0.80, 0.58],
+      [B.SANDSTONE]: [0.87, 0.81, 0.61], [B.CUT_SANDSTONE]: [0.88, 0.82, 0.63], [B.CHISELED_SANDSTONE]: [0.86, 0.79, 0.58],
+      [B.ORANGE_TERRACOTTA]: [0.66, 0.34, 0.16], [B.BLUE_TERRACOTTA]: [0.28, 0.24, 0.38],
+      [B.OAK_LOG]: [0.48, 0.34, 0.20], [B.DARK_OAK_LOG]: [0.28, 0.19, 0.12], [B.DARK_OAK_PLANKS]: [0.32, 0.21, 0.12],
       [B.OAK_PLANKS]: [0.68, 0.50, 0.30], [B.SPRUCE_PLANKS]: [0.42, 0.29, 0.18], [B.BIRCH_PLANKS]: [0.84, 0.78, 0.56],
       [B.CHERRY_PLANKS]: [0.90, 0.66, 0.72], [B.JUNGLE_PLANKS]: [0.68, 0.47, 0.36], [B.WITCHWOOD_PLANKS]: [0.38, 0.32, 0.42],
       [B.ACACIA_PLANKS]: [0.74, 0.39, 0.20], [B.OAK_STAIRS]: [0.68, 0.50, 0.30], [B.COBBLE_STAIRS]: [0.52, 0.54, 0.56],
@@ -906,29 +960,55 @@ export class Renderer {
       [B.LAPIS_ORE]: [0.22, 0.48, 0.95], [B.REDSTONE_ORE]: [0.95, 0.22, 0.20], [B.EMERALD_ORE]: [0.20, 0.88, 0.42],
       [B.SLIME_BLOCK]: [0.48, 0.90, 0.38], [B.PUMPKIN]: [0.90, 0.50, 0.12], [B.MELON]: [0.55, 0.80, 0.28],
       [B.MELON_STEM]: [0.44, 0.72, 0.24], [B.WOOL_PINK]: [0.96, 0.62, 0.76], [B.BED_FOOT]: [0.82, 0.20, 0.22],
-      [B.BED_HEAD]: [0.92, 0.88, 0.86], [B.FIRE]: [1.0, 0.56, 0.12], [B.ENCHANT_TABLE]: [0.16, 0.12, 0.26],
+      [B.BED_HEAD]: [0.82, 0.20, 0.22], [B.FIRE]: [1.0, 0.56, 0.12], [B.ENCHANT_TABLE]: [0.16, 0.12, 0.26],
+      [B.ANVIL]: [0.34, 0.36, 0.40], [B.ANVIL_CHIPPED]: [0.32, 0.34, 0.38], [B.ANVIL_DAMAGED]: [0.28, 0.30, 0.34],
+      [B.BLAST_FURNACE]: [0.38, 0.40, 0.44], [B.BLAST_FURNACE_LIT]: [0.92, 0.48, 0.14],
+      [B.SMOKER]: [0.46, 0.36, 0.24], [B.SMOKER_LIT]: [0.90, 0.46, 0.14],
+      [B.PRISMARINE]: [0.34, 0.62, 0.58], [B.PRISMARINE_BRICKS]: [0.32, 0.66, 0.60], [B.DARK_PRISMARINE]: [0.18, 0.36, 0.32],
+      [B.SEA_LANTERN]: [0.76, 0.94, 0.92], [B.SPONGE]: [0.84, 0.78, 0.26], [B.WET_SPONGE]: [0.62, 0.58, 0.22],
+      [B.FROSTED_ICE]: [0.66, 0.86, 0.98], [B.REDSTONE_WIRE]: [0.86, 0.12, 0.12], [B.REDSTONE_TORCH]: [0.94, 0.18, 0.14],
+      [B.REDSTONE_LAMP]: [0.44, 0.32, 0.20], [B.REDSTONE_LAMP_LIT]: [0.98, 0.82, 0.42],
+      [B.PISTON]: [0.58, 0.52, 0.40], [B.STICKY_PISTON]: [0.48, 0.74, 0.34],
       [B.NETHERRACK]: [0.58, 0.22, 0.20], [B.END_STONE]: [0.88, 0.86, 0.62], [B.PURPUR]: [0.70, 0.48, 0.74],
-      [B.PRESSURE_PLATE]: [0.60, 0.62, 0.65], [B.LEVER]: [0.52, 0.46, 0.38], [B.TRAPDOOR]: [0.58, 0.42, 0.24],
+      [B.PRESSURE_PLATE]: [0.60, 0.62, 0.65], [B.WOODEN_PRESSURE_PLATE]: [0.66, 0.48, 0.28],
+      [B.LEVER]: [0.52, 0.46, 0.38], [B.TRAPDOOR]: [0.58, 0.42, 0.24],
       [B.CARPET_RED]: [0.78, 0.18, 0.20], [B.BEE_NEST]: [0.86, 0.66, 0.24], [B.PINK_PETALS]: [0.98, 0.72, 0.84],
     };
     return map[id] || [0.62, 0.62, 0.66];
   }
 
+  _rollNaturalZombieKind() {
+    // Authentic Minecraft zombie spawn proportions: ~5% Baby Zombie, ~5% Zombie Villager, ~90% Adult Zombie
+    const r = Math.random();
+    if (r < 0.05) return 'baby_zombie';
+    if (r < 0.10) return 'zombie_villager';
+    return 'zombie';
+  }
+
   _makeMob(kind, x, y, z, extra = {}) {
     const specs = {
-      deer:     { name: 'Forest Deer',        hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
-      horse:    { name: 'Wild Horse',         hp: 22, hostile: false, radius: 0.78, height: 1.68, color: [0.58, 0.36, 0.20] },
-      sheep:    { name: 'Highland Sheep',     hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
-      cow:      { name: 'Meadow Cow',         hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
-      pig:      { name: 'Wild Pig',           hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
-      bird:     { name: 'Sky Gull',           hp: 4,  hostile: false, radius: 0.52, height: 0.55, color: [0.92, 0.94, 0.98] },
-      fish:     { name: 'Tropical Reef Fish', hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
-      villager: { name: 'Village Farmer',     hp: 20, hostile: false, radius: 0.54, height: 1.92, color: [0.58, 0.40, 0.24] },
-      witch:    { name: 'Swamp Witch',        hp: 24, hostile: true,  radius: 0.56, height: 1.98, color: [0.34, 0.18, 0.48] },
-      zombie:   { name: 'Cave Zombie',        hp: 20, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
-      spider:   { name: 'Cave Spider',        hp: 14, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
-      skeleton: { name: 'Skeleton Archer',    hp: 18, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
-      creeper:  { name: 'Creeper',            hp: 20, hostile: true,  radius: 0.54, height: 1.72, color: [0.24, 0.72, 0.22] },
+      deer:            { name: 'Forest Deer',        hp: 10, hostile: false, radius: 0.68, height: 1.45, color: [0.64, 0.44, 0.26] },
+      horse:           { name: 'Wild Horse',         hp: 22, hostile: false, radius: 0.78, height: 1.68, color: [0.58, 0.36, 0.20] },
+      sheep:           { name: 'Highland Sheep',     hp: 8,  hostile: false, radius: 0.65, height: 1.10, color: [0.92, 0.90, 0.86] },
+      cow:             { name: 'Meadow Cow',         hp: 10, hostile: false, radius: 0.72, height: 1.28, color: [0.36, 0.25, 0.18] },
+      pig:             { name: 'Wild Pig',           hp: 8,  hostile: false, radius: 0.62, height: 0.92, color: [0.95, 0.64, 0.66] },
+      bird:            { name: 'Sky Gull',           hp: 4,  hostile: false, radius: 0.52, height: 0.55, color: [0.92, 0.94, 0.98] },
+      fish:            { name: 'Tropical Reef Fish', hp: 4,  hostile: false, radius: 0.48, height: 0.48, color: [0.98, 0.44, 0.14] },
+      villager:        { name: 'Villager',           hp: 20, hostile: false, radius: 0.54, height: 1.92, color: [0.58, 0.40, 0.24] },
+      witch:           { name: 'Swamp Witch',        hp: 24, hostile: true,  radius: 0.56, height: 1.98, color: [0.34, 0.18, 0.48] },
+      zombie:          { name: 'Zombie',             hp: 20, hostile: true,  radius: 0.58, height: 1.85, color: [0.34, 0.60, 0.32] },
+      zombie_villager: { name: 'Zombie Villager',    hp: 20, hostile: true,  radius: 0.54, height: 1.90, color: [0.34, 0.56, 0.30] },
+      baby_zombie:     { name: 'Baby Zombie',        hp: 20, hostile: true,  radius: 0.25, height: 0.92, color: [0.38, 0.64, 0.34] },
+      drowned:         { name: 'Drowned',            hp: 20, hostile: true,  radius: 0.54, height: 1.85, color: [0.22, 0.66, 0.58] },
+      spider:          { name: 'Spider',             hp: 16, hostile: true,  radius: 0.82, height: 0.82, color: [0.18, 0.17, 0.22] },
+      cave_spider:     { name: 'Cave Spider',        hp: 12, hostile: true,  radius: 0.35, height: 0.50, color: [0.08, 0.24, 0.28] },
+      skeleton:        { name: 'Skeleton Archer',    hp: 20, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
+      creeper:         { name: 'Creeper',            hp: 20, hostile: true,  radius: 0.54, height: 1.72, color: [0.24, 0.72, 0.22] },
+      vindicator:      { name: 'Vindicator',         hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.32, 0.38, 0.48] },
+      evoker:          { name: 'Evoker',             hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.16, 0.15, 0.19] },
+      vex:             { name: 'Vex',                hp: 14, hostile: true,  radius: 0.22, height: 0.80, color: [0.64, 0.74, 0.86] },
+      guardian:        { name: 'Guardian',           hp: 30, hostile: true,  radius: 0.58, height: 0.95, color: [0.34, 0.62, 0.56] },
+      elder_guardian:  { name: 'Elder Guardian',     hp: 80, hostile: true,  radius: 1.15, height: 1.95, color: [0.84, 0.82, 0.78] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
@@ -962,6 +1042,58 @@ export class Renderer {
         name: extra.name || (saddled ? 'Saddled Horse' : sp.name),
       };
     })() : {};
+    const villagerDefaults = kind === 'villager' ? (() => {
+      const profId = extra.profession || extra.professionId || 'farmer';
+      const profDef = VILLAGER_PROFESSIONS[profId] || VILLAGER_PROFESSIONS.farmer;
+      const vSeed = extra.villagerSeed ?? (((Math.floor(x) * 73856093) ^ (Math.floor(z) * 19349663) ^ ((Math.random() * 1e9) | 0)) >>> 0);
+      const offers = extra.offers || generateVillagerOffers(vSeed, profId, extra._existingOfferSigs || null);
+      return {
+        profession: profId,
+        role: profDef.name,
+        name: extra.name || `Village ${profDef.name}`,
+        villagerSeed: vSeed,
+        offers,
+        rep: extra.rep || createVillagerRep(),
+        tier: extra.tier ?? 0,
+        xp: extra.xp ?? 0,
+        locked: Boolean(extra.locked),
+        restocksToday: 0,
+        lastRestockDay: 0,
+        refuseTimer: 0,
+        angryTimer: 0,
+      };
+    })() : {};
+    const drownedDefaults = kind === 'drowned' ? {
+      hasTrident: extra.hasTrident !== undefined ? Boolean(extra.hasTrident) : (Math.random() < 0.14),
+    } : {};
+    const evokerDefaults = kind === 'evoker' ? {
+      spellCooldown: 2.2,
+      spellCycle: 0,
+      castTimer: 0,
+      castKind: null,
+    } : {};
+    const vexDefaults = kind === 'vex' ? {
+      charging: false,
+      chargeTimer: 0,
+      decayTimer: 35 + Math.random() * 55,
+      decayTick: 0,
+      ownerEvoker: extra.ownerEvoker || null,
+    } : {};
+    const guardianDefaults = (kind === 'guardian' || kind === 'elder_guardian') ? {
+      spikesOut: true,
+      spikeTimer: 2.0,
+      laserTimer: 0,
+      laserProg: 0,
+      laserTarget: null,
+      curseTimer: kind === 'elder_guardian' ? 4.0 : 0,
+      bossId: extra.bossId || null,
+      nonRespawning: kind === 'elder_guardian',
+    } : {};
+    const zombieDefaults = (kind === 'zombie' || kind === 'zombie_villager' || kind === 'baby_zombie') ? {
+      submergeTimer: 0,
+      doorBreakTimer: 0,
+      helmet: Boolean(extra.helmet),
+    } : {};
     const creeperDefaults = kind === 'creeper' ? { fuseTimer: 0 } : {};
     return {
       kind,
@@ -991,11 +1123,22 @@ export class Renderer {
       moving: true,
       hurtTimer: 0,
       cactusCooldown: 0,
+      campfireCooldown: 0,
       fleeTimer: 0,
       attackCooldown: 0,
+      attackAnim: 0,
+      burnTimer: 0,
+      burnTickTimer: 0,
+      slowTimer: 0,
       color: sp.color,
       ...sheepDefaults,
       ...horseDefaults,
+      ...villagerDefaults,
+      ...drownedDefaults,
+      ...evokerDefaults,
+      ...vexDefaults,
+      ...guardianDefaults,
+      ...zombieDefaults,
       ...creeperDefaults,
       ...extra,
     };
@@ -1106,6 +1249,30 @@ export class Renderer {
       }
     }
 
+    // Rain / Thunderstorm precipitation streaks
+    const weatherInt = world?.weather?.intensity || 0;
+    if (!isSubmerged && !isUnderground && weatherInt > 0.12 && this.particles.length < 220) {
+      const dropBudget = Math.min(8, Math.ceil(dt * 95 * weatherInt));
+      for (let ri = 0; ri < dropBudget; ri++) {
+        const px = playerPos[0] + (Math.random() - 0.5) * 24;
+        const pz = playerPos[2] + (Math.random() - 0.5) * 24;
+        const py = playerPos[1] + 8 + Math.random() * 7;
+        const col = world.sampler.sampleColumn(Math.floor(px), Math.floor(pz));
+        if (col.biomeId === BIOME.DESERT) continue;
+        this.particles.push({
+          x: px, y: py, z: pz,
+          vx: -0.6, vy: -14.5, vz: -0.35,
+          size: 0.042,
+          color: world.weather.state === 'thunder' ? [0.64, 0.78, 0.96] : [0.68, 0.84, 1.0],
+          emissive: 0.15,
+          gravity: 0.0,
+          rainDrop: true,
+          life: 1.05,
+          maxLife: 1.05,
+        });
+      }
+    }
+
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -1118,6 +1285,10 @@ export class Renderer {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
+      if (p.rainDrop && world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z)) !== B.AIR) {
+        this.particles.splice(i, 1);
+        continue;
+      }
       if (p.gravity > 0 && world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z)) !== B.AIR) {
         p.vy *= -0.25;
         p.vx *= 0.65;
@@ -1125,26 +1296,58 @@ export class Renderer {
       }
     }
 
-    // Guaranteed Village NPC Population (Villagers INSIDE houses, livestock in pens) & Intentional Landmark Hostiles!
+    // Update Evoker Fangs spell entities (warm-up -> snap damage -> recede)
+    const diffCfg = getDifficultyConfig(world?.difficulty || 'normal');
+    for (let fi = this.evokerFangs.length - 1; fi >= 0; fi--) {
+      const fg = this.evokerFangs[fi];
+      fg.delay -= dt;
+      if (fg.delay > 0) continue;
+      fg.age += dt;
+      if (!fg.hitPlayer && fg.age >= 0.24 && fg.age <= 0.48 && player && !player.creative) {
+        const dx = player.x - fg.x;
+        const dz = player.z - fg.z;
+        const dy = Math.abs(player.y - fg.y);
+        if (Math.hypot(dx, dz) < 0.85 && dy < 1.35) {
+          fg.hitPlayer = true;
+          const dmg = Math.round(6 * (diffCfg.hostileDamageMult || 1.0) * 10) / 10;
+          player.takeDamage(dmg, 'magic', { x: fg.x, y: fg.y + 0.5, z: fg.z }, dmg, fg.owner || null);
+          this.spawnHitParticles(fg.x, fg.y + 0.55, fg.z, [0.76, 0.52, 1.0], 8);
+        }
+      }
+      if (fg.age >= 0.85) {
+        this.evokerFangs.splice(fi, 1);
+      }
+    }
+
+    // Guaranteed Village NPC Population (All 13 Professions with individualized offers!), Woodland Mansion Garrison, Ocean Monument Bosses, Mineshaft Cave Spiders!
     if (Math.random() < dt * 3.5) {
       const nearbyStructs = world.structures.getNearbyStructures(playerPos[0], playerPos[2], 1);
       for (const st of nearbyStructs) {
         const dSt = Math.hypot(st.x - playerPos[0], st.z - playerPos[2]);
-        if (dSt > 58) continue;
+        if (dSt > 68) continue;
 
         if (!isSubmerged && !isUnderground && (st.type === STRUCT_TYPE.VILLAGE || st.type === STRUCT_TYPE.DESERT_VILLAGE)) {
           const { houses, pens } = world.structures.getVillageSpawnAnchors(st);
-          let vCount = 0;
+          const existingVillagers = [];
+          const existingSigs = new Set();
+          const spawnedHouseKeys = new Set();
           for (const e of this.entities) {
-            if (e.kind === 'villager' && Math.hypot(e.x - st.x, e.z - st.z) < 38) vCount++;
+            if (e.kind === 'villager' && Math.hypot(e.x - st.x, e.z - st.z) < 48) {
+              existingVillagers.push(e);
+              if (e.offers) existingSigs.add(getOfferListSignature(e.offers));
+              if (e.spawnId) spawnedHouseKeys.add(e.spawnId);
+            }
           }
-          const maxVillagers = Math.max(4, Math.min(7, houses.length + 1));
-          if (vCount < maxVillagers) {
-            if (houses.length > 0 && vCount < houses.length) {
-              // Spawn a Villager directly inside each village house!
-              const h = houses[vCount];
+          const maxVillagers = Math.max(5, Math.min(14, houses.length + 1));
+          if (existingVillagers.length < maxVillagers) {
+            // Spawn one profession-matched villager per village house/workshop!
+            let spawned = false;
+            for (let hi = 0; hi < houses.length; hi++) {
+              const h = houses[hi];
+              const hKey = `${h.villageKey}:h${hi}`;
+              if (spawnedHouseKeys.has(hKey)) continue;
               let vy = h.y;
-              for (let ty = Math.floor(h.y) + 2; ty >= Math.floor(h.y) - 1; ty--) {
+              for (let ty = Math.floor(h.y) + 2; ty >= Math.floor(h.y) - 2; ty--) {
                 if (BLOCKS[world.getBlock(Math.floor(h.x), ty - 1, Math.floor(h.z))]?.solid &&
                     !BLOCKS[world.getBlock(Math.floor(h.x), ty, Math.floor(h.z))]?.solid &&
                     !BLOCKS[world.getBlock(Math.floor(h.x), ty + 1, Math.floor(h.z))]?.solid) {
@@ -1152,20 +1355,30 @@ export class Renderer {
                   break;
                 }
               }
-              this.entities.push(this._makeMob('villager', h.x, vy, h.z, {
-                role: h.role,
-                name: h.name,
-                homeX: h.x,
-                homeZ: h.z,
-              }));
-            } else {
-              const roles = [
-                { role: 'Farmer', name: 'Village Farmer' },
-                { role: 'Blacksmith', name: 'Village Blacksmith' },
-                { role: 'Alchemist', name: 'Village Alchemist' },
-              ];
-              const pickRole = roles[vCount % roles.length];
-              const ang = (vCount * 1.35 + Math.random() * 0.7) % (Math.PI * 2);
+              const profId = h.professionId || h.role || PROFESSION_IDS[hi % PROFESSION_IDS.length];
+              const profDef = VILLAGER_PROFESSIONS[profId] || VILLAGER_PROFESSIONS.farmer;
+              const mob = this._makeMob('villager', h.x, vy, h.z, {
+                profession: profId,
+                role: profDef.name,
+                name: `Village ${profDef.name}`,
+                villagerSeed: h.villagerSeed,
+                homeX: h.homeX ?? h.x,
+                homeZ: h.homeZ ?? h.z,
+                villageKey: h.villageKey,
+                spawnId: hKey,
+                _existingOfferSigs: existingSigs,
+              });
+              if (mob.offers) existingSigs.add(getOfferListSignature(mob.offers));
+              this.entities.push(mob);
+              spawned = true;
+              break;
+            }
+            if (!spawned && existingVillagers.length < houses.length + 1) {
+              // Extra village resident (Unemployed or Nitwit!)
+              const isNitwit = Math.random() < 0.35;
+              const profId = isNitwit ? 'nitwit' : 'unemployed';
+              const profDef = VILLAGER_PROFESSIONS[profId];
+              const ang = (existingVillagers.length * 1.35 + Math.random() * 0.7) % (Math.PI * 2);
               const rad = 4.5 + Math.random() * 10.5;
               const vx = Math.floor(st.x + Math.cos(ang) * rad) + 0.5;
               const vz = Math.floor(st.z + Math.sin(ang) * rad) + 0.5;
@@ -1179,10 +1392,12 @@ export class Renderer {
                 }
               }
               this.entities.push(this._makeMob('villager', vx, vy, vz, {
-                role: pickRole.role,
-                name: pickRole.name,
+                profession: profId,
+                role: profDef.name,
+                name: profDef.name,
                 homeX: st.x,
                 homeZ: st.z,
+                _existingOfferSigs: existingSigs,
               }));
             }
           }
@@ -1195,6 +1410,67 @@ export class Renderer {
             if (pAnimals < 2) {
               const aKind = pAnimals === 0 ? 'sheep' : (Math.random() < 0.5 ? 'cow' : 'pig');
               this.entities.push(this._makeMob(aKind, pen.x + (pAnimals ? 0.8 : -0.8), pen.y, pen.z, { homeX: pen.x, homeZ: pen.z }));
+            }
+          }
+        } else if (st.type === STRUCT_TYPE.WOODLAND_MANSION && dSt < 54) {
+          // Authentic Woodland Mansion Garrison (~12 Vindicators : 3 Evokers, non-respawning by spawnId!)
+          const anchors = world.structures.getMansionSpawnAnchors(st);
+          for (const a of anchors) {
+            if (world.killedBossIds?.has(a.id)) continue;
+            if (this.entities.some((e) => e.spawnId === a.id)) continue;
+            const mob = this._makeMob(a.type, a.x + 0.5, a.y + 0.05, a.z + 0.5, {
+              spawnId: a.id,
+              homeX: st.x,
+              homeZ: st.z,
+            });
+            this.entities.push(mob);
+            break; // Stagger 1 per tick for silky frame rate
+          }
+        } else if (st.type === STRUCT_TYPE.OCEAN_MONUMENT && dSt < 58) {
+          // Authentic Ocean Monument: EXACTLY 3 non-respawning Elder Guardians (Top + Left + Right Wings) + 6 Guardians!
+          const mon = world.structures.getMonumentSpawnAnchors(st);
+          for (const eld of mon.elders) {
+            if (world.killedBossIds?.has(eld.bossId)) continue;
+            if (this.entities.some((e) => e.bossId === eld.bossId)) continue;
+            this.entities.push(this._makeMob('elder_guardian', eld.x, eld.y, eld.z, {
+              bossId: eld.bossId,
+              homeX: eld.x,
+              homeY: eld.y,
+              homeZ: eld.z,
+              monumentBounds: mon.bounds,
+            }));
+          }
+          let gCount = 0;
+          for (const e of this.entities) {
+            if (e.kind === 'guardian' && Math.hypot(e.x - st.x, e.z - st.z) < 34) gCount++;
+          }
+          if (gCount < mon.guardians.length) {
+            const ga = mon.guardians[gCount];
+            this.entities.push(this._makeMob('guardian', ga.x, ga.y, ga.z, {
+              homeX: st.x,
+              homeY: ga.y,
+              homeZ: st.z,
+              monumentBounds: mon.bounds,
+            }));
+          }
+        } else if (st.type === STRUCT_TYPE.MINESHAFT && isUnderground && dSt < 44) {
+          // Mineshaft Cave Spiders (compact 0.7x0.5 poison spiders inside underground mineshafts!)
+          let csCount = 0;
+          for (const e of this.entities) {
+            if (e.kind === 'cave_spider' && Math.hypot(e.x - st.x, e.z - st.z) < 36) csCount++;
+          }
+          if (csCount < 4) {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 6 + Math.random() * 14;
+            const bx = Math.floor(playerPos[0] + Math.cos(ang) * dist);
+            const bz = Math.floor(playerPos[2] + Math.sin(ang) * dist);
+            for (let dy = -2; dy <= 2; dy++) {
+              const sy = Math.floor(playerPos[1] - 1.5) + dy;
+              if (sy < 4 || sy > 28) continue;
+              if (this.canSpawnHostileAt(world, bx + 0.5, sy, bz + 0.5, { allowLit: true })) {
+                this.entities.push(this._makeMob('cave_spider', bx + 0.5, sy, bz + 0.5));
+                break;
+              }
             }
           }
         } else if (!isSubmerged && !isUnderground && st.type === STRUCT_TYPE.WITCH_HUT) {
@@ -1211,7 +1487,7 @@ export class Renderer {
         } else if (!isSubmerged && !isUnderground && st.type === STRUCT_TYPE.PILLAGER_OUTPOST) {
           let pCount = 0;
           for (const e of this.entities) {
-            if ((e.kind === 'skeleton' || e.kind === 'zombie') && Math.hypot(e.x - st.x, e.z - st.z) < 24) pCount++;
+            if ((e.kind === 'vindicator' || e.kind === 'skeleton') && Math.hypot(e.x - st.x, e.z - st.z) < 24) pCount++;
           }
           if (pCount < 2) {
             const ang = pCount * 2.4 + 0.6;
@@ -1221,36 +1497,23 @@ export class Renderer {
             this.entities.push(this._makeMob('skeleton', px, py, pz, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
           }
         } else if (st.type === STRUCT_TYPE.DUNGEON && dSt < 28) {
-          // Intentional Monster Dungeon Spawner mobs
           let dCount = 0;
           for (const e of this.entities) {
             if (e.hostile && Math.hypot(e.x - st.x, e.z - st.z) < 10) dCount++;
           }
           if (dCount < 2 && this.canSpawnHostileAt(world, st.x + 1.5, st.y, st.z + 1.5, { allowLit: true })) {
-            const dKind = dCount === 0 ? 'zombie' : 'skeleton';
+            const dKind = dCount === 0 ? this._rollNaturalZombieKind() : 'skeleton';
             this.entities.push(this._makeMob(dKind, st.x + 1.5, st.y, st.z + 1.5, { homeX: st.x, homeZ: st.z }));
-          }
-        } else if (st.type === STRUCT_TYPE.OCEAN_MONUMENT && dSt < 32) {
-          // Intentional Ocean Monument Guardians
-          let gCount = 0;
-          for (const e of this.entities) {
-            if (e.hostile && e.name === 'Ocean Guardian' && Math.hypot(e.x - st.x, e.z - st.z) < 20) gCount++;
-          }
-          if (gCount < 2) {
-            this.entities.push(this._makeMob('skeleton', st.x + (gCount ? -3 : 3) + 0.5, st.y + 1.5, st.z + 3.5, {
-              name: 'Ocean Guardian',
-              homeX: st.x,
-              homeZ: st.z,
-            }));
           }
         }
       }
     }
 
-    // Maintain living voxel wildlife, Pink Sheep, Swamp Witches, Creepers, Skeleton Archers & cave mobs!
-    if (this.entities.length < 32 && Math.random() < dt * 5.0) {
+    // Maintain living voxel wildlife, Pink Sheep, Drowned, Swamp Witches, Creepers, Skeleton Archers & cave mobs!
+    const hardGearOdds = diffCfg.mobGearChance ?? 0.06;
+    if (this.entities.length < 44 && Math.random() < dt * 5.0) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = isSubmerged ? (5 + Math.random() * 14) : isUnderground ? (7 + Math.random() * 14) : (9 + Math.random() * 24);
+      const dist = isSubmerged ? (6 + Math.random() * 16) : isUnderground ? (7 + Math.random() * 14) : (9 + Math.random() * 24);
       const ex = playerPos[0] + Math.cos(ang) * dist;
       const ez = playerPos[2] + Math.sin(ang) * dist;
 
@@ -1261,8 +1524,9 @@ export class Renderer {
           if (sy < 3 || sy > 28) continue;
           if (this.canSpawnHostileAt(world, bx + 0.5, sy, bz + 0.5)) {
             const hr = Math.random();
-            const hKind = hr < 0.27 ? 'zombie' : hr < 0.52 ? 'creeper' : hr < 0.77 ? 'skeleton' : 'spider';
-            this.entities.push(this._makeMob(hKind, bx + 0.5, sy, bz + 0.5));
+            const hKind = hr < 0.30 ? this._rollNaturalZombieKind() : hr < 0.54 ? 'creeper' : hr < 0.78 ? 'skeleton' : 'spider';
+            const helmet = (hKind === 'zombie' || hKind === 'zombie_villager' || hKind === 'baby_zombie' || hKind === 'skeleton') && Math.random() < hardGearOdds;
+            this.entities.push(this._makeMob(hKind, bx + 0.5, sy, bz + 0.5, { helmet }));
             break;
           }
         }
@@ -1270,32 +1534,40 @@ export class Renderer {
         const bx = Math.floor(ex), bz = Math.floor(ez);
         const col = world.sampler.sampleColumn(bx, bz);
         if (col.height <= SEA_LEVEL - 2 && col.biomeId !== BIOME.SWAMP) {
-          const fishPalettes = [
-            [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]],
-            [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]],
-            [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]],
-            [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]],
-          ];
-          const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
-          const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
-          this.entities.push(this._makeMob('fish', ex, Math.min(SEA_LEVEL - 0.65, fishY), ez, {
-            speed: 1.6 + Math.random() * 1.3,
-            turn: (Math.random() - 0.5) * 0.9,
-            color: pal[0],
-            accent: pal[1],
-          }));
+          // Ocean / Deep Ocean / River: Tropical Fish + Natural Drowned (14% carry 3D Trident!)
+          const spawnDrowned = (col.height <= SEA_LEVEL - 3) && (dayFactor < 0.55 || isSubmerged) && Math.random() < 0.24;
+          if (spawnDrowned) {
+            const drY = Math.min(SEA_LEVEL - 2.0, col.height + 1.2);
+            if (world.getBlock(bx, Math.floor(drY), bz) === B.WATER) {
+              this.entities.push(this._makeMob('drowned', bx + 0.5, drY, bz + 0.5));
+            }
+          } else {
+            const fishPalettes = [
+              [[0.98, 0.44, 0.14], [0.98, 0.96, 0.94]],
+              [[0.16, 0.56, 0.96], [0.98, 0.84, 0.18]],
+              [[0.98, 0.82, 0.20], [0.22, 0.24, 0.28]],
+              [[0.22, 0.88, 0.78], [0.92, 0.36, 0.62]],
+            ];
+            const pal = fishPalettes[(Math.random() * fishPalettes.length) | 0];
+            const fishY = col.height + 1.1 + Math.random() * Math.max(0.5, (SEA_LEVEL - col.height - 1.8));
+            this.entities.push(this._makeMob('fish', ex, Math.min(SEA_LEVEL - 0.65, fishY), ez, {
+              speed: 1.6 + Math.random() * 1.3,
+              turn: (Math.random() - 0.5) * 0.9,
+              color: pal[0],
+              accent: pal[1],
+            }));
+          }
         } else if (!isSubmerged && col.biomeId === BIOME.SWAMP && col.height >= SEA_LEVEL && Math.random() < 0.38) {
-          // Swamp Witches roam Witchwood Mire (still strictly blocked inside village houses!)
           if (this.canSpawnHostileAt(world, bx + 0.5, col.height + 1, bz + 0.5, { allowLit: true })) {
             this.entities.push(this._makeMob('witch', bx + 0.5, col.height + 1.0, bz + 0.5));
           }
         } else if (!isSubmerged && dayFactor < 0.36 && Math.random() < 0.55 && col.height > SEA_LEVEL + 1) {
-          // Night surface hostiles: STRICTLY blocked inside safeHouseZones (village houses, doors, beds, roofs, igloos) & lit spaces!
           const spawnY = col.height + 1;
           if (this.canSpawnHostileAt(world, bx + 0.5, spawnY, bz + 0.5)) {
             const hr = Math.random();
-            const hKind = hr < 0.28 ? 'zombie' : hr < 0.55 ? 'creeper' : hr < 0.82 ? 'skeleton' : 'spider';
-            this.entities.push(this._makeMob(hKind, bx + 0.5, spawnY, bz + 0.5));
+            const hKind = hr < 0.32 ? this._rollNaturalZombieKind() : hr < 0.56 ? 'creeper' : hr < 0.80 ? 'skeleton' : 'spider';
+            const helmet = (hKind === 'zombie' || hKind === 'zombie_villager' || hKind === 'baby_zombie' || hKind === 'skeleton') && Math.random() < hardGearOdds;
+            this.entities.push(this._makeMob(hKind, bx + 0.5, spawnY, bz + 0.5, { helmet }));
           }
         } else if (!isSubmerged && Math.random() < 0.20) {
           this.entities.push(this._makeMob('bird', ex, Math.max(SEA_LEVEL + 15, col.height + 13 + Math.random() * 10), ez, {
@@ -1304,7 +1576,6 @@ export class Renderer {
             color: Math.random() > 0.5 ? [0.92, 0.94, 0.98] : [0.35, 0.58, 0.85],
           }));
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
-          // Never spawn random wildlife inside village houses
           if (!world.structures?.isInSafeHouseZone(bx + 0.5, col.height + 1, bz + 0.5, 1)) {
             const r = Math.random();
             const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
@@ -1318,6 +1589,7 @@ export class Renderer {
     const totalMdt = Math.min(dt, 0.05);
     const subSteps = totalMdt > 0.022 ? 2 : 1;
     const mdt = totalMdt / subSteps;
+    const diffMult = diffCfg.hostileDamageMult || 1.0;
 
     const wrapAngle = (a) => {
       let d = (a + Math.PI) % (Math.PI * 2);
@@ -1329,7 +1601,7 @@ export class Renderer {
     const isHazard = (b) => b === B.WATER || b === B.LAVA || b === B.CACTUS;
     const isBodyBlocked = (wx, wy, wz, rad, h) => {
       const pMinX = wx - rad, pMaxX = wx + rad;
-      const pMinY = wy + 0.04, pMaxY = wy + Math.max(0.5, h - 0.06);
+      const pMinY = wy + 0.04, pMaxY = wy + Math.max(0.38, h - 0.06);
       const pMinZ = wz - rad, pMaxZ = wz + rad;
       const minX = Math.floor(pMinX), maxX = Math.floor(pMaxX);
       const minY = Math.floor(pMinY), maxY = Math.floor(pMaxY);
@@ -1347,6 +1619,10 @@ export class Renderer {
               if (pMinY < by + 0.4375 && pMaxY > by) return true;
               continue;
             }
+            if (isBedBlock(bid)) {
+              if (pMinY < by + 0.5625 && pMaxY > by) return true;
+              continue;
+            }
             if (bid === B.LANTERN) {
               if (pMaxX > bx + 0.28 && pMinX < bx + 0.72 && pMaxY > by + 0.05 && pMinY < by + 0.96 && pMaxZ > bz + 0.28 && pMinZ < bz + 0.72) return true;
               continue;
@@ -1358,11 +1634,21 @@ export class Renderer {
       return false;
     };
 
+    const isOpenSkyAbove = (wx, wy, wz) => {
+      const bx = Math.floor(wx), bz = Math.floor(wz);
+      const startY = Math.floor(wy + 1.5);
+      for (let sy = startY; sy < CHUNK_HEIGHT - 1; sy++) {
+        const b = world.getBlock(bx, sy, bz);
+        if (b !== B.AIR && BLOCKS[b]?.opaque) return false;
+      }
+      return true;
+    };
+
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       for (let i = this.entities.length - 1; i >= 0; i--) {
         const e = this.entities[i];
         const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
-        const despawnDist = e.saddled ? 260 : 84;
+        const despawnDist = e.saddled ? 260 : ((e.nonRespawning || e.bossId || e.spawnId) ? 140 : 88);
         if ((!e.rider && distPlayer > despawnDist) || e.hp <= 0) {
           this.entities.splice(i, 1);
           continue;
@@ -1370,6 +1656,14 @@ export class Renderer {
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
         if (e.cactusCooldown > 0) e.cactusCooldown = Math.max(0, e.cactusCooldown - mdt);
         if (e.campfireCooldown > 0) e.campfireCooldown = Math.max(0, e.campfireCooldown - mdt);
+        if (e.refuseTimer > 0) e.refuseTimer = Math.max(0, e.refuseTimer - mdt);
+        if (e.angryTimer > 0) {
+          e.angryTimer = Math.max(0, e.angryTimer - mdt);
+          if (Math.random() < mdt * 7) {
+            this.spawnHitParticles(e.x, e.y + 1.95, e.z, [0.95, 0.22, 0.16], 1);
+          }
+        }
+        if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - mdt);
         if (e.rider) continue;
         if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
         if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
@@ -1382,7 +1676,48 @@ export class Renderer {
         if (e.moveVx === undefined) { e.moveVx = 0; e.moveVz = 0; e.speedSmooth = 0; }
         e.moveYaw = null;
 
+        const mobInWater = world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.35), Math.floor(e.z)) === B.WATER;
+
+        // Sunlight burn on dry land for unhelmeted undead (Zombie, Zombie Villager, Baby Zombie, Drowned, Skeleton)
+        if (
+          dayFactor > 0.65 && weatherInt < 0.25 && !mobInWater && !e.helmet &&
+          (e.kind === 'zombie' || e.kind === 'zombie_villager' || e.kind === 'baby_zombie' || e.kind === 'drowned' || e.kind === 'skeleton')
+        ) {
+          if (Math.random() < mdt * 2.5 && isOpenSkyAbove(e.x, e.y, e.z)) {
+            e.burnTimer = Math.max(e.burnTimer || 0, 2.6);
+          }
+        }
+
+        // Fire Aspect / Flame / Sunlight Burn DoT (spawns cooked meat drops on fire death!)
+        if ((e.burnTimer || 0) > 0) {
+          if (mobInWater) {
+            e.burnTimer = 0;
+          } else {
+            e.burnTimer = Math.max(0, e.burnTimer - mdt);
+            e.burnTickTimer = (e.burnTickTimer || 0.9) - mdt;
+            if (Math.random() < mdt * 8) {
+              this.spawnHitParticles(e.x, e.y + (e.height || 1.0) * 0.6, e.z, [1.0, 0.50, 0.10], 1);
+            }
+            if (e.burnTickTimer <= 0) {
+              e.burnTickTimer = 0.95;
+              if (player?._damageMob) {
+                player._damageMob(e, 1, false, 0, 0, 0, { fireSeconds: 0.5 });
+              } else {
+                e.hp = Math.max(0, e.hp - 1);
+                e.hurtTimer = 0.28;
+              }
+              if (e.hp <= 0) {
+                this.entities.splice(i, 1);
+                continue;
+              }
+            }
+          }
+        }
+
         const knockDamp = Math.exp(-5.4 * mdt);
+        const playerFeetY = player ? player.y : (playerPos[1] - 1.62);
+        const dyP = Math.abs(playerFeetY - e.y);
+        const playerHidden = Boolean(player?.isInvisible && distPlayer > 1.5);
 
         if (e.kind === 'fish') {
           if (Math.random() < mdt * 0.65) e.turn = (Math.random() - 0.5) * 1.15;
@@ -1429,13 +1764,202 @@ export class Renderer {
           e.speedSmooth += (sp - e.speedSmooth) * alpha;
           e.phase += mdt * 5.2;
           e.visualY += (e.y - e.visualY) * (1 - Math.exp(-12.0 * mdt));
+        } else if (e.kind === 'vex') {
+          // Ghostly Vex: flies freely in 3D, PHASES THROUGH SOLID WALLS, glows bright red when swoop-charging, expires after 35-90s!
+          e.decayTimer = (e.decayTimer ?? 50) - mdt;
+          if (e.decayTimer <= 0) {
+            e.decayTick = (e.decayTick || 2.0) - mdt;
+            if (e.decayTick <= 0) {
+              e.decayTick = 2.0;
+              e.hp -= 1;
+              e.hurtTimer = 0.22;
+              if (e.hp <= 0) {
+                this.entities.splice(i, 1);
+                continue;
+              }
+            }
+          }
+          const aggro = !playerHidden && distPlayer < 22;
+          e.chargeTimer = (e.chargeTimer ?? 1.8) - mdt;
+          if (aggro && e.chargeTimer <= 0) {
+            e.charging = !e.charging;
+            e.chargeTimer = e.charging ? 2.1 : (1.5 + Math.random() * 1.6);
+          } else if (!aggro) {
+            e.charging = false;
+          }
+          const targetX = aggro ? playerPos[0] : (e.ownerEvoker?.x ?? e.x);
+          const targetY = aggro ? (playerFeetY + (e.charging ? 0.95 : 2.15)) : ((e.ownerEvoker?.y ?? e.y) + 2.2);
+          const targetZ = aggro ? playerPos[2] : (e.ownerEvoker?.z ?? e.z);
+          const dx = targetX - e.x, dy = targetY - e.y, dz = targetZ - e.z;
+          const d3 = Math.hypot(dx, dy, dz) || 1;
+          e.targetYaw = Math.atan2(dx, dz);
+          e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-10.0 * mdt));
+          const flySp = e.charging ? 4.8 : 2.2;
+          const alpha = 1 - Math.exp(-6.5 * mdt);
+          if (e.charging) {
+            e.moveVx += ((dx / d3) * flySp - e.moveVx) * alpha;
+            e.vy += ((dy / d3) * flySp - e.vy) * alpha;
+            e.moveVz += ((dz / d3) * flySp - e.moveVz) * alpha;
+          } else {
+            const orbitAng = e.phase * 0.7;
+            const ox = targetX + Math.cos(orbitAng) * 3.0 - e.x;
+            const oz = targetZ + Math.sin(orbitAng) * 3.0 - e.z;
+            const od = Math.hypot(ox, oz) || 1;
+            e.moveVx += ((ox / od) * flySp - e.moveVx) * alpha;
+            e.moveVz += ((oz / od) * flySp - e.moveVz) * alpha;
+            e.vy += ((targetY - e.y) * 1.8 - e.vy) * alpha;
+          }
+          // Intentional wall phasing: Vex ignores solid block collision!
+          e.x += (e.moveVx + e.vx) * mdt;
+          e.y = Math.max(2, e.y + e.vy * mdt);
+          e.z += (e.moveVz + e.vz) * mdt;
+          e.vx *= knockDamp; e.vz *= knockDamp;
+          if (player && !player.creative && !playerHidden && d3 < 1.35 && e.attackCooldown <= 0) {
+            e.attackCooldown = 1.15;
+            e.attackAnim = 0.28;
+            const dmg = Math.round(9 * diffMult * 10) / 10;
+            player.takeDamage(dmg, 'melee', { x: e.x, y: e.y + 0.4, z: e.z }, dmg, e);
+            e.charging = false;
+            e.chargeTimer = 1.6;
+          }
+          e.speedSmooth = Math.hypot(e.moveVx, e.moveVz);
+          e.phase += mdt * 8.5;
+          e.visualY += (e.y - e.visualY) * (1 - Math.exp(-16.0 * mdt));
+        } else if (e.kind === 'guardian' || e.kind === 'elder_guardian') {
+          // Ocean Monument Guardian & Elder Guardian: 3D swimming, retractable spikes, LoS-blockable charging laser & Elder Mining Fatigue III curse!
+          const isElder = e.kind === 'elder_guardian';
+          e.spikeTimer = (e.spikeTimer ?? 2.2) - mdt;
+          if (e.spikeTimer <= 0) {
+            e.spikesOut = !e.spikesOut;
+            e.spikeTimer = e.spikesOut ? 3.2 : 1.4;
+          }
+          // Elder Guardian Mining Fatigue III Curse: checks every 60s (fast 4s initial trigger on first approach!) within 50m
+          if (isElder && player && !player.creative) {
+            e.curseTimer = (e.curseTimer ?? 5.0) - mdt;
+            if (e.curseTimer <= 0) {
+              if (distPlayer <= 50 && !player.hasEffect('mining_fatigue')) {
+                player.applyStatusEffect('mining_fatigue', 300, { elderCurse: true });
+                e.curseTimer = 60.0;
+              } else {
+                e.curseTimer = 5.0;
+              }
+            }
+          }
+          const eyeY = e.y + (isElder ? 0.95 : 0.48);
+          const pTorsoY = playerFeetY + 1.0;
+          const dx3 = playerPos[0] - e.x, dy3 = pTorsoY - eyeY, dz3 = playerPos[2] - e.z;
+          const d3 = Math.hypot(dx3, dy3, dz3);
+          const laserRange = isElder ? 20.0 : 15.0;
+          const laserChargeDur = isElder ? 3.0 : 4.0;
+          let hasLoS = false;
+          if (player && !player.creative && !playerHidden && d3 < laserRange && d3 > 0.5) {
+            const invD = 1 / d3;
+            const clearD = player.raycastSolidDist(e.x, eyeY, e.z, dx3 * invD, dy3 * invD, dz3 * invD, d3);
+            if (clearD + 0.35 >= d3) hasLoS = true;
+          }
+          if (hasLoS) {
+            e.spikesOut = true;
+            e.targetYaw = Math.atan2(dx3, dz3);
+            e.laserTarget = [playerPos[0], pTorsoY, playerPos[2]];
+            e.laserTimer = (e.laserTimer || 0) + mdt;
+            e.laserProg = Math.min(1, e.laserTimer / laserChargeDur);
+            if (Math.random() < mdt * 5.0) {
+              player.audio?.playGuardianLaser?.(e.laserProg);
+            }
+            if (e.laserTimer >= laserChargeDur) {
+              e.laserTimer = 0;
+              e.laserProg = 0;
+              const baseDmg = isElder ? 12 : 6;
+              const totalDmg = Math.round(baseDmg * diffMult * 10) / 10;
+              // Split physical + magic pierce matching authentic Guardian beam
+              player.takeDamage(totalDmg * 0.55, 'projectile', { x: e.x, y: eyeY, z: e.z }, totalDmg, e);
+              player.takeDamage(totalDmg * 0.45, 'magic', { x: e.x, y: eyeY, z: e.z }, totalDmg, e);
+              this.spawnHitParticles(playerPos[0], pTorsoY, playerPos[2], [0.45, 1.0, 0.58], 12);
+            }
+          } else {
+            // Breaking line of sight behind a Prismarine pillar immediately cancels the beam charge!
+            e.laserTimer = 0;
+            e.laserProg = 0;
+            e.laserTarget = null;
+          }
+          // 3D Underwater swimming movement (stays near Monument bounds/homeY)
+          e.walkTimer -= mdt;
+          if (e.walkTimer <= 0) {
+            e.walkTimer = 2.0 + Math.random() * 2.5;
+            if (!hasLoS) {
+              const hx = (e.homeX ?? e.x) - e.x;
+              const hz = (e.homeZ ?? e.z) - e.z;
+              if (Math.hypot(hx, hz) > (isElder ? 12 : 20)) e.targetYaw = Math.atan2(hx, hz);
+              else e.targetYaw = e.yaw + (Math.random() - 0.5) * 2.2;
+            }
+          }
+          e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-5.0 * mdt));
+          const swimSp = hasLoS ? (d3 < 5.5 ? -1.4 : (isElder ? 0.55 : 1.15)) : (isElder ? 1.05 : 1.85);
+          const alpha = 1 - Math.exp(-4.5 * mdt);
+          e.moveVx += (Math.sin(e.yaw) * swimSp - e.moveVx) * alpha;
+          e.moveVz += (Math.cos(e.yaw) * swimSp - e.moveVz) * alpha;
+          const wantY = hasLoS ? Math.min(SEA_LEVEL - 2.2, Math.max(6, playerFeetY + 0.4)) : (e.homeY ?? e.y);
+          const swimVy = Math.max(-2.2, Math.min(2.2, (wantY - e.y) * 1.2 + Math.sin(e.phase * 0.5) * 0.35));
+          const physR = isElder ? 0.85 : 0.45;
+          const nx = e.x + (e.moveVx + e.vx) * mdt;
+          const nz = e.z + (e.moveVz + e.vz) * mdt;
+          const ny = Math.min(SEA_LEVEL - (isElder ? 2.1 : 1.2), Math.max(4, e.y + (mobInWater ? swimVy : -9.0) * mdt));
+          if (!isBodyBlocked(nx, e.y, e.z, physR, e.height)) e.x = nx;
+          if (!isBodyBlocked(e.x, e.y, nz, physR, e.height)) e.z = nz;
+          if (!isBodyBlocked(e.x, ny, e.z, physR, e.height)) e.y = ny;
+          e.vx *= knockDamp; e.vz *= knockDamp; e.vy *= knockDamp;
+          e.speedSmooth = Math.hypot(e.moveVx, e.moveVz);
+          e.phase += mdt * (3.0 + e.speedSmooth * 2.5);
+          e.visualY += (e.y - e.visualY) * (1 - Math.exp(-12.0 * mdt));
         } else {
-          // Ground wildlife, Sheep Grazing/Wool Regrowth, Villagers, Witches, Creepers, Skeleton Archers & Hostiles
+          // Ground wildlife, Sheep, 13-Profession Villagers, Witches, Creepers, Skeletons, Drowned, Illagers & Hostiles
+          const isZombieFamily = e.kind === 'zombie' || e.kind === 'zombie_villager' || e.kind === 'baby_zombie';
           let desiredSpeed = e.kind === 'villager' ? 1.45 : 1.55;
-          const playerFeetY = player ? player.y : (playerPos[1] - 1.62);
-          const dyP = Math.abs(playerFeetY - e.y);
           let turnSpeed = 4.8;
-          const playerHidden = Boolean(player?.isInvisible && distPlayer > 1.5);
+
+          // Regular Zombie submerged underwater for 30s converts into Drowned!
+          if (e.kind === 'zombie') {
+            if (mobInWater) {
+              e.submergeTimer = (e.submergeTimer || 0) + mdt;
+              if (e.submergeTimer >= 30.0) {
+                const drowned = this._makeMob('drowned', e.x, e.y, e.z, { yaw: e.yaw });
+                this.entities[i] = drowned;
+                this.spawnHitParticles(e.x, e.y + 1.0, e.z, [0.22, 0.86, 0.80], 12);
+                continue;
+              }
+            } else {
+              e.submergeTimer = Math.max(0, (e.submergeTimer || 0) - mdt * 2);
+            }
+          }
+
+          // Unemployed Villager checks nearby job-site block to claim profession (and refresh if job site changes before locked!)
+          if (e.kind === 'villager' && e.profession === 'unemployed' && !e.locked && Math.random() < mdt * 0.45) {
+            const vx0 = Math.floor(e.x), vy0 = Math.floor(e.y), vz0 = Math.floor(e.z);
+            let claimed = null;
+            for (let dy = -1; dy <= 1 && !claimed; dy++) {
+              for (let dz = -4; dz <= 4 && !claimed; dz++) {
+                for (let dx = -4; dx <= 4 && !claimed; dx++) {
+                  const bid = world.getBlock(vx0 + dx, vy0 + dy, vz0 + dz);
+                  if (JOB_SITE_TO_PROFESSION[bid]) claimed = JOB_SITE_TO_PROFESSION[bid];
+                }
+              }
+            }
+            if (claimed && VILLAGER_PROFESSIONS[claimed]) {
+              const sigs = new Set();
+              for (const o of this.entities) {
+                if (o.kind === 'villager' && o !== e && o.offers && Math.hypot(o.x - e.x, o.z - e.z) < 48) {
+                  sigs.add(getOfferListSignature(o.offers));
+                }
+              }
+              const pDef = VILLAGER_PROFESSIONS[claimed];
+              e.profession = claimed;
+              e.role = pDef.name;
+              e.name = `Village ${pDef.name}`;
+              e.villagerSeed = ((e.villagerSeed || 1) + 1013904223) >>> 0;
+              e.offers = generateVillagerOffers(e.villagerSeed, claimed, sigs);
+              this.spawnHitParticles(e.x, e.y + 1.4, e.z, [0.35, 0.96, 0.46], 10);
+            }
+          }
 
           // Sheep wool natural fast regrowth + autonomous grass eating!
           if (e.kind === 'sheep') {
@@ -1482,7 +2006,6 @@ export class Renderer {
           }
 
           if (e.kind === 'creeper' && !playerHidden && distPlayer < 16 && dyP < 5) {
-            // Iconic Minecraft Creeper: silently stalks player, swells & hisses for 1.5s when close, then explodes!
             e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
             turnSpeed = 9.0;
             if (distPlayer < 3.1 && dyP < 2.3 && !player?.creative) {
@@ -1508,8 +2031,6 @@ export class Renderer {
               desiredSpeed = 2.25;
             }
           } else if (e.kind === 'skeleton' && !playerHidden && distPlayer < 18 && dyP < 7) {
-            // Authentic Minecraft Skeleton Archer: ALWAYS smoothly faces target while kiting/strafing,
-            // enforces tight <=18 deg facing cone + LOS gate, and plays a 0.85s smooth bow-draw wind-up before firing!
             const aimYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
             e.targetYaw = aimYaw;
             turnSpeed = 7.8;
@@ -1520,12 +2041,10 @@ export class Renderer {
               e.moving = true;
               desiredSpeed = 2.15;
             } else if (distPlayer < 5.2) {
-              // Backpedal while still facing the player (never turn back & shoot backward!)
               e.moveYaw = aimYaw + Math.PI + strafeDir * 0.35;
               e.moving = true;
               desiredSpeed = 1.65;
             } else {
-              // Circle-strafe smoothly while holding bow aimed at player
               e.strafeSwitchTimer = (e.strafeSwitchTimer || 2.8) - mdt;
               if (e.strafeSwitchTimer <= 0) {
                 e.turnDir = -strafeDir;
@@ -1547,7 +2066,7 @@ export class Renderer {
             e.aimPitch = (e.aimPitch || 0) + (targetPitch - (e.aimPitch || 0)) * Math.min(1, mdt * 8.0);
 
             const yawErr = Math.abs(wrapAngle(aimYaw - e.yaw));
-            const maxAimCone = (18 * Math.PI) / 180; // Strict <= 18 deg facing cone
+            const maxAimCone = (18 * Math.PI) / 180;
             let canAim = false;
             if (player && !player.creative && distPlayer <= 16.5 && dist3d > 0.5 && yawErr <= maxAimCone && e.attackCooldown <= 0) {
               const invD = 1 / dist3d;
@@ -1569,7 +2088,6 @@ export class Renderer {
                 const flightT = Math.max(0.08, horizD / spd);
                 const dirX = Math.sin(e.yaw);
                 const dirZ = Math.cos(e.yaw);
-                // Release smoothly from skeleton's raised bow hand with gravity-compensated trajectory
                 const spawnX = e.x + dirX * 0.52 + dirZ * 0.24;
                 const spawnY = e.y + 1.32;
                 const spawnZ = e.z + dirZ * 0.52 - dirX * 0.24;
@@ -1583,6 +2101,7 @@ export class Renderer {
                 world.projectiles.push({
                   kind: 'arrow',
                   owner: 'skeleton',
+                  attacker: e,
                   x: spawnX,
                   y: spawnY,
                   z: spawnZ,
@@ -1600,48 +2119,227 @@ export class Renderer {
               e.bowDrawTimer = Math.max(0, (e.bowDrawTimer || 0) - mdt * 2.5);
               e.bowDrawProg = Math.min(1.0, e.bowDrawTimer / drawDuration);
             }
+          } else if (e.kind === 'evoker' && !playerHidden && distPlayer < 20 && dyP < 8) {
+            // Woodland Mansion Evoker: alternates telegraphed Evoker Fangs (line or close defensive ring) & summoning 2-3 Vexes!
+            const aimYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+            e.targetYaw = aimYaw;
+            turnSpeed = 8.5;
+            if (distPlayer < 5.5) {
+              e.moveYaw = aimYaw + Math.PI;
+              e.moving = true;
+              desiredSpeed = 1.85;
+            } else if (distPlayer > 12.5) {
+              e.moveYaw = aimYaw;
+              e.moving = true;
+              desiredSpeed = 2.05;
+            } else {
+              e.moving = false;
+              desiredSpeed = 0;
+            }
+            if (e.castTimer > 0) {
+              e.castTimer = Math.max(0, e.castTimer - mdt);
+              if (Math.random() < mdt * 12) {
+                const sc = e.castKind === 'vex' ? [0.88, 0.94, 1.0] : [0.76, 0.42, 0.98];
+                this.spawnHitParticles(e.x, e.y + 1.5, e.z, sc, 2);
+              }
+            }
+            e.spellCooldown = (e.spellCooldown ?? 2.5) - mdt;
+            if (player && !player.creative && e.spellCooldown <= 0 && distPlayer < 17) {
+              const livingVexes = this.entities.filter((m) => m.kind === 'vex' && m.ownerEvoker === e && m.hp > 0).length;
+              const doVex = (e.spellCycle % 2 === 1) && livingVexes < 4;
+              e.spellCycle = (e.spellCycle || 0) + 1;
+              e.spellCooldown = 4.6;
+              e.castTimer = 1.1;
+              e.attackAnim = 0.45;
+              player.audio?.playEvokerCast?.();
+              if (doVex) {
+                e.castKind = 'vex';
+                const count = Math.min(4 - livingVexes, 2 + ((Math.random() * 2) | 0));
+                for (let vi = 0; vi < count; vi++) {
+                  const ang = (vi / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.5;
+                  this.entities.push(this._makeMob('vex', e.x + Math.cos(ang) * 1.4, e.y + 1.6, e.z + Math.sin(ang) * 1.4, {
+                    ownerEvoker: e,
+                  }));
+                }
+                this.spawnHitParticles(e.x, e.y + 1.6, e.z, [0.86, 0.94, 1.0], 14);
+              } else {
+                e.castKind = 'fangs';
+                if (distPlayer < 3.4) {
+                  // Close-range defensive ring of 6 snapping fangs around Evoker!
+                  for (let k = 0; k < 6; k++) {
+                    const a = (k / 6) * Math.PI * 2;
+                    this.evokerFangs.push({
+                      x: e.x + Math.cos(a) * 1.75,
+                      y: e.y,
+                      z: e.z + Math.sin(a) * 1.75,
+                      delay: 0.08 + k * 0.04,
+                      age: 0,
+                      hitPlayer: false,
+                      owner: e,
+                    });
+                  }
+                } else {
+                  // Mid-range straight line of 8 snapping fangs racing toward player!
+                  const fx = (playerPos[0] - e.x) / Math.max(0.1, distPlayer);
+                  const fz = (playerPos[2] - e.z) / Math.max(0.1, distPlayer);
+                  for (let k = 1; k <= 8; k++) {
+                    this.evokerFangs.push({
+                      x: e.x + fx * (k * 1.45),
+                      y: playerFeetY,
+                      z: e.z + fz * (k * 1.45),
+                      delay: k * 0.075,
+                      age: 0,
+                      hitPlayer: false,
+                      owner: e,
+                    });
+                  }
+                }
+                this.spawnHitParticles(e.x, e.y + 1.5, e.z, [0.76, 0.42, 0.98], 14);
+              }
+            }
+          } else if (e.kind === 'drowned' && !playerHidden && distPlayer < 18 && dyP < 8) {
+            // Drowned: swims smoothly toward player; Trident-wielders throw 3D Tridents at mid-range!
+            const aimYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
+            e.targetYaw = aimYaw;
+            turnSpeed = 8.0;
+            if (e.hasTrident && distPlayer > 3.2 && distPlayer < 15.5) {
+              e.moving = distPlayer > 9.5;
+              desiredSpeed = mobInWater ? 2.4 : 1.9;
+              if (player && !player.creative && e.attackCooldown <= 0) {
+                const eyeY = e.y + 1.4;
+                const pTorsoY = playerFeetY + 1.0;
+                const dx3 = playerPos[0] - e.x, dy3 = pTorsoY - eyeY, dz3 = playerPos[2] - e.z;
+                const d3 = Math.hypot(dx3, dy3, dz3);
+                const clearD = player.raycastSolidDist(e.x, eyeY, e.z, dx3 / d3, dy3 / d3, dz3 / d3, d3);
+                if (clearD + 0.4 >= d3) {
+                  e.attackCooldown = 2.1;
+                  e.attackAnim = 0.32;
+                  const spd = 21.0;
+                  const grav = 12.0;
+                  const hd = Math.max(0.25, Math.hypot(dx3, dz3));
+                  const ft = Math.max(0.08, hd / spd);
+                  world.projectiles.push({
+                    kind: 'trident',
+                    owner: 'drowned',
+                    attacker: e,
+                    x: e.x + Math.sin(e.yaw) * 0.5,
+                    y: eyeY,
+                    z: e.z + Math.cos(e.yaw) * 0.5,
+                    vx: (dx3 / hd) * spd,
+                    vy: Math.max(-12, Math.min(14, (dy3 + 0.5 * grav * ft * ft) / ft)),
+                    vz: (dz3 / hd) * spd,
+                    gravity: grav,
+                    damage: 8,
+                    age: 0,
+                  });
+                }
+              }
+            } else {
+              e.moving = distPlayer > 1.05;
+              desiredSpeed = mobInWater ? 2.65 : 2.15;
+              if (player && !player.creative && distPlayer < 1.45 && dyP < 1.4 && e.attackCooldown <= 0) {
+                e.attackCooldown = 1.25;
+                e.attackAnim = 0.28;
+                const dmg = Math.round(4 * diffMult * 10) / 10;
+                player.takeDamage(dmg, 'melee', { x: e.x, y: e.y + 1.0, z: e.z }, dmg, e);
+              }
+            }
           } else if (e.hostile && !playerHidden && distPlayer < 16 && dyP < 5) {
             e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
             const isWitch = e.kind === 'witch';
-            const stopDist = isWitch ? 4.2 : (e.kind === 'spider' ? 1.15 : 1.05);
-            const attackRange = isWitch ? 5.8 : (e.kind === 'spider' ? 1.42 : 1.32);
+            const isVind = e.kind === 'vindicator';
+            const isCaveSp = e.kind === 'cave_spider';
+            const isBabyZ = e.kind === 'baby_zombie';
+            if (isVind) e.charging = true;
+            const stopDist = isWitch ? 4.2 : (isCaveSp ? 0.92 : (e.kind === 'spider' ? 1.15 : 1.02));
+            const attackRange = isWitch ? 5.8 : (isVind ? 1.62 : (isCaveSp ? 1.28 : (e.kind === 'spider' ? 1.42 : 1.35)));
             e.moving = distPlayer > stopDist;
-            desiredSpeed = e.kind === 'spider' ? 3.15 : (isWitch ? 1.95 : 2.35);
+            desiredSpeed = isBabyZ ? 3.40 : (isVind ? 3.25 : (isCaveSp ? 3.25 : (e.kind === 'spider' ? 3.15 : (isWitch ? 1.95 : 2.35))));
             turnSpeed = 9.0;
 
-            if (player && !player.creative && distPlayer < attackRange && dyP < (isWitch ? 2.6 : 1.15) && e.attackCooldown <= 0) {
+            if (player && !player.creative && distPlayer < attackRange && dyP < (isWitch ? 2.6 : 1.35) && e.attackCooldown <= 0) {
               const mobChestY = e.y + Math.min(1.25, (e.height || 1.2) * 0.65);
               const playerTorsoY = playerFeetY + 0.92;
               const dx3 = playerPos[0] - e.x;
               const dy3 = playerTorsoY - mobChestY;
               const dz3 = playerPos[2] - e.z;
               const dist3d = Math.hypot(dx3, dy3, dz3);
-              if (dist3d < (isWitch ? 6.2 : 1.55)) {
+              if (dist3d < (isWitch ? 6.2 : 1.80)) {
                 const invD = 1 / Math.max(0.001, dist3d);
                 const clearDist = player.raycastSolidDist(e.x, mobChestY, e.z, dx3 * invD, dy3 * invD, dz3 * invD, dist3d);
-                if (clearDist + 0.18 >= dist3d) {
-                  e.attackCooldown = isWitch ? 2.1 : 1.25;
+                if (clearDist + 0.22 >= dist3d) {
+                  e.attackCooldown = isWitch ? 2.1 : (isVind ? 1.15 : 1.25);
                   e.attackAnim = 0.28;
                   const atkPos = { x: e.x, y: mobChestY, z: e.z };
                   if (isWitch) {
+                    const dmg = Math.round(4 * diffMult * 10) / 10;
                     this.spawnHitParticles(playerPos[0], playerTorsoY, playerPos[2], [0.76, 0.26, 0.98], 14);
-                    player.takeDamage(4, 'magic', atkPos);
+                    player.takeDamage(dmg, 'magic', atkPos, dmg, e);
+                  } else if (isVind) {
+                    const dmg = Math.round(13 * diffMult * 10) / 10;
+                    player.takeDamage(dmg, 'vindicator_axe', atkPos, dmg, e);
+                  } else if (isCaveSp) {
+                    const dmg = Math.round(2 * diffMult * 10) / 10;
+                    player.takeDamage(dmg, 'melee', atkPos, dmg, e);
+                    player.applyStatusEffect('poison', diffCfg.caveSpiderPoisonSec || 7);
                   } else {
-                    player.takeDamage(e.kind === 'zombie' ? 4 : 3, 'melee', atkPos);
+                    const baseD = isZombieFamily ? 4 : 3;
+                    const dmg = Math.round(baseD * diffMult * 10) / 10;
+                    player.takeDamage(dmg, 'melee', atkPos, dmg, e);
                   }
                 }
+              }
+            }
+          } else if (isZombieFamily && distPlayer >= 8) {
+            // Zombies hunt nearby Villagers -> on kill, 50% Normal / 100% Hard infection into Zombie Villager!
+            let prey = null, preyD = 10.5;
+            for (const o of this.entities) {
+              if (o.kind === 'villager' && o.hp > 0) {
+                const d = Math.hypot(o.x - e.x, o.z - e.z);
+                if (d < preyD && Math.abs(o.y - e.y) < 3.5) { preyD = d; prey = o; }
+              }
+            }
+            if (prey) {
+              e.targetYaw = Math.atan2(prey.x - e.x, prey.z - e.z);
+              e.moving = preyD > 1.0;
+              desiredSpeed = e.kind === 'baby_zombie' ? 3.3 : 2.25;
+              turnSpeed = 8.5;
+              if (preyD < 1.35 && e.attackCooldown <= 0) {
+                e.attackCooldown = 1.25;
+                e.attackAnim = 0.28;
+                prey.hp -= Math.round(4 * diffMult);
+                prey.hurtTimer = 0.35;
+                prey.fleeTimer = 2.0;
+                this.spawnHitParticles(prey.x, prey.y + 1.1, prey.z, [0.95, 0.24, 0.20], 6);
+                if (prey.hp <= 0) {
+                  const infectChance = diffCfg.villagerInfectionChance ?? 0.5;
+                  if (Math.random() < infectChance) {
+                    const zvKind = (e.kind === 'baby_zombie' && Math.random() < 0.05) ? 'baby_zombie' : 'zombie_villager';
+                    this.entities.push(this._makeMob(zvKind, prey.x, prey.y, prey.z, {
+                      yaw: prey.yaw,
+                      profession: prey.profession,
+                    }));
+                    this.spawnHitParticles(prey.x, prey.y + 1.2, prey.z, [0.32, 0.85, 0.28], 12);
+                  }
+                }
+              }
+            } else {
+              e.walkTimer -= mdt;
+              if (e.walkTimer <= 0) {
+                e.moving = !e.moving;
+                e.walkTimer = e.moving ? (2.4 + Math.random() * 4.2) : (1.6 + Math.random() * 3.0);
+                if (e.moving) e.targetYaw = e.yaw + (Math.random() - 0.5) * 2.4;
               }
             }
           } else if (e.kind === 'sheep' && e.grazeTimer > 0) {
             e.moving = false;
             desiredSpeed = 0;
-          } else if (e.fleeTimer > 0 && e.kind !== 'villager') {
+          } else if (e.fleeTimer > 0) {
             e.targetYaw = Math.atan2(e.x - playerPos[0], e.z - playerPos[2]);
             e.moving = true;
-            desiredSpeed = 3.65;
+            desiredSpeed = e.kind === 'villager' ? 2.85 : 3.65;
             turnSpeed = 8.5;
           } else if (e.kind === 'villager') {
-            // Calm village stroll: pause and look politely at player when nearby, stay near home village!
             if (distPlayer < 4.0 && !playerHidden) {
               e.moving = false;
               e.targetYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
@@ -1662,6 +2360,7 @@ export class Renderer {
               }
             }
           } else {
+            if (e.kind === 'vindicator') e.charging = false;
             if (e.kind === 'skeleton' && e.bowDrawTimer > 0) {
               e.bowDrawTimer = Math.max(0, e.bowDrawTimer - mdt * 3.0);
               e.bowDrawProg = e.bowDrawTimer / 0.85;
@@ -1684,10 +2383,12 @@ export class Renderer {
 
           e.yaw = lerpAngle(e.yaw, e.targetYaw, 1 - Math.exp(-turnSpeed * mdt));
 
-          const physR = Math.min(0.30, (e.radius || 0.6) * 0.44);
-          // Sticky Cobweb Slowdown for non-spider mobs (Spiders remain unaffected like authentic Minecraft!)
+          const physR = e.kind === 'baby_zombie' ? 0.22
+            : (e.kind === 'cave_spider' ? 0.24 : Math.min(0.30, (e.radius || 0.6) * 0.44));
+
+          // Sticky Cobweb Slowdown (Spiders & Cave Spiders remain immune!)
           let inCobweb = false;
-          if (e.kind !== 'spider') {
+          if (e.kind !== 'spider' && e.kind !== 'cave_spider') {
             const cwMinX = Math.floor(e.x - physR), cwMaxX = Math.floor(e.x + physR);
             const cwMinY = Math.floor(e.y + 0.05), cwMaxY = Math.floor(e.y + Math.max(0.4, (e.height || 1.1) - 0.1));
             const cwMinZ = Math.floor(e.z - physR), cwMaxZ = Math.floor(e.z + physR);
@@ -1704,6 +2405,7 @@ export class Renderer {
           const fwdX = Math.sin(moveHeading);
           const fwdZ = Math.cos(moveHeading);
           let speedScale = inCobweb ? 0.25 : 1.0;
+          if ((e.slowTimer || 0) > 0) speedScale *= 0.40; // Bane of Arthropods Slowness IV!
 
           if (e.moving) {
             const probeDist = 0.72 + physR;
@@ -1716,8 +2418,36 @@ export class Renderer {
             const bBelow = world.getBlock(px, py - 1, pz);
             const bBelow2 = world.getBlock(px, py - 2, pz);
 
-            const tallWall = Boolean(BLOCKS[bAhead]?.solid && bAhead !== B.CAMPFIRE && (BLOCKS[bAbove]?.solid || (e.height > 1.25 && BLOCKS[bHead]?.solid)));
-            const hazardAhead = isHazard(bAhead) || isHazard(bBelow);
+            // Hard Difficulty ONLY: aggroed Zombies crack & break down closed wooden doors! (Normal = knock only)
+            if (isZombieFamily && (bAhead === B.DOOR_CLOSED || bAhead === B.DOOR_TOP_CLOSED)) {
+              if (diffCfg.zombieBreakDoors) {
+                e.doorBreakTimer = (e.doorBreakTimer || 0) + mdt;
+                if (Math.random() < mdt * 5.0) {
+                  this.spawnBlockParticles(px, py, pz, B.OAK_PLANKS, 3);
+                  player?.audio?.playHit?.(1);
+                }
+                if (e.doorBreakTimer >= 2.4) {
+                  e.doorBreakTimer = 0;
+                  const baseY = bAhead === B.DOOR_TOP_CLOSED ? py - 1 : py;
+                  world.setBlock(px, baseY, pz, B.AIR, true);
+                  world.setBlock(px, baseY + 1, pz, B.AIR, true);
+                  world.spawnDroppedItem(px + 0.5, baseY + 0.5, pz + 0.5, { id: B.DOOR_CLOSED, count: 1 });
+                  this.spawnBlockParticles(px, baseY, pz, B.OAK_PLANKS, 14);
+                  player?.audio?.playBreak?.(1);
+                }
+              } else {
+                // Normal difficulty: knock on door only, never break it!
+                e.doorBreakTimer = 0;
+                if (Math.random() < mdt * 1.4) {
+                  this.spawnBlockParticles(px, py, pz, B.OAK_PLANKS, 1);
+                }
+              }
+            } else if (e.doorBreakTimer > 0) {
+              e.doorBreakTimer = Math.max(0, e.doorBreakTimer - mdt * 2);
+            }
+
+            const tallWall = Boolean(BLOCKS[bAhead]?.solid && bAhead !== B.CAMPFIRE && !isBedBlock(bAhead) && (BLOCKS[bAbove]?.solid || (e.height > 1.25 && BLOCKS[bHead]?.solid)));
+            const hazardAhead = (e.kind !== 'drowned' && bAhead === B.WATER) || bAhead === B.LAVA || bAhead === B.CACTUS || (e.kind !== 'drowned' && bBelow === B.WATER) || bBelow === B.LAVA || bBelow === B.CACTUS;
             const steepDrop = !e.hostile && e.fleeTimer <= 0 && !BLOCKS[bBelow]?.solid && !BLOCKS[bBelow2]?.solid;
 
             if (hazardAhead || tallWall || steepDrop) {
@@ -1726,19 +2456,19 @@ export class Renderer {
                 e.steerCooldown = 0.55;
               }
               speedScale *= 0.22;
-            } else if (BLOCKS[bAhead]?.solid && bAhead !== B.CAMPFIRE && !BLOCKS[bAbove]?.solid && e.onGround && e.jumpCooldown <= 0) {
+            } else if (BLOCKS[bAhead]?.solid && bAhead !== B.CAMPFIRE && !isBedBlock(bAhead) && !BLOCKS[bAbove]?.solid && e.onGround && e.jumpCooldown <= 0) {
               e.vy = inCobweb ? 2.2 : 6.95;
               e.onGround = false;
               e.jumpCooldown = 0.45;
             }
           }
 
-          // Gentle mob-to-mob crowd separation so entities glide past each other without jittering!
+          // Gentle mob-to-mob crowd separation
           let sepX = 0, sepZ = 0;
           for (let j = 0; j < this.entities.length; j++) {
             if (j === i) continue;
             const o = this.entities[j];
-            if (o.kind === 'bird' || o.kind === 'fish') continue;
+            if (o.kind === 'bird' || o.kind === 'fish' || o.kind === 'vex') continue;
             const sdx = e.x - o.x;
             const sdz = e.z - o.z;
             const d2 = sdx * sdx + sdz * sdz;
@@ -1765,10 +2495,12 @@ export class Renderer {
           const nx = e.x + totalVx * mdt;
           if (!isBodyBlocked(nx, e.y, e.z, physR, e.height)) {
             e.x = nx;
-          } else if (e.onGround && !isBodyBlocked(nx, Math.floor(e.y + 0.05) + 0.445, e.z, physR, e.height) &&
-                     world.getBlock(Math.floor(nx + Math.sign(totalVx) * physR), Math.floor(e.y + 0.05), Math.floor(e.z)) === B.CAMPFIRE) {
-            e.x = nx;
-            e.y = Math.floor(e.y + 0.05) + 0.445;
+          } else if (e.onGround && !isBodyBlocked(nx, Math.floor(e.y + 0.05) + 0.57, e.z, physR, e.height)) {
+            const bStep = world.getBlock(Math.floor(nx + Math.sign(totalVx) * physR), Math.floor(e.y + 0.05), Math.floor(e.z));
+            if (bStep === B.CAMPFIRE || isBedBlock(bStep)) {
+              e.x = nx;
+              e.y = Math.floor(e.y + 0.05) + (bStep === B.CAMPFIRE ? 0.445 : 0.568);
+            }
           } else {
             if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(nx, e.y + 1.02, e.z, physR, e.height)) {
               e.vy = inCobweb ? 2.2 : 6.95;
@@ -1787,10 +2519,12 @@ export class Renderer {
           const nz = e.z + totalVz * mdt;
           if (!isBodyBlocked(e.x, e.y, nz, physR, e.height)) {
             e.z = nz;
-          } else if (e.onGround && !isBodyBlocked(e.x, Math.floor(e.y + 0.05) + 0.445, nz, physR, e.height) &&
-                     world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.05), Math.floor(nz + Math.sign(totalVz) * physR)) === B.CAMPFIRE) {
-            e.z = nz;
-            e.y = Math.floor(e.y + 0.05) + 0.445;
+          } else if (e.onGround && !isBodyBlocked(e.x, Math.floor(e.y + 0.05) + 0.57, nz, physR, e.height)) {
+            const bStep = world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.05), Math.floor(nz + Math.sign(totalVz) * physR));
+            if (bStep === B.CAMPFIRE || isBedBlock(bStep)) {
+              e.z = nz;
+              e.y = Math.floor(e.y + 0.05) + (bStep === B.CAMPFIRE ? 0.445 : 0.568);
+            }
           } else {
             if (e.onGround && e.jumpCooldown <= 0 && !isBodyBlocked(e.x, e.y + 1.02, nz, physR, e.height)) {
               e.vy = inCobweb ? 2.2 : 6.95;
@@ -1809,13 +2543,18 @@ export class Renderer {
           e.vx *= knockDamp;
           e.vz *= knockDamp;
 
-          const inWater = world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.35), Math.floor(e.z)) === B.WATER;
           if (inCobweb) {
             e.vy = Math.max(-1.05, e.vy - 5.5 * mdt);
-          } else if (inWater) {
-            e.vy = Math.min(2.6, e.vy + 14.5 * mdt);
-            e.moveVx *= 0.92;
-            e.moveVz *= 0.92;
+          } else if (mobInWater) {
+            if (e.kind === 'drowned') {
+              // Drowned swim smoothly toward target depth!
+              const wantDy = !playerHidden && distPlayer < 18 ? (playerFeetY - e.y) : 0;
+              e.vy = Math.max(-2.2, Math.min(2.4, wantDy * 1.4));
+            } else {
+              e.vy = Math.min(2.6, e.vy + 14.5 * mdt);
+              e.moveVx *= 0.92;
+              e.moveVz *= 0.92;
+            }
           } else {
             e.vy = Math.max(-24.0, e.vy - 19.5 * mdt);
           }
@@ -1835,7 +2574,7 @@ export class Renderer {
                 const bid = world.getBlock(bx, fy, bz);
                 if (!BLOCKS[bid]?.solid) continue;
                 if (bid === B.BAMBOO && !(e.x + physR > bx + 0.35 && e.x - physR < bx + 0.65 && e.z + physR > bz + 0.35 && e.z - physR < bz + 0.65)) continue;
-                const surfTop = bid === B.CAMPFIRE ? (fy + 0.4385) : (fy + 1.0);
+                const surfTop = bid === B.CAMPFIRE ? (fy + 0.4385) : (isBedBlock(bid) ? (fy + 0.563) : (fy + 1.0));
                 if (ny <= surfTop && surfTop > bestTop) {
                   bestTop = surfTop;
                   if (bid === B.FARMLAND) hitFarmlandPos = [bx, fy, bz];
@@ -1846,7 +2585,6 @@ export class Renderer {
               e.y = bestTop;
               e.vy = 0;
               e.onGround = true;
-              // Jumping mobs landing heavily on Farmland can trample it back to Dirt!
               if (!wasMobGround && hitFarmlandPos && prevMobVy < -4.2 && world.recordFarmlandTrample) {
                 world.recordFarmlandTrample(hitFarmlandPos[0], hitFarmlandPos[1], hitFarmlandPos[2], Math.abs(prevMobVy) > 7.5 ? 2 : 1, this);
               }
@@ -1867,11 +2605,11 @@ export class Renderer {
             e.onGround = false;
           }
 
-          if (isBodyBlocked(e.x, e.y, e.z, physR * 0.7, 0.5) && !isBodyBlocked(e.x, e.y + 1.0, e.z, physR * 0.7, 0.5)) {
+          if (isBodyBlocked(e.x, e.y, e.z, physR * 0.7, 0.45) && !isBodyBlocked(e.x, e.y + 1.0, e.z, physR * 0.7, 0.45)) {
             e.y += mdt * 8.0;
           }
 
-          // Lit Campfire Burn Damage for Mobs (1 DMG every 0.5s when standing on / occupying a lit Campfire!)
+          // Lit Campfire Burn Damage for Mobs
           if (e.campfireCooldown <= 0) {
             const cfMinX = Math.floor(e.x - physR), cfMaxX = Math.floor(e.x + physR);
             const cfMinZ = Math.floor(e.z - physR), cfMaxZ = Math.floor(e.z + physR);
@@ -1900,7 +2638,7 @@ export class Renderer {
             }
           }
 
-          // Reliable Cactus Contact Damage for Mobs (expanded contact box so horizontal pushback never skips it!)
+          // Cactus Contact Damage for Mobs
           if (e.cactusCooldown <= 0) {
             const cRad = physR + 0.14;
             const cMinX = Math.floor(e.x - cRad), cMaxX = Math.floor(e.x + cRad);
@@ -1941,7 +2679,7 @@ export class Renderer {
 
           const actualSp = Math.hypot(e.moveVx, e.moveVz);
           e.speedSmooth += (actualSp - e.speedSmooth) * (1 - Math.exp(-9.0 * mdt));
-          e.phase += mdt * (0.85 + e.speedSmooth * 3.6);
+          e.phase += mdt * (0.85 + e.speedSmooth * (e.kind === 'baby_zombie' ? 5.2 : 3.6));
         }
 
         // Critically-damped render interpolation eliminates ANY micro-stutter or snap!
@@ -1960,7 +2698,7 @@ export class Renderer {
   }
 
   // Update dynamic sky colors & sun/moon lighting from normalized timeOfDay [0..1] (0.25 = sunrise, 0.5 = noon, 0.75 = sunset)
-  updateAtmosphere(timeOfDay, biomeFogTint) {
+  updateAtmosphere(timeOfDay, biomeFogTint, weather = null) {
     const angle = (timeOfDay - 0.25) * Math.PI * 2; // 0 = sunrise east, PI/2 = noon zenith, PI = sunset west
     const sunY = Math.sin(angle);
     const sunX = Math.cos(angle);
@@ -1971,6 +2709,8 @@ export class Renderer {
     // Smooth day/night blend
     const dayFactor = Math.max(0, Math.min(1, (sunY + 0.16) / 0.42));
     const sunset = Math.max(0, 1.0 - Math.abs(sunY - 0.06) / 0.24);
+    const stormAmt = Math.max(0, Math.min(1, weather?.intensity || 0));
+    const isThunder = weather?.state === 'thunder';
 
     // Use moon as active directional caster at night!
     const isNight = sunY < -0.05;
@@ -1986,13 +2726,19 @@ export class Renderer {
 
     let zenith = lerp3(nightZenith, dayZenith, dayFactor);
     let horiz = lerp3(nightHoriz, dayHoriz, dayFactor);
-    horiz = lerp3(horiz, sunsetHoriz, sunset * 0.68);
+    horiz = lerp3(horiz, sunsetHoriz, sunset * 0.68 * (1 - stormAmt * 0.7));
     if (biomeFogTint) {
       horiz = [horiz[0] * biomeFogTint[0], horiz[1] * biomeFogTint[1], horiz[2] * biomeFogTint[2]];
     }
+    if (stormAmt > 0.01) {
+      const stormDark = isThunder ? 0.62 : 0.42;
+      zenith = lerp3(zenith, [0.14, 0.18, 0.25], stormAmt * stormDark);
+      horiz = lerp3(horiz, [0.28, 0.34, 0.42], stormAmt * stormDark);
+    }
 
     let sunColor = isNight ? [0.42, 0.56, 0.82] : lerp3([1.28, 0.62, 0.28], [1.06, 1.00, 0.92], Math.min(1, Math.max(0, sunY * 2.2)));
-    const sunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.58 + 0.92 * Math.min(1, Math.max(0, sunY * 2.0)));
+    const baseSunIntensity = isNight ? 0.32 * Math.min(1, -sunY * 3.0) : (0.58 + 0.92 * Math.min(1, Math.max(0, sunY * 2.0)));
+    const sunIntensity = baseSunIntensity * (1.0 - stormAmt * (isThunder ? 0.55 : 0.35));
     const groundColor = lerp3([0.04, 0.05, 0.08], [0.30, 0.32, 0.26], dayFactor);
 
     this.skyState = {
@@ -2033,9 +2779,13 @@ export class Renderer {
     this.resize();
 
     const {
-      pos, yaw, pitch, fov, time, timeOfDay, underwater, heldItem,
-      offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0,
+      pos, yaw, pitch, fov, time, timeOfDay, underwater, respirationLvl = 0, heldItem,
+      offhandItem = null, shieldBlocking = false,
+      crossbowLoaded = false, crossbowDrawing = false, crossbowCharge = 0, crossbowHand = null,
       bowDrawing = false, bowCharge = 0, bowHand = null,
+      tridentDrawing = false, tridentCharge = 0, tridentHand = null, riptideTimer = 0,
+      eating = null, shearsSnipTimer = 0, fishingBobber = null, primedTnt = null,
+      weather = null, lightningBolts = null,
       swingProg, walkBob, targetHit, breakProgress, thirdPerson, cameraMode, hideHand,
       armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
       crouchOffset = 0, crouching = false, ridingHorse = null,
@@ -2043,7 +2793,8 @@ export class Renderer {
     const camMode = cameraMode != null ? cameraMode : (thirdPerson ? 1 : 0);
     const isThirdPerson = camMode !== 0;
     const biomeInfo = world.getBiomeAt(Math.floor(pos[0]), Math.floor(pos[2]));
-    this.updateAtmosphere(timeOfDay, biomeInfo.fogTint);
+    const activeWeather = weather || world?.weather || null;
+    this.updateAtmosphere(timeOfDay, biomeInfo.fogTint, activeWeather);
     const sky = this.skyState;
 
     const forward = [
@@ -2189,6 +2940,8 @@ export class Renderer {
     gl.uniform1f(this.progSky.u.uDayFactor, sky.dayFactor);
     gl.uniform1f(this.progSky.u.uTime, time);
     gl.uniform1f(this.progSky.u.uUnderwater, underwater ? 1.0 : 0.0);
+    if (this.progSky.u.uStorm) gl.uniform1f(this.progSky.u.uStorm, activeWeather?.intensity || 0.0);
+    if (this.progSky.u.uLightningFlash) gl.uniform1f(this.progSky.u.uLightningFlash, Math.min(1.0, (activeWeather?.flashTimer || 0) * 2.6));
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -2247,6 +3000,7 @@ export class Renderer {
     gl.uniform1f(wu.uHandLightPower, handLightPower);
     gl.uniform1i(wu.uIsWaterPass, 0);
     gl.uniform1f(wu.uUnderwater, underwater ? 1.0 : 0.0);
+    if (wu.uRespiration) gl.uniform1f(wu.uRespiration, respirationLvl || 0.0);
     if (wu.uNightVision) gl.uniform1f(wu.uNightVision, nightVision);
 
     for (const ch of visibleChunks) {
@@ -2266,12 +3020,26 @@ export class Renderer {
     }
     gl.enable(gl.CULL_FACE);
 
-    // 2C. Living Wildlife, Horses, Creepers, Villagers, Witches, Projectiles, XP Orbs, 3D Avatar & Particles
+    const extraFx = {
+      primedTnt,
+      fishingBobber,
+      lightningBolts: lightningBolts || world?.lightningBolts || null,
+      crossbowDrawing,
+      crossbowHand,
+      tridentDrawing,
+      tridentCharge,
+      tridentHand,
+      riptideTimer,
+      eating,
+      shearsSnipTimer,
+    };
+
+    // 2C. Living Wildlife, Villagers, Illagers, Guardians, Drowned, Projectiles, Bobber, TNT, Lightning, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
       viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
       world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible,
       offhandItem, shieldBlocking, crossbowLoaded, crouchOffset, crouching, ridingHorse,
-      bowDrawing, bowCharge, bowHand
+      bowDrawing, bowCharge, bowHand, extraFx
     );
 
     // 2D. 3D Volumetric-Look Drifting Clouds
@@ -2317,7 +3085,7 @@ export class Renderer {
       this._renderViewmodel(
         aspect, heldItem, swingProg, walkBob, sky, time,
         offhandItem, shieldBlocking, crossbowLoaded, crossbowCharge, crouchOffset,
-        bowDrawing, bowCharge, bowHand
+        bowDrawing, bowCharge, bowHand, extraFx
       );
     }
 
@@ -2394,7 +3162,7 @@ export class Renderer {
     viewProj, sky, playerPos, playerYaw, playerPitch, thirdPerson, time, camPos, fogStart, fogEnd,
     world = null, heldItem = null, armor = null, walkBob = 0, swingProg = 0, moveSpeed = 0, nightVision = 0, isInvisible = false,
     offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crouchOffset = 0, crouching = false, ridingHorse = null,
-    bowDrawing = false, bowCharge = 0, bowHand = null
+    bowDrawing = false, bowCharge = 0, bowHand = null, extraFx = {}
   ) {
     const gl = this.gl;
     const verts = { buf: this._dynBuf, len: 0 };
@@ -2472,24 +3240,125 @@ export class Renderer {
       }
     }
 
-    // Flying 3D Projectiles (Bow/Crossbow/Skeleton Arrows & Thrown Bottles o' Enchanting!)
+    // Flying 3D Projectiles (Arrows, Tridents & Thrown Bottles o' Enchanting!)
     if (world?.projectiles?.length) {
       for (let pi = 0; pi < world.projectiles.length; pi++) {
         const pr = world.projectiles[pi];
         if (pr.kind === 'arrow') {
           const ayaw = Math.atan2(pr.vx || 0, pr.vz || 1);
           const afx = Math.sin(ayaw), afz = Math.cos(ayaw);
-          pushBox(verts, pr.x, pr.y, pr.z, 0.045, 0.045, 0.62, ayaw, [0.56, 0.38, 0.20]); // Wooden shaft
-          const tipCol = pr.piercingLeft > 0 ? [0.42, 0.96, 1.0] : (pr.isCrit ? [1.0, 0.92, 0.48] : [0.35, 0.38, 0.44]);
-          pushBox((pr.piercingLeft > 0 || pr.isCrit) ? emVerts : verts, pr.x + afx * 0.34, pr.y, pr.z + afz * 0.34, 0.075, 0.075, 0.12, ayaw, tipCol); // Arrowhead
-          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, pr.owner === 'skeleton' ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]); // Feather fletching
-          if (pr.isCrit) {
-            pushBox(emVerts, pr.x - afx * 0.46, pr.y, pr.z - afz * 0.46, 0.065, 0.065, 0.065, time * 14 + pi, [1.0, 0.94, 0.62]);
+          pushBox(verts, pr.x, pr.y, pr.z, 0.045, 0.045, 0.62, ayaw, [0.56, 0.38, 0.20]);
+          const tipCol = pr.flame ? [1.0, 0.56, 0.14] : (pr.piercingLeft > 0 ? [0.42, 0.96, 1.0] : (pr.isCrit ? [1.0, 0.92, 0.48] : [0.35, 0.38, 0.44]));
+          pushBox((pr.flame || pr.piercingLeft > 0 || pr.isCrit) ? emVerts : verts, pr.x + afx * 0.34, pr.y, pr.z + afz * 0.34, 0.075, 0.075, 0.12, ayaw, tipCol);
+          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, pr.owner === 'skeleton' ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]);
+          if (pr.isCrit || pr.flame) {
+            const trailCol = pr.flame ? [1.0, 0.48, 0.12] : [1.0, 0.94, 0.62];
+            pushBox(emVerts, pr.x - afx * 0.46, pr.y, pr.z - afz * 0.46, 0.065, 0.065, 0.065, time * 14 + pi, trailCol);
             pushBox(emVerts, pr.x - afx * 0.72, pr.y, pr.z - afz * 0.72, 0.045, 0.045, 0.045, -time * 12 + pi, [1.0, 0.78, 0.25]);
+          }
+        } else if (pr.kind === 'trident') {
+          const tyaw = Math.atan2(pr.vx || 0, pr.vz || 1);
+          const tfx = Math.sin(tyaw), tfz = Math.cos(tyaw);
+          const trx = Math.cos(tyaw), trz = -Math.sin(tyaw);
+          const teal = [0.22, 0.76, 0.70];
+          const prong = [0.58, 0.98, 0.94];
+          const arrT = pr.returning ? emVerts : verts;
+          pushBox(verts, pr.x, pr.y, pr.z, 0.065, 0.065, 1.18, tyaw, teal); // Main spear shaft
+          pushBox(verts, pr.x + tfx * 0.46, pr.y, pr.z + tfz * 0.46, 0.34, 0.075, 0.085, tyaw, [0.16, 0.56, 0.52]); // Crossbar
+          pushBox(arrT, pr.x + tfx * 0.68, pr.y, pr.z + tfz * 0.68, 0.055, 0.055, 0.38, tyaw, prong); // Center tine
+          pushBox(arrT, pr.x + tfx * 0.62 + trx * 0.14, pr.y, pr.z + tfz * 0.62 + trz * 0.14, 0.048, 0.048, 0.28, tyaw, prong); // Right tine
+          pushBox(arrT, pr.x + tfx * 0.62 - trx * 0.14, pr.y, pr.z + tfz * 0.62 - trz * 0.14, 0.048, 0.048, 0.28, tyaw, prong); // Left tine
+          if (pr.returning) {
+            pushBox(emVerts, pr.x - tfx * 0.52, pr.y, pr.z - tfz * 0.52, 0.09, 0.09, 0.09, time * 12, [0.52, 0.96, 1.0]);
           }
         } else if (pr.kind === 'xp_bottle') {
           pushBox(emVerts, pr.x, pr.y, pr.z, 0.17, 0.22, 0.17, time * 6.0 + pi, [0.68, 0.98, 0.34]);
           pushBox(verts, pr.x, pr.y + 0.12, pr.z, 0.09, 0.07, 0.09, time * 6.0 + pi, [0.76, 0.90, 0.98]);
+        }
+      }
+    }
+
+    // 3D Primed Hopping Flashing TNT!
+    if (extraFx.primedTnt?.length) {
+      for (const t of extraFx.primedTnt) {
+        const flashWhite = Math.sin(t.fuse * 26.0) > 0;
+        const swell = t.fuse < 0.35 ? (1.0 + (0.35 - t.fuse) * 0.75) : 1.0;
+        const arr = flashWhite ? emVerts : verts;
+        const mainC = flashWhite ? [1.0, 1.0, 1.0] : [0.86, 0.20, 0.16];
+        const bandC = flashWhite ? [0.95, 0.95, 0.95] : [0.94, 0.92, 0.88];
+        pushBox(arr, t.x + 0.5, t.y + 0.5 * swell, t.z + 0.5, 0.96 * swell, 0.96 * swell, 0.96 * swell, 0, mainC);
+        pushBox(arr, t.x + 0.5, t.y + 0.5 * swell, t.z + 0.5, 0.98 * swell, 0.32 * swell, 0.98 * swell, 0, bandC);
+      }
+    }
+
+    // 3D Fishing Bobber & Live Curved Fishing Line!
+    if (extraFx.fishingBobber) {
+      const fb = extraFx.fishingBobber;
+      const dipY = fb.state === 'bite' ? -0.18 : (fb.state === 'floating' ? Math.sin(time * 4.5) * 0.045 : 0);
+      const bx = fb.x, by = fb.y + dipY, bz = fb.z;
+      pushBox(verts, bx, by + 0.05, bz, 0.14, 0.11, 0.14, 0, [0.92, 0.18, 0.16]); // Red top float
+      pushBox(verts, bx, by - 0.05, bz, 0.14, 0.10, 0.14, 0, [0.96, 0.96, 0.98]); // White bottom float
+      pushBox(verts, bx, by - 0.16, bz, 0.03, 0.12, 0.03, 0, [0.55, 0.60, 0.68]); // Hook shank
+      // Live curved 3D fishing line from player's rod tip to bobber!
+      const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
+      const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
+      const sx = playerPos[0] + pfx * 0.62 + prx * 0.34;
+      const sy = playerPos[1] - 0.12;
+      const sz = playerPos[2] + pfz * 0.62 + prz * 0.34;
+      const segs = 18;
+      const sag = Math.min(1.4, Math.hypot(bx - sx, bz - sz) * 0.11);
+      for (let si = 0; si < segs; si++) {
+        const t0 = si / segs;
+        const t1 = (si + 1) / segs;
+        const tm = (t0 + t1) * 0.5;
+        const mx = sx + (bx - sx) * tm;
+        const my = sy + (by + 0.08 - sy) * tm - Math.sin(tm * Math.PI) * sag;
+        const mz = sz + (bz - sz) * tm;
+        const dx = (bx - sx) / segs;
+        const dy = (by + 0.08 - sy) / segs - (Math.sin(t1 * Math.PI) - Math.sin(t0 * Math.PI)) * sag;
+        const dz = (bz - sz) / segs;
+        const segLen = Math.hypot(dx, dz) + 0.02;
+        const lyaw = Math.atan2(dx, dz);
+        pushBox(verts, mx, my, mz, 0.015, Math.min(0.032, Math.max(0.015, Math.abs(dy) * 0.45)), Math.max(0.016, segLen), lyaw, [0.80, 0.84, 0.90]);
+      }
+    }
+
+    // 3D Evoker Fangs snapping jaws!
+    if (this.evokerFangs?.length) {
+      for (const fg of this.evokerFangs) {
+        if (fg.delay > 0) {
+          // Subtle purple ground warning glyph while charging
+          pushBox(emVerts, fg.x, fg.y + 0.04, fg.z, 0.34, 0.03, 0.34, time * 5, [0.72, 0.38, 1.0]);
+          continue;
+        }
+        const p = fg.age / 0.85;
+        const rise = p < 0.35 ? (p / 0.35) : (p < 0.55 ? 1.0 : Math.max(0, 1.0 - (p - 0.55) / 0.45));
+        const snap = p >= 0.25 && p <= 0.45 ? Math.sin(((p - 0.25) / 0.20) * Math.PI) : 0;
+        const spread = 0.24 * (1.0 - snap * 0.85);
+        const h = 0.72 * rise;
+        if (h > 0.04) {
+          pushBox(verts, fg.x, fg.y + h * 0.22, fg.z, 0.54, h * 0.44, 0.54, 0, [0.22, 0.20, 0.28]);
+          pushBox(verts, fg.x - spread, fg.y + h * 0.65, fg.z, 0.14, h * 0.68, 0.48, 0, [0.34, 0.32, 0.42]);
+          pushBox(verts, fg.x + spread, fg.y + h * 0.65, fg.z, 0.14, h * 0.68, 0.48, 0, [0.34, 0.32, 0.42]);
+          pushBox(emVerts, fg.x - spread * 0.7, fg.y + h * 0.92, fg.z, 0.08, 0.16 * rise, 0.36, 0, [0.92, 0.92, 0.96]);
+          pushBox(emVerts, fg.x + spread * 0.7, fg.y + h * 0.92, fg.z, 0.08, 0.16 * rise, 0.36, 0, [0.92, 0.92, 0.96]);
+        }
+      }
+    }
+
+    // 3D Channeling / Thunderstorm Lightning Bolts!
+    if (extraFx.lightningBolts?.length) {
+      for (const lb of extraFx.lightningBolts) {
+        const segs = 12;
+        let lx = lb.x, lz = lb.z;
+        for (let si = 0; si < segs; si++) {
+          const y0 = lb.y + si * 3.8;
+          const jx = Math.sin(lb.seed + si * 7.3) * 0.85;
+          const jz = Math.cos(lb.seed * 1.7 + si * 5.1) * 0.85;
+          pushBox(emVerts, lx + jx * 0.5, y0 + 1.9, lz + jz * 0.5, 0.28, 3.9, 0.28, 0, [0.85, 0.95, 1.0]);
+          pushBox(emVerts, lx + jx * 0.5, y0 + 1.9, lz + jz * 0.5, 0.52, 3.9, 0.52, 0.78, [0.46, 0.74, 1.0]);
+          lx += jx * 0.45;
+          lz += jz * 0.45;
         }
       }
     }
@@ -2514,27 +3383,39 @@ export class Renderer {
         for (const [tx, ty, tz] of this._nearbyEnchantTables) {
           const by = ty + 1.18 + Math.sin(time * 2.6 + tx) * 0.09;
           const byaw = Math.atan2(playerPos[0] - tx, playerPos[2] - tz);
-          pushBox(verts, tx, by, tz, 0.38, 0.06, 0.28, byaw, [0.56, 0.10, 0.16]); // Crimson arcane book cover
-          pushBox(verts, tx, by + 0.04, tz, 0.34, 0.05, 0.24, byaw, [0.96, 0.93, 0.84]); // Open parchment pages
-          pushBox(emVerts, tx, by + 0.08, tz, 0.18, 0.025, 0.14, byaw, [0.76, 0.48, 1.0]); // Glowing arcane glyphs!
+          pushBox(verts, tx, by, tz, 0.38, 0.06, 0.28, byaw, [0.56, 0.10, 0.16]);
+          pushBox(verts, tx, by + 0.04, tz, 0.34, 0.05, 0.24, byaw, [0.96, 0.93, 0.84]);
+          pushBox(emVerts, tx, by + 0.08, tz, 0.18, 0.025, 0.14, byaw, [0.76, 0.48, 1.0]);
         }
       }
     }
 
-    // Physical 3D Collectable Dropped Items (Death Loot & Drops!) + Soft Death Beacon
+    // Physical 3D Collectable Dropped Items (Spinning, bobbing miniature 3D models matching exact color & metadata!) + Soft Death Beacon
     if (world?.droppedItems?.length) {
       for (let di = 0; di < world.droppedItems.length; di++) {
         const d = world.droppedItems[di];
         if (!d?.item) continue;
         const def = getDef(d.item.id);
-        const col = def?.isBlock ? this._blockApproxColor(d.item.id) : hexToRgb(def?.color || '#ffd954');
         const bob = Math.sin(time * 3.4 + di * 1.1) * 0.085;
         const spin = time * 1.9 + di * 0.7;
         const isEnch = isItemEnchanted(d.item) || d.item.id === ITEM.ENCHANTED_BOOK;
-        const isRare = Boolean(isEnch || (def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8)));
-        pushBox(verts, d.x, d.y + 0.24 + bob, d.z, 0.26, 0.26, 0.26, spin, col);
-        const gCol = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : (isRare ? [1.0, 0.88, 0.42] : [0.85, 0.92, 1.0]);
-        pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, isRare ? 0.16 : 0.09, isRare ? 0.16 : 0.09, isRare ? 0.16 : 0.09, -spin, gCol);
+        const isRare = Boolean(isEnch || (def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8 || def.special === 'totem')));
+        if (isBedItem(d.item.id) || isBedBlock(d.item.id)) {
+          // Miniature 3D colored bed drop matching exact BED_COLORS source of truth!
+          const bc = getBedColorByItemId(d.item.id);
+          pushBox(verts, d.x, d.y + 0.18 + bob, d.z, 0.24, 0.07, 0.40, spin, [0.56, 0.38, 0.20]);
+          pushBox(verts, d.x, d.y + 0.23 + bob, d.z, 0.23, 0.07, 0.28, spin, bc.rgb);
+          pushBox(verts, d.x, d.y + 0.25 + bob, d.z, 0.18, 0.06, 0.10, spin, [0.96, 0.96, 0.95]);
+        } else {
+          const col = def?.isBlock ? this._blockApproxColor(d.item.id) : hexToRgb(def?.color || '#ffd954');
+          const sy = def?.isBlock ? 0.26 : 0.20;
+          const sz = def?.isBlock ? 0.26 : 0.09;
+          pushBox(verts, d.x, d.y + 0.24 + bob, d.z, 0.26, sy, sz, spin, col);
+          if (isRare) {
+            const gCol = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : [1.0, 0.88, 0.42];
+            pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, 0.15, 0.15, 0.12, -spin, gCol);
+          }
+        }
       }
       if (world.deathPoint) {
         const dp = world.deathPoint;
@@ -2543,7 +3424,7 @@ export class Renderer {
       }
     }
 
-    // Living Wildlife, Villagers, Witches & Hostile Mob Entities (rendered with ultra-smooth renderX/Y/Z/Yaw!)
+    // Living Wildlife, 13-Profession Villagers, Illagers, Guardians, Drowned & Hostile Mobs!
     for (const e of this.entities) {
       const hurt = e.hurtTimer > 0;
       const tint = (c) => hurt ? [1.0, 0.24, 0.20] : c;
@@ -2564,47 +3445,130 @@ export class Renderer {
       const whiteEye = tint([0.97, 0.97, 0.98]);
       const darkPupil = tint([0.06, 0.06, 0.08]);
 
+      // Burning flame visual around any ignited mob (Fire Aspect / Flame / Sunlight!)
+      if ((e.burnTimer || 0) > 0) {
+        const fl = 0.08 * Math.sin(time * 18 + ex);
+        part(emVerts, 0.22, 0.75 + fl, 0.22, 0.14, 0.42, 0.14, [1.0, 0.52, 0.10], time * 3);
+        part(emVerts, -0.22, 0.90 - fl, -0.20, 0.14, 0.36, 0.14, [1.0, 0.76, 0.18], -time * 3);
+      }
+
       if (e.kind === 'villager') {
-        // Authentic Minecraft Villager NPC (Tall head, unibrow, emerald eyes, iconic long nose, crossed sleeves & profession robe!)
+        // ALL 13 DISTINCT 3D VILLAGER PROFESSION OUTFITS (+ Unemployed + Nitwit w/ refusal head-shake!)
         const swing = Math.sin(e.phase) * 0.16 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.04 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.04 * strideAmt;
+        const prof = e.profession || 'farmer';
+        const profDef = VILLAGER_PROFESSIONS[prof] || VILLAGER_PROFESSIONS.farmer;
+        const headShake = (e.refuseTimer || 0) > 0 ? Math.sin(e.refuseTimer * 26.0) * 0.48 : 0;
         const skin = tint([0.78, 0.56, 0.42]);
         const skinShade = tint([0.66, 0.44, 0.31]);
         const brow = tint([0.24, 0.16, 0.10]);
         const eyeGreen = tint([0.16, 0.72, 0.34]);
-        const robeCol = e.role === 'Blacksmith' ? tint([0.24, 0.26, 0.30])
-          : e.role === 'Alchemist' ? tint([0.48, 0.22, 0.62])
-          : tint([0.56, 0.38, 0.22]);
-        const apronCol = e.role === 'Blacksmith' ? tint([0.15, 0.16, 0.19])
-          : e.role === 'Alchemist' ? tint([0.85, 0.72, 0.24])
-          : tint([0.74, 0.58, 0.34]);
+        const toRgb = (v, fb) => (Array.isArray(v) ? v : (typeof v === 'string' ? hexToRgb(v) : fb));
+        const robeCol = tint(toRgb(profDef.coat || profDef.robe, [0.52, 0.36, 0.24]));
+        const apronCol = tint(toRgb(profDef.apron || profDef.accent, [0.42, 0.32, 0.22]));
+        const trimCol = tint(toRgb(profDef.trim, [0.90, 0.75, 0.25]));
         const boot = tint([0.22, 0.17, 0.14]);
         const hy = 1.62 + walkBob;
 
-        // Tall Villager Head + Unibrow + Emerald Eyes + Iconic Protruding Nose!
-        part(verts, 0, hy, 0, 0.44, 0.54, 0.44, skin);
-        part(verts, 0, hy + 0.06, 0.225, 0.36, 0.055, 0.025, brow); // Unibrow
-        part(verts, 0.105, hy - 0.005, 0.224, 0.10, 0.065, 0.024, whiteEye); // Eyes
-        part(verts, -0.105, hy - 0.005, 0.224, 0.10, 0.065, 0.024, whiteEye);
-        part(verts, 0.095, hy - 0.005, 0.236, 0.052, 0.052, 0.020, eyeGreen); // Emerald pupils
-        part(verts, -0.095, hy - 0.005, 0.236, 0.052, 0.052, 0.020, eyeGreen);
-        part(verts, 0, hy - 0.12, 0.27, 0.115, 0.22, 0.13, skinShade); // Classic Villager Nose!
-        // Profession Hat (Farmer wide golden straw hat / Alchemist hood rim)
-        if (e.role === 'Farmer') {
-          part(verts, 0, hy + 0.22, 0, 0.72, 0.06, 0.72, tint([0.88, 0.75, 0.38]));
-          part(verts, 0, hy + 0.31, 0, 0.48, 0.14, 0.48, tint([0.84, 0.70, 0.32]));
-          part(verts, 0, hy + 0.26, 0, 0.50, 0.05, 0.50, tint([0.72, 0.24, 0.18])); // Red hatband
-        } else if (e.role === 'Alchemist') {
-          part(verts, 0, hy + 0.24, 0, 0.50, 0.12, 0.50, robeCol);
-          part(verts, 0, hy + 0.20, 0, 0.52, 0.04, 0.52, apronCol);
+        const hPart = (arr, right, up, fwd, sx, sy, sz, col) => {
+          const hyaw = eyaw + headShake;
+          const hfx = Math.sin(hyaw), hfz = Math.cos(hyaw);
+          const hrx = Math.cos(hyaw), hrz = -Math.sin(hyaw);
+          pushBox(arr, ex + hrx * right + hfx * fwd, ey + up, ez + hrz * right + hfz * fwd, sx, sy, sz, hyaw, col);
+        };
+
+        // Tall Villager Head + Unibrow + Emerald Eyes + Iconic Long Nose!
+        hPart(verts, 0, hy, 0, 0.44, 0.54, 0.44, skin);
+        hPart(verts, 0, hy + 0.06, 0.225, 0.36, 0.055, 0.025, brow);
+        hPart(verts, 0.105, hy - 0.005, 0.224, 0.10, 0.065, 0.024, whiteEye);
+        hPart(verts, -0.105, hy - 0.005, 0.224, 0.10, 0.065, 0.024, whiteEye);
+        hPart(verts, 0.095, hy - 0.005, 0.236, 0.052, 0.052, 0.020, eyeGreen);
+        hPart(verts, -0.095, hy - 0.005, 0.236, 0.052, 0.052, 0.020, eyeGreen);
+        hPart(verts, 0, hy - 0.12, 0.27, 0.115, 0.22, 0.13, skinShade);
+
+        // Profession-Specific 3D Hats, Visors, Spectacles, Monocles, Headbands, Quivers & Satchels!
+        if (prof === 'librarian') {
+          // Flat crimson/gold book-shaped scholar hat + round gold spectacles!
+          hPart(verts, 0, hy + 0.28, 0, 0.52, 0.09, 0.54, tint([0.74, 0.16, 0.20]));
+          hPart(verts, 0, hy + 0.23, 0, 0.46, 0.05, 0.48, tint([0.96, 0.92, 0.80])); // Book pages
+          hPart(verts, 0, hy + 0.33, 0, 0.54, 0.03, 0.56, trimCol); // Gold binding
+          hPart(verts, 0.105, hy - 0.005, 0.245, 0.12, 0.09, 0.02, trimCol); // Gold spectacles
+          hPart(verts, -0.105, hy - 0.005, 0.245, 0.12, 0.09, 0.02, trimCol);
+          hPart(verts, 0, hy + 0.005, 0.245, 0.09, 0.022, 0.02, trimCol);
+        } else if (prof === 'armorer') {
+          // Forged-iron visor helmet + welding goggles pushed on brow!
+          hPart(verts, 0, hy + 0.23, 0, 0.49, 0.15, 0.49, tint([0.36, 0.40, 0.46]));
+          hPart(verts, 0, hy + 0.11, 0.235, 0.42, 0.08, 0.06, tint([0.22, 0.25, 0.30])); // Visor bar
+          hPart(verts, 0.11, hy + 0.11, 0.265, 0.11, 0.08, 0.03, tint([0.52, 0.84, 0.92])); // Goggle lenses
+          hPart(verts, -0.11, hy + 0.11, 0.265, 0.11, 0.08, 0.03, tint([0.52, 0.84, 0.92]));
+        } else if (prof === 'weaponsmith') {
+          // Black eyepatch + dark headband + leather tool belt!
+          hPart(verts, 0, hy + 0.14, 0, 0.47, 0.07, 0.47, tint([0.16, 0.16, 0.20]));
+          hPart(verts, -0.105, hy - 0.005, 0.248, 0.125, 0.095, 0.025, tint([0.10, 0.10, 0.13])); // Eyepatch
+          part(verts, 0, 0.72 + walkBob, 0, 0.54, 0.09, 0.34, tint([0.36, 0.22, 0.12])); // Tool belt
+          part(verts, 0.27, 0.68 + walkBob, 0.05, 0.07, 0.18, 0.10, tint([0.66, 0.70, 0.76])); // Belt hammer
+        } else if (prof === 'toolsmith') {
+          // Riveted heavy smith apron with prominent hip pockets!
+          part(verts, 0.14, 0.74 + walkBob, 0.185, 0.12, 0.14, 0.05, tint([0.24, 0.20, 0.18]));
+          part(verts, -0.14, 0.74 + walkBob, 0.185, 0.12, 0.14, 0.05, tint([0.24, 0.20, 0.18]));
+          part(verts, 0, 0.88 + walkBob, 0.178, 0.38, 0.05, 0.04, trimCol);
+        } else if (prof === 'cleric') {
+          // Deep purple hood rim + ornate golden cross/band motif!
+          hPart(verts, 0, hy + 0.24, 0, 0.49, 0.12, 0.49, robeCol);
+          hPart(verts, 0, hy + 0.18, 0, 0.50, 0.045, 0.50, trimCol);
+          part(verts, 0, 0.96 + walkBob, 0.168, 0.08, 0.38, 0.04, trimCol); // Vertical gold cross bar
+          part(verts, 0, 1.04 + walkBob, 0.168, 0.28, 0.08, 0.04, trimCol); // Horizontal gold cross bar
+        } else if (prof === 'farmer') {
+          // Wide golden straw hat with red hatband!
+          hPart(verts, 0, hy + 0.22, 0, 0.76, 0.06, 0.76, tint([0.88, 0.75, 0.38]));
+          hPart(verts, 0, hy + 0.31, 0, 0.48, 0.14, 0.48, tint([0.84, 0.70, 0.32]));
+          hPart(verts, 0, hy + 0.26, 0, 0.50, 0.05, 0.50, tint([0.76, 0.22, 0.18]));
+        } else if (prof === 'fletcher') {
+          // Forest-green hunter cap with bright feather + wooden quiver on back!
+          hPart(verts, 0, hy + 0.25, 0, 0.50, 0.14, 0.50, tint([0.20, 0.46, 0.24]));
+          hPart(verts, 0.26, hy + 0.35, -0.02, 0.05, 0.22, 0.08, tint([0.96, 0.94, 0.88])); // Cap feather
+          part(verts, -0.06, 1.06 + walkBob, -0.20, 0.16, 0.42, 0.14, tint([0.48, 0.30, 0.15]), 0.24); // Back quiver
+          part(verts, -0.06, 1.30 + walkBob, -0.20, 0.12, 0.10, 0.10, tint([0.94, 0.94, 0.96])); // Arrow fletchings
+        } else if (prof === 'butcher') {
+          // Bright crimson butcher headband + crisp white apron!
+          hPart(verts, 0, hy + 0.15, 0, 0.47, 0.08, 0.47, tint([0.84, 0.16, 0.16]));
+          part(verts, 0, 0.84 + walkBob, 0.162, 0.38, 0.66, 0.045, tint([0.96, 0.96, 0.96]));
+        } else if (prof === 'fisherman') {
+          // Wide rustic angler hat + woven side satchel!
+          hPart(verts, 0, hy + 0.21, 0, 0.70, 0.055, 0.70, tint([0.62, 0.54, 0.38]));
+          hPart(verts, 0, hy + 0.29, 0, 0.46, 0.13, 0.46, tint([0.52, 0.44, 0.30]));
+          part(verts, 0.28, 0.78 + walkBob, 0.02, 0.12, 0.22, 0.22, tint([0.58, 0.42, 0.24])); // Satchel
+        } else if (prof === 'cartographer') {
+          // Golden brass monocle over right eye + diagonal explorer map sash!
+          hPart(verts, 0.105, hy - 0.005, 0.248, 0.125, 0.115, 0.024, tint([0.94, 0.78, 0.24]));
+          hPart(verts, 0.105, hy - 0.005, 0.260, 0.075, 0.075, 0.015, tint([0.62, 0.88, 0.98])); // Glass lens
+          part(verts, 0, 0.96 + walkBob, 0.162, 0.44, 0.09, 0.045, tint([0.90, 0.84, 0.64]), 0.6); // Map sash
+          part(verts, -0.26, 0.80 + walkBob, 0.04, 0.09, 0.26, 0.09, tint([0.94, 0.90, 0.76])); // Rolled scroll
+        } else if (prof === 'leatherworker') {
+          // Stained reddish-brown leather apron + rugged dark leather gloves!
+          part(verts, 0, 0.86 + walkBob, 0.165, 0.38, 0.64, 0.05, tint([0.52, 0.22, 0.14]));
+          part(verts, 0.28, 0.96 + walkBob, 0.25, 0.16, 0.20, 0.21, tint([0.28, 0.14, 0.09]));
+          part(verts, -0.28, 0.96 + walkBob, 0.25, 0.16, 0.20, 0.21, tint([0.28, 0.14, 0.09]));
+        } else if (prof === 'mason') {
+          // Stone-dusted pale apron + hip chisel pouch!
+          part(verts, 0, 0.86 + walkBob, 0.162, 0.36, 0.60, 0.045, tint([0.74, 0.76, 0.80]));
+          part(verts, -0.27, 0.76 + walkBob, 0.06, 0.10, 0.18, 0.14, tint([0.40, 0.34, 0.28]));
+        } else if (prof === 'shepherd') {
+          // Colorful woven cap + fluffy cream wool-trimmed vest!
+          hPart(verts, 0, hy + 0.24, 0, 0.49, 0.13, 0.49, tint([0.78, 0.32, 0.26]));
+          hPart(verts, 0, hy + 0.20, 0, 0.51, 0.05, 0.51, tint([0.96, 0.94, 0.88]));
+          part(verts, 0, 1.04 + walkBob, 0, 0.53, 0.44, 0.33, tint([0.94, 0.91, 0.84])); // Cream wool vest
         }
-        // Long Villager Robe + Apron/Sash + Classic Crossed Arms in front of chest!
+
+        // Long Villager Robe + Apron + Classic Crossed Sleeves
         part(verts, 0, 0.94 + walkBob, 0, 0.50, 0.80, 0.30, robeCol);
-        part(verts, 0, 0.86 + walkBob, 0.155, 0.34, 0.62, 0.04, apronCol);
-        part(verts, 0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robeCol); // Upper arms
+        if (prof !== 'unemployed' && prof !== 'nitwit' && prof !== 'butcher' && prof !== 'leatherworker' && prof !== 'mason' && prof !== 'shepherd') {
+          part(verts, 0, 0.86 + walkBob, 0.155, 0.34, 0.62, 0.04, apronCol);
+        }
+        part(verts, 0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robeCol);
         part(verts, -0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robeCol);
-        part(verts, 0, 0.96 + walkBob, 0.24, 0.62, 0.19, 0.19, robeCol); // Iconic crossed forearms!
+        part(verts, 0, 0.96 + walkBob, 0.24, 0.62, 0.19, 0.19, robeCol);
         // Legs + boots
         part(verts, 0.13, 0.30 + liftA, swing, 0.19, 0.46, 0.20, tint([0.28, 0.22, 0.18]));
         part(verts, -0.13, 0.30 + liftB, -swing, 0.19, 0.46, 0.20, tint([0.28, 0.22, 0.18]));
@@ -2683,40 +3647,196 @@ export class Renderer {
         part(verts, -0.34, lift + flap * 0.65, 0.02, 0.42, 0.068, 0.26, white);
         part(verts, 0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip);
         part(verts, -0.65, lift + flap * 0.92, -0.02, 0.30, 0.056, 0.20, tip);
-      } else if (e.kind === 'zombie') {
-        const swing = Math.sin(e.phase) * 0.19 * strideAmt;
+      } else if (e.kind === 'zombie' || e.kind === 'zombie_villager' || e.kind === 'baby_zombie' || e.kind === 'drowned') {
+        const isBaby = e.kind === 'baby_zombie';
+        const isZV = e.kind === 'zombie_villager';
+        const isDrowned = e.kind === 'drowned';
+        const sc = isBaby ? 0.50 : 1.0;
+        const hSc = isBaby ? 0.72 : 1.0; // Authentic Baby Zombie oversized head ratio!
+        const swing = Math.sin(e.phase) * 0.19 * strideAmt * sc;
+        const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt * sc;
+        const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt * sc;
+        const armSway = Math.cos(e.phase) * 0.04 * strideAmt * sc;
+        const skin = isDrowned ? tint([0.24, 0.62, 0.54]) : tint([0.35, 0.59, 0.31]);
+        const skinDark = isDrowned ? tint([0.14, 0.42, 0.38]) : tint([0.23, 0.43, 0.21]);
+        const hair = isDrowned ? tint([0.12, 0.34, 0.30]) : tint([0.16, 0.29, 0.15]);
+        const shirt = isDrowned ? tint([0.26, 0.38, 0.36]) : (isZV ? tint([0.46, 0.32, 0.20]) : tint([0.15, 0.50, 0.56]));
+        const belt = tint([0.22, 0.18, 0.16]);
+        const pants = isDrowned ? tint([0.18, 0.28, 0.30]) : tint([0.22, 0.23, 0.44]);
+        const boot = tint([0.16, 0.15, 0.18]);
+        const hy = (isBaby ? 0.74 : 1.57) + walkBob * sc;
+
+        // Head (Villager tall head+nose for Zombie Villager; glowing cyan accents for Drowned!)
+        part(verts, 0, hy, lunge * 0.3 * sc, 0.46 * hSc, (isZV ? 0.54 : 0.46) * hSc, 0.46 * hSc, skin);
+        part(verts, 0, hy + 0.20 * hSc, lunge * 0.3 * sc - 0.02, 0.48 * hSc, 0.10 * hSc, 0.48 * hSc, hair);
+        if (e.helmet) {
+          part(verts, 0, hy + 0.16 * hSc, lunge * 0.3 * sc, 0.52 * hSc, 0.26 * hSc, 0.52 * hSc, tint([0.74, 0.78, 0.84]));
+        }
+        part(verts, 0, hy + 0.09 * hSc, lunge * 0.3 * sc + 0.235 * hSc, 0.38 * hSc, 0.05 * hSc, 0.03 * hSc, skinDark);
+        part(verts, 0.11 * hSc, hy + 0.03 * hSc, lunge * 0.3 * sc + 0.234 * hSc, 0.105 * hSc, 0.068 * hSc, 0.025, darkPupil);
+        part(verts, -0.11 * hSc, hy + 0.03 * hSc, lunge * 0.3 * sc + 0.234 * hSc, 0.105 * hSc, 0.068 * hSc, 0.025, darkPupil);
+        const eyeGlow = hurt ? [1.0, 0.3, 0.2] : (isDrowned ? [0.22, 0.96, 0.94] : (isZV ? [0.94, 0.22, 0.18] : [0.68, 0.96, 0.38]));
+        part(emVerts, 0.11 * hSc, hy + 0.03 * hSc, lunge * 0.3 * sc + 0.244 * hSc, 0.044 * hSc, 0.042 * hSc, 0.018, eyeGlow);
+        part(emVerts, -0.11 * hSc, hy + 0.03 * hSc, lunge * 0.3 * sc + 0.244 * hSc, 0.044 * hSc, 0.042 * hSc, 0.018, eyeGlow);
+        if (isZV) {
+          part(verts, 0, hy - 0.12 * hSc, lunge * 0.3 * sc + 0.27 * hSc, 0.115 * hSc, 0.22 * hSc, 0.13 * hSc, skinDark); // Zombie Villager nose!
+        } else {
+          part(verts, 0, hy - 0.035 * hSc, lunge * 0.3 * sc + 0.236 * hSc, 0.075 * hSc, 0.055 * hSc, 0.025, skinDark);
+          part(verts, 0, hy - 0.11 * hSc, lunge * 0.3 * sc + 0.236 * hSc, 0.19 * hSc, 0.055 * hSc, 0.025, tint([0.14, 0.22, 0.13]));
+        }
+        // Torso + Drowned glowing barnacle/seaweed streaks or Zombie Villager tattered coat
+        part(verts, 0, 1.00 * sc + walkBob * sc, 0, 0.50 * sc, 0.66 * sc, 0.28 * sc, shirt);
+        if (isDrowned) {
+          part(emVerts, 0.12, 1.06 + walkBob, 0.145, 0.09, 0.18, 0.02, [0.28, 0.92, 0.88]);
+          part(verts, -0.10, 0.90 + walkBob, 0.145, 0.14, 0.34, 0.03, tint([0.14, 0.38, 0.24])); // Trailing seaweed
+        }
+        part(verts, 0, 0.72 * sc + walkBob * sc, 0, 0.52 * sc, 0.09 * sc, 0.30 * sc, belt);
+        // Outstretched Zombie arms (+ 3D Trident for Trident-wielding Drowned!)
+        part(verts, 0.34 * sc, 1.22 * sc + walkBob * sc + armSway, 0.12 * sc + lunge * 0.5, 0.20 * sc, 0.20 * sc, 0.26 * sc, shirt);
+        part(verts, -0.34 * sc, 1.22 * sc + walkBob * sc - armSway, 0.12 * sc + lunge * 0.5, 0.20 * sc, 0.20 * sc, 0.26 * sc, shirt);
+        part(verts, 0.34 * sc, 1.20 * sc + walkBob * sc + armSway, 0.42 * sc + lunge, 0.17 * sc, 0.17 * sc, 0.44 * sc, skin);
+        part(verts, -0.34 * sc, 1.20 * sc + walkBob * sc - armSway, 0.42 * sc + lunge, 0.17 * sc, 0.17 * sc, 0.44 * sc, skin);
+        part(verts, 0.34 * sc, 1.20 * sc + walkBob * sc + armSway, 0.65 * sc + lunge, 0.16 * sc, 0.16 * sc, 0.10 * sc, skinDark);
+        part(verts, -0.34 * sc, 1.20 * sc + walkBob * sc - armSway, 0.65 * sc + lunge, 0.16 * sc, 0.16 * sc, 0.10 * sc, skinDark);
+        if (isDrowned && e.hasTrident) {
+          part(verts, 0.38, 1.38 + walkBob, 0.62 + lunge, 0.055, 0.055, 1.15, tint([0.22, 0.78, 0.72]));
+          part(verts, 0.38, 1.38 + walkBob, 1.08 + lunge, 0.28, 0.065, 0.075, tint([0.16, 0.58, 0.52]));
+          part(emVerts, 0.38, 1.38 + walkBob, 1.26 + lunge, 0.045, 0.045, 0.32, [0.56, 0.98, 0.94]);
+          part(emVerts, 0.50, 1.38 + walkBob, 1.22 + lunge, 0.040, 0.040, 0.24, [0.56, 0.98, 0.94]);
+          part(emVerts, 0.26, 1.38 + walkBob, 1.22 + lunge, 0.040, 0.040, 0.24, [0.56, 0.98, 0.94]);
+        }
+        // Legs + boots
+        part(verts, 0.13 * sc, 0.38 * sc + liftA, swing, 0.20 * sc, 0.56 * sc, 0.22 * sc, pants);
+        part(verts, -0.13 * sc, 0.38 * sc + liftB, -swing, 0.20 * sc, 0.56 * sc, 0.22 * sc, pants);
+        part(verts, 0.13 * sc, 0.08 * sc + liftA, swing + 0.02 * sc, 0.21 * sc, 0.16 * sc, 0.25 * sc, boot);
+        part(verts, -0.13 * sc, 0.08 * sc + liftB, -swing + 0.02 * sc, 0.21 * sc, 0.16 * sc, 0.25 * sc, boot);
+      } else if (e.kind === 'vindicator' || e.kind === 'evoker') {
+        // Woodland Mansion Illagers: Pale gray skin, angry brow, Villager nose; Vindicator (slate tunic + raised 3D Iron Axe) vs Evoker (black & gold robe + spell glow)!
+        const isEvoker = e.kind === 'evoker';
+        const swing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
-        const armSway = Math.cos(e.phase) * 0.04 * strideAmt;
-        const skin = tint([0.35, 0.59, 0.31]);
-        const skinDark = tint([0.23, 0.43, 0.21]);
-        const hair = tint([0.16, 0.29, 0.15]);
-        const shirt = tint([0.15, 0.50, 0.56]);
-        const belt = tint([0.22, 0.18, 0.16]);
-        const pants = tint([0.22, 0.23, 0.44]);
-        const boot = tint([0.16, 0.15, 0.18]);
-        const hy = 1.57 + walkBob;
-        part(verts, 0, hy, lunge * 0.3, 0.46, 0.46, 0.46, skin);
-        part(verts, 0, hy + 0.20, lunge * 0.3 - 0.02, 0.48, 0.10, 0.48, hair);
-        part(verts, 0, hy + 0.09, lunge * 0.3 + 0.235, 0.38, 0.05, 0.03, skinDark);
-        part(verts, 0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil);
-        part(verts, -0.11, hy + 0.03, lunge * 0.3 + 0.234, 0.105, 0.068, 0.025, darkPupil);
-        part(emVerts, 0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]);
-        part(emVerts, -0.11, hy + 0.03, lunge * 0.3 + 0.244, 0.044, 0.042, 0.018, hurt ? [1.0, 0.3, 0.2] : [0.68, 0.96, 0.38]);
-        part(verts, 0, hy - 0.035, lunge * 0.3 + 0.236, 0.075, 0.055, 0.025, skinDark);
-        part(verts, 0, hy - 0.11, lunge * 0.3 + 0.236, 0.19, 0.055, 0.025, tint([0.14, 0.22, 0.13]));
-        part(verts, 0, 1.00 + walkBob, 0, 0.50, 0.66, 0.28, shirt);
-        part(verts, 0, 0.72 + walkBob, 0, 0.52, 0.09, 0.30, belt);
-        part(verts, 0.34, 1.22 + walkBob + armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt);
-        part(verts, -0.34, 1.22 + walkBob - armSway, 0.12 + lunge * 0.5, 0.20, 0.20, 0.26, shirt);
-        part(verts, 0.34, 1.20 + walkBob + armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin);
-        part(verts, -0.34, 1.20 + walkBob - armSway, 0.42 + lunge, 0.17, 0.17, 0.44, skin);
-        part(verts, 0.34, 1.20 + walkBob + armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark);
-        part(verts, -0.34, 1.20 + walkBob - armSway, 0.65 + lunge, 0.16, 0.16, 0.10, skinDark);
-        part(verts, 0.13, 0.38 + liftA, swing, 0.20, 0.56, 0.22, pants);
-        part(verts, -0.13, 0.38 + liftB, -swing, 0.20, 0.56, 0.22, pants);
-        part(verts, 0.13, 0.08 + liftA, swing + 0.02, 0.21, 0.16, 0.25, boot);
-        part(verts, -0.13, 0.08 + liftB, -swing + 0.02, 0.21, 0.16, 0.25, boot);
+        const skin = tint([0.58, 0.61, 0.60]);
+        const skinDark = tint([0.45, 0.48, 0.47]);
+        const brow = tint([0.16, 0.16, 0.18]);
+        const robe = isEvoker ? tint([0.12, 0.11, 0.15]) : tint([0.26, 0.32, 0.42]);
+        const trim = isEvoker ? tint([0.94, 0.76, 0.20]) : tint([0.18, 0.22, 0.28]);
+        const hy = 1.62 + walkBob;
+
+        // Pale Illager Head + Angry Furrowed Eyebrow + Iconic Nose
+        part(verts, 0, hy, 0, 0.44, 0.54, 0.44, skin);
+        part(verts, 0, hy + 0.07, 0.226, 0.38, 0.065, 0.03, brow);
+        part(verts, 0.105, hy, 0.224, 0.10, 0.062, 0.024, whiteEye);
+        part(verts, -0.105, hy, 0.224, 0.10, 0.062, 0.024, whiteEye);
+        part(verts, 0.095, hy, 0.236, 0.05, 0.05, 0.02, isEvoker ? tint([0.18, 0.74, 0.36]) : tint([0.20, 0.48, 0.78]));
+        part(verts, -0.095, hy, 0.236, 0.05, 0.05, 0.02, isEvoker ? tint([0.18, 0.74, 0.36]) : tint([0.20, 0.48, 0.78]));
+        part(verts, 0, hy - 0.12, 0.27, 0.115, 0.22, 0.13, skinDark);
+
+        // Coat / Robe (+ ornate gold trim for Evoker!)
+        part(verts, 0, 0.94 + walkBob, 0, 0.52, 0.84, 0.32, robe);
+        if (isEvoker) {
+          part(verts, 0, 1.32 + walkBob, 0.165, 0.46, 0.06, 0.03, trim);
+          part(verts, 0, 0.56 + walkBob, 0.165, 0.52, 0.07, 0.03, trim);
+          part(verts, 0.20, 0.94 + walkBob, 0.165, 0.055, 0.78, 0.03, trim);
+          part(verts, -0.20, 0.94 + walkBob, 0.165, 0.055, 0.78, 0.03, trim);
+        } else {
+          part(verts, 0, 0.82 + walkBob, 0.165, 0.32, 0.56, 0.03, tint([0.16, 0.38, 0.46]));
+          part(verts, 0, 0.74 + walkBob, 0, 0.54, 0.08, 0.34, tint([0.26, 0.18, 0.12]));
+        }
+
+        if (isEvoker && (e.castTimer || 0) > 0) {
+          // Evoker raises both arms overhead with glowing spell energy!
+          const sc = e.castKind === 'vex' ? [0.88, 0.96, 1.0] : [0.76, 0.36, 1.0];
+          part(verts, 0.36, 1.48 + walkBob, 0.10, 0.18, 0.54, 0.18, robe);
+          part(verts, -0.36, 1.48 + walkBob, 0.10, 0.18, 0.54, 0.18, robe);
+          part(emVerts, 0.36, 1.78 + walkBob, 0.14, 0.16, 0.16, 0.16, sc);
+          part(emVerts, -0.36, 1.78 + walkBob, 0.14, 0.16, 0.16, 0.16, sc);
+        } else if (!isEvoker && e.charging) {
+          // Vindicator unfolds arms & brandishes 3D Iron Axe overhead when charging!
+          const axeLift = 0.24 - lunge * 0.7;
+          part(verts, -0.34, 1.02 + walkBob, 0.08, 0.18, 0.52, 0.18, robe);
+          part(verts, 0.34, 1.32 + walkBob + axeLift, 0.22 + lunge, 0.18, 0.18, 0.52, robe);
+          // 3D Iron Axe in Vindicator's right hand!
+          part(verts, 0.36, 1.54 + walkBob + axeLift, 0.46 + lunge, 0.055, 0.62, 0.055, tint([0.48, 0.30, 0.14]));
+          part(verts, 0.36, 1.76 + walkBob + axeLift, 0.56 + lunge, 0.05, 0.26, 0.24, tint([0.82, 0.86, 0.92]));
+          part(verts, 0.36, 1.76 + walkBob + axeLift, 0.68 + lunge, 0.03, 0.30, 0.05, tint([0.96, 0.98, 1.00]));
+        } else {
+          // Iconic Illager crossed arms at rest
+          part(verts, 0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robe);
+          part(verts, -0.32, 1.12 + walkBob, 0.08, 0.18, 0.36, 0.20, robe);
+          part(verts, 0, 0.96 + walkBob, 0.24, 0.62, 0.19, 0.19, robe);
+        }
+        part(verts, 0.13, 0.28 + liftA, swing, 0.19, 0.48, 0.20, tint([0.18, 0.18, 0.22]));
+        part(verts, -0.13, 0.28 + liftB, -swing, 0.19, 0.48, 0.20, tint([0.18, 0.18, 0.22]));
+      } else if (e.kind === 'vex') {
+        // Tiny hovering ghostly Vex imp: translucent pale blue-gray, fluttering wings, mini 3D Iron Sword, glows BRIGHT ANGRY RED when charging!
+        const chg = Boolean(e.charging);
+        const bodyArr = chg ? emVerts : verts;
+        const bodyC = chg ? [0.96, 0.22, 0.18] : tint([0.62, 0.72, 0.84]);
+        const wingC = chg ? [1.0, 0.56, 0.44] : [0.80, 0.90, 0.98];
+        const flap = Math.sin(time * 24.0 + ex) * 0.22;
+        const hov = Math.sin(time * 5.0 + ex) * 0.08;
+        part(bodyArr, 0, 0.62 + hov, 0, 0.28, 0.28, 0.28, bodyC); // Head
+        part(emVerts, 0.07, 0.64 + hov, 0.145, 0.05, 0.04, 0.02, chg ? [1.0, 0.94, 0.35] : [0.82, 0.94, 1.0]);
+        part(emVerts, -0.07, 0.64 + hov, 0.145, 0.05, 0.04, 0.02, chg ? [1.0, 0.94, 0.35] : [0.82, 0.94, 1.0]);
+        part(bodyArr, 0, 0.30 + hov, 0, 0.26, 0.38, 0.16, bodyC); // Tapered ghostly torso
+        // Fluttering ghostly wings!
+        part(emVerts, 0.26, 0.42 + hov + flap * 0.4, -0.10, 0.36, 0.22, 0.03, wingC, 0.35 + flap);
+        part(emVerts, -0.26, 0.42 + hov + flap * 0.4, -0.10, 0.36, 0.22, 0.03, wingC, -(0.35 + flap));
+        // Miniature 3D Iron Sword!
+        part(verts, 0.20, 0.36 + hov, 0.20, 0.04, 0.04, 0.42, tint([0.82, 0.88, 0.95]));
+        part(verts, 0.20, 0.36 + hov, 0.06, 0.12, 0.04, 0.04, tint([0.46, 0.32, 0.18]));
+      } else if (e.kind === 'guardian' || e.kind === 'elder_guardian') {
+        // Authentic Ocean Monument Guardian & Elder Guardian: spiked sea beast, swaying tail fin, tracking cyclops eye, retractable spikes & charging laser beam!
+        const isElder = e.kind === 'elder_guardian';
+        const gSc = isElder ? 1.85 : 1.0;
+        const bodyC = isElder ? tint([0.84, 0.82, 0.78]) : tint([0.32, 0.62, 0.56]);
+        const trimC = isElder ? tint([0.46, 0.42, 0.58]) : tint([0.20, 0.44, 0.42]);
+        const spikeC = isElder ? tint([0.52, 0.42, 0.68]) : tint([0.94, 0.52, 0.16]);
+        const cy = 0.55 * gSc + Math.sin(time * 2.8 + ex) * 0.08;
+        const wag1 = Math.sin(e.phase * 1.4) * 0.18;
+        const wag2 = Math.sin(e.phase * 1.4 - 0.8) * 0.28;
+
+        // Cubic main body + armor bands
+        part(verts, 0, cy, 0, 0.86 * gSc, 0.86 * gSc, 0.86 * gSc, bodyC);
+        part(verts, 0, cy, 0, 0.90 * gSc, 0.24 * gSc, 0.90 * gSc, trimC);
+        // Single iconic tracking Cyclops Eye!
+        part(verts, 0, cy + 0.04 * gSc, 0.44 * gSc, 0.38 * gSc, 0.30 * gSc, 0.04, whiteEye);
+        const eyeCol = (e.laserProg || 0) > 0.02
+          ? (e.laserProg < 0.45 ? [0.76, 0.24, 0.98] : (e.laserProg < 0.78 ? [1.0, 0.92, 0.24] : [0.24, 1.0, 0.46]))
+          : (isElder ? [0.64, 0.18, 0.42] : [0.88, 0.22, 0.16]);
+        part(emVerts, 0, cy + 0.04 * gSc, 0.465 * gSc, 0.16 * gSc, 0.18 * gSc, 0.03, eyeCol);
+        // 12 Retractable Spikes around body (extend outward when e.spikesOut!)
+        const spExt = e.spikesOut ? (0.56 * gSc) : (0.38 * gSc);
+        const spLen = e.spikesOut ? (0.28 * gSc) : (0.10 * gSc);
+        const spDirs = [
+          [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0],
+          [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1],
+          [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1],
+        ];
+        for (const [sx, sy, sz] of spDirs) {
+          part(verts, sx * spExt * 0.72, cy + sy * spExt * 0.72, sz * spExt * 0.72, spLen * (sx ? 1 : 0.42), spLen * (sy ? 1 : 0.42), spLen * (sz ? 1 : 0.42), spikeC);
+        }
+        // Swaying 3-segment articulated tail + caudal fin!
+        part(verts, wag1 * 0.4 * gSc, cy, -0.62 * gSc, 0.34 * gSc, 0.34 * gSc, 0.42 * gSc, trimC, wag1);
+        part(verts, wag2 * 0.65 * gSc, cy, -0.98 * gSc, 0.22 * gSc, 0.22 * gSc, 0.36 * gSc, bodyC, wag2);
+        part(verts, wag2 * 0.95 * gSc, cy, -1.28 * gSc, 0.08 * gSc, 0.48 * gSc, 0.28 * gSc, spikeC, wag2);
+
+        // Glowing Charging Laser Beam (purple -> yellow -> bright green over 3s / 4s, canceled behind Prismarine pillars!)
+        if ((e.laserProg || 0) > 0.02 && e.laserTarget) {
+          const lp = e.laserProg;
+          const beamCol = lp < 0.45 ? [0.76, 0.24, 1.0] : (lp < 0.78 ? [1.0, 0.92, 0.22] : [0.24, 1.0, 0.46]);
+          const bx0 = ex + fx * 0.48 * gSc, by0 = ey + cy + 0.04 * gSc, bz0 = ez + fz * 0.48 * gSc;
+          const [bx1, by1, bz1] = e.laserTarget;
+          const bdx = bx1 - bx0, bdy = by1 - by0, bdz = bz1 - bz0;
+          const bDist = Math.hypot(bdx, bdy, bdz);
+          const steps = Math.min(24, Math.max(6, Math.ceil(bDist * 1.4)));
+          const thick = (0.045 + lp * 0.075) * (isElder ? 1.35 : 1.0);
+          for (let bs = 0; bs < steps; bs++) {
+            const t = (bs + 0.5) / steps;
+            pushBox(emVerts, bx0 + bdx * t, by0 + bdy * t, bz0 + bdz * t, thick, thick, (bDist / steps) + 0.06, Math.atan2(bdx, bdz), beamCol);
+          }
+        }
       } else if (e.kind === 'skeleton') {
         const swing = Math.sin(e.phase) * 0.19 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -2731,6 +3851,9 @@ export class Renderer {
         const bowWood = tint([0.52, 0.34, 0.16]);
         const hy = 1.57 + walkBob;
         part(verts, 0, hy, lunge * 0.18 - recoil * 0.2, 0.44, 0.44, 0.44, bone);
+        if (e.helmet) {
+          part(verts, 0, hy + 0.16, lunge * 0.18 - recoil * 0.2, 0.50, 0.24, 0.50, tint([0.74, 0.78, 0.84]));
+        }
         part(verts, 0.105, hy + 0.025, lunge * 0.18 - recoil * 0.2 + 0.224, 0.11, 0.09, 0.03, darkPupil);
         part(verts, -0.105, hy + 0.025, lunge * 0.18 - recoil * 0.2 + 0.224, 0.11, 0.09, 0.03, darkPupil);
         part(emVerts, 0.105, hy + 0.025, lunge * 0.18 - recoil * 0.2 + 0.234, 0.032, 0.032, 0.016, hurt ? [1.0, 0.3, 0.2] : (draw > 0.65 ? [1.0, 0.88, 0.45] : [0.70, 0.88, 1.0]));
@@ -2742,17 +3865,14 @@ export class Renderer {
         part(verts, 0, 1.10 + walkBob, 0.02, 0.40, 0.065, 0.21, bone);
         part(verts, 0, 0.96 + walkBob, 0.02, 0.36, 0.065, 0.19, bone);
         part(verts, 0, 0.72 + walkBob, 0, 0.38, 0.10, 0.20, boneShade);
-        // Bow-holding right arm raises & extends cleanly forward while drawing; left arm pulls bowstring back!
         const bowY = 1.20 + walkBob + armSway * (1 - draw * 0.7) + raiseY;
         const bowZ = 0.62 + draw * 0.10 - recoil;
         part(verts, 0.26 - draw * 0.04, bowY - 0.02, 0.30 + draw * 0.08 - recoil, 0.105, 0.105, 0.56, bone);
         part(verts, -0.26 + draw * 0.34, bowY - 0.02, 0.28 - draw * 0.16 - recoil * 0.5, 0.105, 0.105, 0.52, bone);
-        // Curved bow limbs & taut pulled string
         part(verts, 0.26 - draw * 0.04, bowY, bowZ, 0.045, 0.42, 0.05, bowWood);
         part(verts, 0.26 - draw * 0.04, bowY + 0.24 - draw * 0.03, bowZ - 0.07 - draw * 0.04, 0.04, 0.16, 0.05, bowWood);
         part(verts, 0.26 - draw * 0.04, bowY - 0.24 + draw * 0.03, bowZ - 0.07 - draw * 0.04, 0.04, 0.16, 0.05, bowWood);
         part(verts, 0.26 - draw * 0.04, bowY, bowZ - 0.12 - draw * 0.14, 0.016, 0.56 - draw * 0.06, 0.016, whiteEye);
-        // Visibly nocked arrow during draw wind-up!
         if (draw > 0.08) {
           const arrowZ = bowZ - 0.02 - draw * 0.16;
           part(verts, 0.24 - draw * 0.04, bowY, arrowZ + 0.14, 0.022, 0.022, 0.44, tint([0.62, 0.44, 0.22]));
@@ -2762,37 +3882,39 @@ export class Renderer {
         part(verts, -0.12, 0.35 + liftB, -swing, 0.11, 0.66, 0.11, bone);
         part(verts, 0.12, 0.04 + liftA, swing + 0.04, 0.12, 0.07, 0.18, boneShade);
         part(verts, -0.12, 0.04 + liftB, -swing + 0.04, 0.12, 0.07, 0.18, boneShade);
-      } else if (e.kind === 'spider') {
-        const bodyCol = tint([0.19, 0.18, 0.23]);
-        const bandCol = tint([0.11, 0.10, 0.14]);
-        const legCol = tint([0.14, 0.13, 0.17]);
-        const by = walkBob * 0.6;
-        part(verts, 0, 0.44 + by, 0.36 + lunge, 0.42, 0.36, 0.38, bodyCol);
-        part(verts, 0, 0.42 + by, 0.04 + lunge * 0.5, 0.32, 0.28, 0.28, bandCol);
-        part(verts, 0, 0.50 + by, -0.44, 0.64, 0.48, 0.68, bodyCol);
-        part(verts, 0, 0.52 + by, -0.44, 0.66, 0.14, 0.20, bandCol);
-        part(verts, 0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol);
-        part(verts, -0.09, 0.31 + by, 0.57 + lunge, 0.055, 0.11, 0.08, bandCol);
-        const eyeRed = [0.88, 0.015, 0.015];
-        part(emVerts, 0.075, 0.49 + by, 0.56 + lunge, 0.075, 0.075, 0.04, eyeRed);
-        part(emVerts, -0.075, 0.49 + by, 0.56 + lunge, 0.075, 0.075, 0.04, eyeRed);
-        part(emVerts, 0.165, 0.48 + by, 0.55 + lunge, 0.055, 0.055, 0.04, eyeRed);
-        part(emVerts, -0.165, 0.48 + by, 0.55 + lunge, 0.055, 0.055, 0.04, eyeRed);
-        part(emVerts, 0.052, 0.40 + by, 0.56 + lunge, 0.042, 0.042, 0.035, eyeRed);
-        part(emVerts, -0.052, 0.40 + by, 0.56 + lunge, 0.042, 0.042, 0.035, eyeRed);
-        part(emVerts, 0.132, 0.40 + by, 0.555 + lunge, 0.042, 0.042, 0.035, eyeRed);
-        part(emVerts, -0.132, 0.40 + by, 0.555 + lunge, 0.042, 0.042, 0.035, eyeRed);
+      } else if (e.kind === 'spider' || e.kind === 'cave_spider') {
+        const isCave = e.kind === 'cave_spider';
+        const sSc = isCave ? 0.62 : 1.0; // Compact 0.7x0.5 Cave Spider fits through 1-block gaps!
+        const bodyCol = isCave ? tint([0.07, 0.24, 0.28]) : tint([0.19, 0.18, 0.23]);
+        const bandCol = isCave ? tint([0.04, 0.15, 0.19]) : tint([0.11, 0.10, 0.14]);
+        const legCol = isCave ? tint([0.06, 0.20, 0.24]) : tint([0.14, 0.13, 0.17]);
+        const by = walkBob * 0.6 * sSc;
+        part(verts, 0, 0.44 * sSc + by, 0.36 * sSc + lunge * sSc, 0.42 * sSc, 0.36 * sSc, 0.38 * sSc, bodyCol);
+        part(verts, 0, 0.42 * sSc + by, 0.04 * sSc + lunge * 0.5 * sSc, 0.32 * sSc, 0.28 * sSc, 0.28 * sSc, bandCol);
+        part(verts, 0, 0.50 * sSc + by, -0.44 * sSc, 0.64 * sSc, 0.48 * sSc, 0.68 * sSc, bodyCol);
+        part(verts, 0, 0.52 * sSc + by, -0.44 * sSc, 0.66 * sSc, 0.14 * sSc, 0.20 * sSc, bandCol);
+        part(verts, 0.09 * sSc, 0.31 * sSc + by, 0.57 * sSc + lunge * sSc, 0.055 * sSc, 0.11 * sSc, 0.08 * sSc, bandCol);
+        part(verts, -0.09 * sSc, 0.31 * sSc + by, 0.57 * sSc + lunge * sSc, 0.055 * sSc, 0.11 * sSc, 0.08 * sSc, bandCol);
+        const eyeRed = isCave ? [1.0, 0.08, 0.06] : [0.88, 0.015, 0.015];
+        part(emVerts, 0.075 * sSc, 0.49 * sSc + by, 0.56 * sSc + lunge * sSc, 0.075 * sSc, 0.075 * sSc, 0.04 * sSc, eyeRed);
+        part(emVerts, -0.075 * sSc, 0.49 * sSc + by, 0.56 * sSc + lunge * sSc, 0.075 * sSc, 0.075 * sSc, 0.04 * sSc, eyeRed);
+        part(emVerts, 0.165 * sSc, 0.48 * sSc + by, 0.55 * sSc + lunge * sSc, 0.055 * sSc, 0.055 * sSc, 0.04 * sSc, eyeRed);
+        part(emVerts, -0.165 * sSc, 0.48 * sSc + by, 0.55 * sSc + lunge * sSc, 0.055 * sSc, 0.055 * sSc, 0.04 * sSc, eyeRed);
+        part(emVerts, 0.052 * sSc, 0.40 * sSc + by, 0.56 * sSc + lunge * sSc, 0.042 * sSc, 0.042 * sSc, 0.035 * sSc, eyeRed);
+        part(emVerts, -0.052 * sSc, 0.40 * sSc + by, 0.56 * sSc + lunge * sSc, 0.042 * sSc, 0.042 * sSc, 0.035 * sSc, eyeRed);
+        part(emVerts, 0.132 * sSc, 0.40 * sSc + by, 0.555 * sSc + lunge * sSc, 0.042 * sSc, 0.042 * sSc, 0.035 * sSc, eyeRed);
+        part(emVerts, -0.132 * sSc, 0.40 * sSc + by, 0.555 * sSc + lunge * sSc, 0.042 * sSc, 0.042 * sSc, 0.035 * sSc, eyeRed);
         const legZ = [0.24, 0.06, -0.14, -0.34];
         for (let li = 0; li < 4; li++) {
           const ph = e.phase * 1.6 + li * 1.45;
-          const skR = Math.sin(ph) * 0.075 * strideAmt;
+          const skR = Math.sin(ph) * 0.075 * strideAmt * sSc;
           const skL = -skR;
-          const sfR = Math.cos(ph) * 0.06 * strideAmt;
-          const z0 = legZ[li];
-          part(verts, 0.40, 0.46 + skR * 0.5, z0 + sfR, 0.38, 0.09, 0.09, legCol);
-          part(verts, 0.64, 0.24 + skR, z0 + sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
-          part(verts, -0.40, 0.46 + skL * 0.5, z0 - sfR, 0.38, 0.09, 0.09, legCol);
-          part(verts, -0.64, 0.24 + skL, z0 - sfR * 1.2, 0.095, 0.44, 0.095, bandCol);
+          const sfR = Math.cos(ph) * 0.06 * strideAmt * sSc;
+          const z0 = legZ[li] * sSc;
+          part(verts, 0.40 * sSc, 0.46 * sSc + skR * 0.5, z0 + sfR, 0.38 * sSc, 0.09 * sSc, 0.09 * sSc, legCol);
+          part(verts, 0.64 * sSc, 0.24 * sSc + skR, z0 + sfR * 1.2, 0.095 * sSc, 0.44 * sSc, 0.095 * sSc, bandCol);
+          part(verts, -0.40 * sSc, 0.46 * sSc + skL * 0.5, z0 - sfR, 0.38 * sSc, 0.09 * sSc, 0.09 * sSc, legCol);
+          part(verts, -0.64 * sSc, 0.24 * sSc + skL, z0 - sfR * 1.2, 0.095 * sSc, 0.44 * sSc, 0.095 * sSc, bandCol);
         }
       } else if (e.kind === 'creeper') {
         // Iconic Minecraft Creeper: mottled green skin, sad blocky pixel face, 4 short legs, swells & flashes bright white on fuse!
@@ -3362,7 +4484,9 @@ export class Renderer {
 
   _renderTargetOutline(viewProj, hit, breakProgress) {
     const gl = this.gl;
-    const model = M4.translate(M4.create(), M4.identity(M4.create()), hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+    const bh = hit.boxHeight || (isBedBlock(hit.id) ? 0.5625 : (hit.id === B.CAMPFIRE ? 0.4375 : 1.0));
+    let model = M4.translate(M4.create(), M4.identity(M4.create()), hit.x + 0.5, hit.y + bh * 0.5, hit.z + 0.5);
+    if (bh !== 1.0) model = M4.scale(model, model, 1.0, bh, 1.0);
 
     gl.useProgram(this.progSolid.program);
     const su = this.progSolid.u;
@@ -3425,6 +4549,23 @@ export class Renderer {
       ((s > 0 && state.bowHand === 'main') || (s < 0 && state.bowHand === 'offhand'))
     );
     const bowChg = bowActive ? Math.max(0, Math.min(1, state.bowCharge || 0)) : 0;
+    const xbowActive = Boolean(
+      spec.meshType === 'crossbow' &&
+      state.crossbowDrawing &&
+      ((s > 0 && state.crossbowHand === 'main') || (s < 0 && state.crossbowHand === 'offhand'))
+    );
+    const xbowChg = xbowActive ? Math.max(0, Math.min(1, state.crossbowCharge || 0)) : 0;
+    const triActive = Boolean(
+      spec.meshType === 'trident' &&
+      state.tridentDrawing &&
+      ((s > 0 && state.tridentHand === 'main') || (s < 0 && state.tridentHand === 'offhand'))
+    );
+    const triChg = triActive ? Math.max(0, Math.min(1, state.tridentCharge || 0)) : 0;
+    const eatState = state.eating;
+    const eatActive = Boolean(
+      eatState &&
+      ((s > 0 && eatState.hand === 'main') || (s < 0 && eatState.hand === 'offhand'))
+    );
 
     let off = blocking && spec.blockOffset ? spec.blockOffset : spec.offset;
     let rot = blocking && spec.blockRotation ? spec.blockRotation : spec.rotation;
@@ -3443,15 +4584,53 @@ export class Renderer {
         spec.rotation[2] + (spec.drawRotation[2] - spec.rotation[2]) * ease,
       ];
       bobScale = 0.25;
+    } else if (xbowActive && spec.drawOffset && spec.drawRotation) {
+      const ease = Math.min(1, xbowChg * 1.15);
+      off = [
+        spec.offset[0] + (spec.drawOffset[0] - spec.offset[0]) * ease,
+        spec.offset[1] + (spec.drawOffset[1] - spec.offset[1]) * ease,
+        spec.offset[2] + (spec.drawOffset[2] - spec.offset[2]) * ease,
+      ];
+      rot = [
+        spec.rotation[0] + (spec.drawRotation[0] - spec.rotation[0]) * ease,
+        spec.rotation[1] + (spec.drawRotation[1] - spec.rotation[1]) * ease,
+        spec.rotation[2] + (spec.drawRotation[2] - spec.rotation[2]) * ease,
+      ];
+      bobScale = 0.25;
+    } else if (triActive && spec.drawOffset && spec.drawRotation) {
+      const ease = Math.min(1, triChg * 1.25);
+      off = [
+        spec.offset[0] + (spec.drawOffset[0] - spec.offset[0]) * ease,
+        spec.offset[1] + (spec.drawOffset[1] - spec.offset[1]) * ease,
+        spec.offset[2] + (spec.drawOffset[2] - spec.offset[2]) * ease,
+      ];
+      rot = [
+        spec.rotation[0] + (spec.drawRotation[0] - spec.rotation[0]) * ease,
+        spec.rotation[1] + (spec.drawRotation[1] - spec.rotation[1]) * ease,
+        spec.rotation[2] + (spec.drawRotation[2] - spec.rotation[2]) * ease,
+      ];
+      bobScale = 0.22;
     }
 
-    // Subtle full-draw tension micro-tremor when bow is fully charged
-    const tremorAmt = (bowActive && bowChg >= 0.92) ? 0.0045 * ((bowChg - 0.92) / 0.08 + 0.35) : 0;
+    // Subtle full-draw tension micro-tremor when bow/crossbow/trident is fully charged
+    const tremorAmt = (bowActive && bowChg >= 0.92) ? 0.0045 * ((bowChg - 0.92) / 0.08 + 0.35)
+      : ((xbowActive && xbowChg >= 0.92) || (triActive && triChg >= 0.92)) ? 0.0035 : 0;
     const tremorX = tremorAmt ? Math.sin(time * 56.0) * tremorAmt : 0;
     const tremorY = tremorAmt ? Math.cos(time * 64.0) * tremorAmt * 0.85 : 0;
 
     let tx, ty, tz, rx, ry, rz;
-    if (spec.category === 'BLOCK' || spec.category === 'BED') {
+    if (eatActive) {
+      // Rhythmic Hold-to-Eat / Drink viewmodel motion toward center mouth (R/L hand parity!)
+      const eatT = eatState.timer || 0;
+      const munchY = Math.sin(eatT * 26.0) * 0.048;
+      const munchX = Math.cos(eatT * 13.0) * 0.018;
+      tx = (0.18 + munchX) * s;
+      ty = -0.22 + munchY;
+      tz = -0.66;
+      rx = -0.18 + munchY * 2.2;
+      ry = (-0.52 + munchX * 1.4) * s;
+      rz = (0.34 + munchY * 1.5) * s;
+    } else if (spec.category === 'BLOCK' || spec.category === 'BED') {
       tx = (off[0] + bobX * bobScale - sw * 0.24) * s;
       ty = off[1] - bobY * bobScale + sw * 0.12;
       tz = off[2] - sw * 0.22;
@@ -3466,12 +4645,20 @@ export class Renderer {
       rz = rot[2] * s;
       rx = rot[0] + (bowActive ? bowChg * 0.05 : 0);
     } else if (spec.meshType === 'crossbow') {
-      tx = (off[0] + bobX * bobScale) * s;
-      ty = off[1] - bobY * bobScale + sw * 0.08;
-      tz = off[2] - sw * 0.14;
+      tx = (off[0] + bobX * bobScale + tremorX) * s;
+      ty = off[1] - bobY * bobScale + tremorY + (xbowActive ? 0 : sw * 0.08);
+      tz = off[2] - (xbowActive ? xbowChg * 0.03 : sw * 0.14);
       ry = rot[1] * s;
       rz = rot[2] * s;
-      rx = rot[0];
+      rx = rot[0] + (xbowActive ? xbowChg * 0.04 : 0);
+    } else if (spec.meshType === 'trident') {
+      const riptideSpin = (state.riptideTimer || 0) > 0 ? time * 24.0 : 0;
+      tx = (off[0] + bobX * bobScale + tremorX - (triActive ? 0 : sw * 0.24)) * s;
+      ty = off[1] - bobY * bobScale + tremorY + (triActive ? 0 : sw * 0.12);
+      tz = off[2] - (triActive ? 0 : sw * 0.22);
+      ry = (rot[1] - (triActive ? 0 : sw * 0.28)) * s;
+      rz = (rot[2] + riptideSpin) * s;
+      rx = rot[0] - (triActive ? 0 : sw * 0.65);
     } else if (spec.category === 'SHIELD') {
       tx = (off[0] + bobX * bobScale) * s;
       ty = off[1] - bobY * bobScale;
@@ -3589,7 +4776,9 @@ export class Renderer {
     };
 
     if (mt === 'bed') {
-      // Sculpted 3D Cozy Bed: carved oak headboard/footboard, 4 legs, side rails, plump beveled pillow, folded sheet & quilted blanket
+      // Sculpted 3D Colored Bed (SINGLE BED_COLORS source of truth: solid wool blanket, folded white sheet strictly beside pillow, clean oak legs & rails!)
+      const bedCol = getBedColorByItemId(item?.id);
+      const blanketRgb = bedCol?.rgb || [0.84, 0.16, 0.18];
       parts.push({ pos: [0, -0.06, 0], scale: [0.34, 0.09, 0.56], col: [0.56, 0.38, 0.20], mat: MAT_WOOD });
       parts.push({ pos: [-0.155, -0.02, 0], scale: [0.032, 0.065, 0.56], col: [0.48, 0.31, 0.15], mat: MAT_WOOD });
       parts.push({ pos: [0.155, -0.02, 0], scale: [0.032, 0.065, 0.56], col: [0.48, 0.31, 0.15], mat: MAT_WOOD });
@@ -3600,9 +4789,23 @@ export class Renderer {
       parts.push({ pos: [0.14, -0.14, -0.24], scale: [0.052, 0.09, 0.052], col: [0.42, 0.27, 0.13], mat: MAT_WOOD });
       parts.push({ pos: [-0.14, -0.14, 0.24], scale: [0.052, 0.09, 0.052], col: [0.42, 0.27, 0.13], mat: MAT_WOOD });
       parts.push({ pos: [0.14, -0.14, 0.24], scale: [0.052, 0.09, 0.052], col: [0.42, 0.27, 0.13], mat: MAT_WOOD });
-      parts.push({ pos: [0, 0.025, 0.07], scale: [0.33, 0.095, 0.38], col: [0.84, 0.16, 0.18], mat: MAT_FABRIC });
-      parts.push({ pos: [0, 0.038, -0.105], scale: [0.34, 0.098, 0.048], col: [0.95, 0.91, 0.86], mat: MAT_FABRIC });
-      parts.push({ pos: [0, 0.052, -0.19], scale: [0.29, 0.092, 0.14], col: [0.97, 0.96, 0.94], mat: MAT_FABRIC });
+      parts.push({ pos: [0, 0.025, 0.07], scale: [0.33, 0.095, 0.38], col: blanketRgb, mat: MAT_FABRIC });
+      parts.push({ pos: [0, 0.038, -0.105], scale: [0.34, 0.098, 0.048], col: [0.95, 0.94, 0.92], mat: MAT_FABRIC });
+      parts.push({ pos: [0, 0.052, -0.19], scale: [0.29, 0.092, 0.14], col: [0.98, 0.97, 0.96], mat: MAT_FABRIC });
+    } else if (mt === 'anvil') {
+      // Sculpted Stepped Forged-Iron 3D Anvil (Intact / Chipped / Damaged)
+      const wear = item?.id === B.ANVIL_DAMAGED ? 0.80 : (item?.id === B.ANVIL_CHIPPED ? 0.90 : 1.0);
+      const baseC = [0.26 * wear, 0.28 * wear, 0.32 * wear];
+      const topC = [0.38 * wear, 0.41 * wear, 0.46 * wear];
+      parts.push({ pos: [0, -0.14, 0], scale: [0.30, 0.08, 0.38], col: baseC, mat: MAT_DARK_IRON });
+      parts.push({ pos: [0, -0.07, 0], scale: [0.22, 0.06, 0.28], col: baseC, mat: MAT_DARK_IRON });
+      parts.push({ pos: [0, 0.00, 0], scale: [0.13, 0.10, 0.22], col: baseC, mat: MAT_DARK_IRON });
+      parts.push({ pos: [0, 0.12, 0], scale: [0.28, 0.14, 0.46], col: topC, mat: MAT_IRON });
+      parts.push({ pos: [0, 0.19, 0], scale: [0.26, 0.025, 0.44], col: [0.46 * wear, 0.49 * wear, 0.55 * wear], mat: MAT_IRON });
+    } else if (mt === 'redstone_torch') {
+      parts.push({ pos: [0, -0.05, 0], scale: [0.075, 0.38, 0.075], col: [0.48, 0.30, 0.14], mat: MAT_WOOD });
+      parts.push({ pos: [0, 0.17, 0], scale: [0.095, 0.095, 0.095], col: [1.0, 0.16, 0.12], em: 1.35, mat: MAT_EMISSIVE });
+      glows.push({ pos: [0, 0.18, 0], size: 0.28, core: [1.0, 0.48, 0.38], outer: [0.92, 0.10, 0.08], intensity: 0.52 });
     } else if (mt === 'torch') {
       // Detailed 3D Torch: grained wood shaft, grip cap, dark iron collar, charred coal head, vivid layered flame & rising ember sparks!
       const flick1 = Math.sin(time * 13.0) * 0.014;
@@ -3775,31 +4978,90 @@ export class Renderer {
         });
       }
     } else if (mt === 'crossbow') {
+      // Smooth Hold-to-Charge Heavy Crossbow: flexing limbs, taut pulled string & sliding 3D bolt locked onto rail!
       const wood = [0.54, 0.34, 0.16];
       const woodDark = [0.36, 0.22, 0.10];
       const steel = [0.70, 0.76, 0.82];
       const loaded = Boolean(state.crossbowLoaded);
-      const charge = state.crossbowCharge || 0;
+      const charge = loaded ? 1.0 : Math.max(0, Math.min(1, state.crossbowCharge || 0));
+      const limbFlex = charge * 0.085;
       parts.push({ pos: [0, 0.0, 0.0], scale: [0.078, 0.076, 0.56], col: wood, mat: MAT_WOOD });
       parts.push({ pos: [0, -0.04, 0.22], scale: [0.068, 0.12, 0.14], col: woodDark, mat: MAT_WOOD });
       parts.push({ pos: [0, 0.042, -0.06], scale: [0.042, 0.018, 0.36], col: [0.30, 0.34, 0.40], mat: MAT_DARK_IRON });
-      parts.push({ pos: [0, 0.02, -0.23], scale: [0.50, 0.046, 0.062], col: steel, mat: MAT_IRON });
-      parts.push({ pos: [-0.25, 0.02, -0.175], scale: [0.048, 0.048, 0.14], col: woodDark, rotY: 0.24, mat: MAT_WOOD });
-      parts.push({ pos: [0.25, 0.02, -0.175], scale: [0.048, 0.048, 0.14], col: woodDark, rotY: -0.24, mat: MAT_WOOD });
+      // Center steel mount + left/right flexing bow limbs!
+      parts.push({ pos: [0, 0.02, -0.23], scale: [0.16, 0.052, 0.072], col: steel, mat: MAT_IRON });
+      parts.push({ pos: [-0.15, 0.02, -0.21 + limbFlex * 0.5], scale: [0.22, 0.044, 0.054], col: steel, rotY: -(0.18 + charge * 0.26), mat: MAT_IRON });
+      parts.push({ pos: [0.15, 0.02, -0.21 + limbFlex * 0.5], scale: [0.22, 0.044, 0.054], col: steel, rotY: (0.18 + charge * 0.26), mat: MAT_IRON });
+      const tipX = 0.25 - charge * 0.025;
+      const tipZ = -0.17 + limbFlex;
+      parts.push({ pos: [-tipX, 0.02, tipZ], scale: [0.046, 0.048, 0.12], col: woodDark, rotY: 0.28 + charge * 0.22, mat: MAT_WOOD });
+      parts.push({ pos: [tipX, 0.02, tipZ], scale: [0.046, 0.048, 0.12], col: woodDark, rotY: -(0.28 + charge * 0.22), mat: MAT_WOOD });
       parts.push({ pos: [0, -0.065, 0.05], scale: [0.032, 0.065, 0.055], col: steel, mat: MAT_DARK_IRON });
-      const pullZ = loaded ? 0.09 : (-0.18 + charge * 0.27);
-      // 2-segment angled crossbow string
-      const midL = [-0.125, 0.03, (-0.15 + pullZ) * 0.5];
-      const halfSpan = Math.hypot(0.25, pullZ + 0.15);
-      const sAng = Math.atan2(pullZ + 0.15, 0.25);
-      parts.push({ pos: midL, scale: [halfSpan, 0.015, 0.015], col: [0.92, 0.90, 0.86], rotY: sAng, mat: MAT_FABRIC });
-      parts.push({ pos: [-midL[0], midL[1], midL[2]], scale: [halfSpan, 0.015, 0.015], col: [0.92, 0.90, 0.86], rotY: -sAng, mat: MAT_FABRIC });
-      if (loaded || charge > 0.2) {
-        const bZ = -0.10 + (1 - (loaded ? 1 : charge)) * 0.12;
+      const pullZ = -0.16 + charge * 0.26;
+      // 2-segment angled crossbow string anchored strictly to flexing limb tips!
+      const midL = [-tipX * 0.5, 0.03, (tipZ + pullZ) * 0.5];
+      const halfSpan = Math.hypot(tipX, pullZ - tipZ);
+      const sAng = Math.atan2(pullZ - tipZ, tipX);
+      parts.push({ pos: midL, scale: [halfSpan, 0.015, 0.015], col: loaded ? [1.0, 0.96, 0.84] : [0.92, 0.90, 0.86], rotY: sAng, mat: MAT_FABRIC });
+      parts.push({ pos: [-midL[0], midL[1], midL[2]], scale: [halfSpan, 0.015, 0.015], col: loaded ? [1.0, 0.96, 0.84] : [0.92, 0.90, 0.86], rotY: -sAng, mat: MAT_FABRIC });
+      if (loaded || charge > 0.12) {
+        const bZ = -0.12 + (1 - charge) * 0.16;
         parts.push({ pos: [0, 0.06, bZ], scale: [0.032, 0.032, 0.46], col: [0.64, 0.44, 0.24], mat: MAT_WOOD });
-        parts.push({ pos: [0, 0.06, bZ - 0.24], scale: [0.06, 0.045, 0.09], col: [0.42, 0.94, 1.0], em: loaded ? 1.1 : 0.2, mat: MAT_EMISSIVE });
+        parts.push({ pos: [0, 0.06, bZ - 0.24], scale: [0.06, 0.045, 0.09], col: loaded ? [0.42, 0.94, 1.0] : [0.78, 0.84, 0.92], em: loaded ? 1.1 : 0.12, mat: loaded ? MAT_EMISSIVE : MAT_IRON });
         parts.push({ pos: [0, 0.06, bZ + 0.20], scale: [0.085, 0.02, 0.08], col: [0.94, 0.96, 1.0], mat: MAT_FABRIC });
       }
+    } else if (mt === 'trident') {
+      // Sculpted 3D Sea-Teal Forged Trident: wrapped grip, tapered shaft, winged guard & 3 shimmering beveled tines!
+      const shaft = [0.20, 0.68, 0.62];
+      const darkTeal = [0.12, 0.44, 0.42];
+      const tine = [0.56, 0.96, 0.92];
+      const grip = [0.18, 0.15, 0.13];
+      parts.push({ pos: [0, -0.02, 0], scale: [0.046, 0.62, 0.046], col: shaft, mat: MAT_CRYSTAL });
+      parts.push({ pos: [0, -0.14, 0], scale: [0.058, 0.18, 0.058], col: grip, mat: MAT_FABRIC });
+      parts.push({ pos: [0, -0.34, 0], scale: [0.064, 0.055, 0.064], col: darkTeal, mat: MAT_IRON });
+      // Winged Trident crossbar guard
+      parts.push({ pos: [0, 0.29, 0], scale: [0.26, 0.052, 0.060], col: darkTeal, mat: MAT_IRON });
+      parts.push({ pos: [0, 0.27, 0], scale: [0.08, 0.08, 0.072], col: [0.36, 0.86, 0.82], mat: MAT_CRYSTAL, em: 0.18 });
+      // Center tall barbed tine + left & right outer tines
+      parts.push({ pos: [0, 0.49, 0], scale: [0.044, 0.34, 0.036], col: tine, mat: MAT_CRYSTAL, em: 0.22 });
+      parts.push({ pos: [0, 0.68, 0], scale: [0.028, 0.07, 0.026], col: [0.82, 1.0, 0.98], mat: MAT_CRYSTAL, em: 0.35 });
+      parts.push({ pos: [-0.115, 0.44, 0], scale: [0.038, 0.24, 0.032], col: tine, rotZ: 0.05, mat: MAT_CRYSTAL, em: 0.18 });
+      parts.push({ pos: [0.115, 0.44, 0], scale: [0.038, 0.24, 0.032], col: tine, rotZ: -0.05, mat: MAT_CRYSTAL, em: 0.18 });
+      parts.push({ pos: [-0.125, 0.58, 0], scale: [0.024, 0.06, 0.024], col: [0.82, 1.0, 0.98], mat: MAT_CRYSTAL, em: 0.30 });
+      parts.push({ pos: [0.125, 0.58, 0], scale: [0.024, 0.06, 0.024], col: [0.82, 1.0, 0.98], mat: MAT_CRYSTAL, em: 0.30 });
+    } else if (mt === 'fishing_rod') {
+      // Sculpted Curved Wooden Fishing Rod + leather grip, brass reel & hanging silk line + silver hook!
+      const rodWood = [0.56, 0.36, 0.18];
+      const rodDark = [0.38, 0.24, 0.12];
+      parts.push({ pos: [0, -0.14, 0], scale: [0.056, 0.20, 0.056], col: [0.28, 0.17, 0.10], mat: MAT_FABRIC });
+      parts.push({ pos: [0, -0.03, 0.035], scale: [0.062, 0.055, 0.048], col: [0.82, 0.68, 0.28], mat: MAT_GOLD }); // Brass reel
+      parts.push({ pos: [0, 0.10, -0.03], scale: [0.042, 0.32, 0.042], col: rodWood, rotX: -0.18, mat: MAT_WOOD });
+      parts.push({ pos: [0, 0.34, -0.12], scale: [0.032, 0.26, 0.032], col: rodDark, rotX: -0.45, mat: MAT_WOOD });
+      parts.push({ pos: [0, 0.50, -0.25], scale: [0.022, 0.18, 0.022], col: rodWood, rotX: -0.78, mat: MAT_WOOD });
+      // Dangling silk line & silver hook when not cast
+      parts.push({ pos: [0, 0.34, -0.32], scale: [0.010, 0.32, 0.010], col: [0.92, 0.94, 0.96], mat: MAT_FABRIC });
+      parts.push({ pos: [0, 0.17, -0.32], scale: [0.036, 0.042, 0.018], col: [0.80, 0.84, 0.90], mat: MAT_IRON });
+      parts.push({ pos: [0, 0.23, -0.32], scale: [0.046, 0.046, 0.046], col: [0.90, 0.20, 0.16], mat: MAT_FABRIC }); // Mini bobber
+    } else if (mt === 'totem') {
+      // Sculpted Golden Winged Totem of Undying with Glowing Green Emerald Eyes (100% R/L Hand Parity!)
+      const gold = [0.96, 0.78, 0.22];
+      const goldHi = [1.0, 0.92, 0.50];
+      const goldShade = [0.74, 0.54, 0.12];
+      const emEye = [0.18, 0.94, 0.42];
+      parts.push({ pos: [0, 0.12, 0], scale: [0.17, 0.16, 0.11], col: gold, mat: MAT_GOLD, em: 0.10 }); // Idol head
+      parts.push({ pos: [0, 0.20, 0], scale: [0.14, 0.045, 0.10], col: goldHi, mat: MAT_GOLD, em: 0.15 }); // Crown
+      parts.push({ pos: [-0.042, 0.13, 0.058], scale: [0.042, 0.042, 0.018], col: emEye, em: 1.25, mat: MAT_EMISSIVE }); // Left emerald eye
+      parts.push({ pos: [0.042, 0.13, 0.058], scale: [0.042, 0.042, 0.018], col: emEye, em: 1.25, mat: MAT_EMISSIVE }); // Right emerald eye
+      parts.push({ pos: [0, 0.085, 0.062], scale: [0.044, 0.068, 0.036], col: goldShade, mat: MAT_GOLD }); // Idol nose
+      parts.push({ pos: [0, -0.04, 0], scale: [0.16, 0.20, 0.09], col: gold, mat: MAT_GOLD, em: 0.08 }); // Torso
+      parts.push({ pos: [0, -0.04, 0.052], scale: [0.08, 0.09, 0.02], col: emEye, em: 0.95, mat: MAT_EMISSIVE }); // Chest emerald
+      parts.push({ pos: [0, -0.17, 0], scale: [0.11, 0.08, 0.08], col: goldShade, mat: MAT_GOLD }); // Base
+      // Outstretched golden angel wings!
+      parts.push({ pos: [-0.15, 0.02, -0.01], scale: [0.14, 0.10, 0.042], col: goldHi, rotZ: 0.24, mat: MAT_GOLD, em: 0.12 });
+      parts.push({ pos: [0.15, 0.02, -0.01], scale: [0.14, 0.10, 0.042], col: goldHi, rotZ: -0.24, mat: MAT_GOLD, em: 0.12 });
+      parts.push({ pos: [-0.21, 0.06, -0.01], scale: [0.08, 0.06, 0.035], col: gold, rotZ: 0.36, mat: MAT_GOLD });
+      parts.push({ pos: [0.21, 0.06, -0.01], scale: [0.08, 0.06, 0.035], col: gold, rotZ: -0.36, mat: MAT_GOLD });
+      glows.push({ pos: [0, 0.04, 0.04], size: 0.26, core: [1.0, 0.94, 0.56], outer: [0.24, 0.92, 0.44], intensity: 0.38 });
     } else if (mt === 'sword' && def) {
       // HIGHEST PRIORITY: Sculpted 17-Part 3D Sword with Weighted Pommel Gem, Banded Leather Grip, Flared Stepped Crossguard,
       // Tapered Double-Beveled Blade with Central Fuller/Spine Ridge & Sharp Voxel-Stepped Tip!
@@ -3888,7 +5150,7 @@ export class Renderer {
       parts.push({ pos: [0.10, 0.075, 0.025], scale: [0.13, 0.15, 0.078], col: [0.22, 0.24, 0.28], rotZ: -0.25, mat: MAT_STONE });
       parts.push({ pos: [0.08, 0.03, 0.045], scale: [0.09, 0.09, 0.056], col: [0.32, 0.35, 0.40], rotZ: 0.18, mat: MAT_STONE });
       parts.push({ pos: [0.045, 0.12, 0.068], scale: [0.038 * spark, 0.038 * spark, 0.038 * spark], col: [1.0, 0.64, 0.14], em: 1.75, mat: MAT_EMISSIVE });
-    } else if (mt === 'bucket' || mt === 'water_bucket' || mt === 'lava_bucket') {
+    } else if (mt === 'bucket' || mt === 'water_bucket' || mt === 'lava_bucket' || mt === 'milk_bucket') {
       parts.push({ pos: [0, -0.06, 0], scale: [0.24, 0.24, 0.24], col: [0.74, 0.79, 0.86], mat: MAT_IRON });
       parts.push({ pos: [0, 0.07, 0], scale: [0.28, 0.055, 0.28], col: [0.86, 0.90, 0.95], mat: MAT_IRON });
       parts.push({ pos: [0, -0.18, 0], scale: [0.20, 0.042, 0.20], col: [0.56, 0.61, 0.68], mat: MAT_DARK_IRON });
@@ -3900,6 +5162,8 @@ export class Renderer {
       } else if (mt === 'lava_bucket') {
         parts.push({ pos: [0, 0.095, 0], scale: [0.23, 0.042, 0.23], col: [1.0, 0.44, 0.06], em: 1.55, mat: MAT_EMISSIVE });
         glows.push({ pos: [0, 0.12, 0.02], size: 0.24, core: [1.0, 0.82, 0.35], outer: [1.0, 0.35, 0.04], intensity: 0.55 });
+      } else if (mt === 'milk_bucket') {
+        parts.push({ pos: [0, 0.096, 0], scale: [0.23, 0.038, 0.23], col: [0.97, 0.97, 0.95], em: 0.10, mat: MAT_FABRIC });
       } else {
         parts.push({ pos: [0, 0.085, 0], scale: [0.22, 0.03, 0.22], col: [0.22, 0.26, 0.32], mat: MAT_DARK_IRON });
       }
@@ -3936,13 +5200,41 @@ export class Renderer {
       parts.push({ pos: [0, 0.04, 0.046], scale: [0.29, 0.056, 0.022], col: [0.96, 0.78, 0.24], em: 0.42, mat: MAT_GOLD });
       parts.push({ pos: [0, 0.04, 0.056], scale: [0.062, 0.078, 0.018], col: [0.76, 0.48, 1.0], em: 0.85, mat: MAT_CRYSTAL });
     } else if (mt === 'shears') {
-      parts.push({ pos: [-0.075, -0.08, 0], scale: [0.078, 0.17, 0.046], col: [0.44, 0.48, 0.54], rotZ: 0.28, mat: MAT_DARK_IRON });
-      parts.push({ pos: [0.075, -0.08, 0], scale: [0.078, 0.17, 0.046], col: [0.44, 0.48, 0.54], rotZ: -0.28, mat: MAT_DARK_IRON });
-      parts.push({ pos: [-0.08, -0.145, 0], scale: [0.092, 0.042, 0.050], col: [0.72, 0.24, 0.20], mat: MAT_FABRIC });
-      parts.push({ pos: [0.08, -0.145, 0], scale: [0.092, 0.042, 0.050], col: [0.72, 0.24, 0.20], mat: MAT_FABRIC });
-      parts.push({ pos: [0, 0.025, 0], scale: [0.052, 0.052, 0.066], col: [0.88, 0.74, 0.30], mat: MAT_GOLD });
-      parts.push({ pos: [-0.042, 0.165, 0.015], scale: [0.062, 0.32, 0.028], col: [0.86, 0.90, 0.96], rotZ: -0.18, mat: MAT_IRON });
-      parts.push({ pos: [0.042, 0.165, -0.015], scale: [0.062, 0.32, 0.028], col: [0.78, 0.82, 0.88], rotZ: 0.18, mat: MAT_IRON });
+      // COMPLETELY REDESIGNED Forged-Steel Medieval Wool/Hedge Shears (ZERO red plastic rings, ZERO z-fighting, animated brass-rivet snip!)
+      const snipPhase = (state.shearsSnipTimer || 0) > 0 ? Math.sin((state.shearsSnipTimer / 0.24) * Math.PI) : 0;
+      const openAng = 0.22 - snipPhase * 0.20; // Opens & snaps crisply shut around central brass rivet!
+      const steelBright = [0.74, 0.79, 0.86];
+      const steelMid = [0.60, 0.66, 0.74];
+      const ironSpine = [0.24, 0.27, 0.32];
+      const forgedDark = [0.20, 0.22, 0.27];
+      const leatherGrip = [0.36, 0.21, 0.12];
+      const leatherStitch = [0.21, 0.12, 0.07];
+      const brass = [0.84, 0.64, 0.20];
+      const pivY = 0.095;
+
+      const addShearHalf = (dir, zOff) => {
+        const a = dir * openAng;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rotPt = (lx, ly) => [lx * ca - ly * sa, pivY + lx * sa + ly * ca, zOff];
+        // Broad curved forged-steel blade + dark forged-iron outer spine + bright honed inner cutting bevel!
+        parts.push({ pos: rotPt(dir * 0.014, 0.105), scale: [0.058, 0.185, 0.018], col: dir > 0 ? steelBright : steelMid, rotZ: a - dir * 0.08, mat: MAT_IRON });
+        parts.push({ pos: rotPt(dir * 0.038, 0.098), scale: [0.022, 0.190, 0.022], col: ironSpine, rotZ: a - dir * 0.08, mat: MAT_DARK_IRON });
+        parts.push({ pos: rotPt(-dir * 0.012, 0.112), scale: [0.013, 0.175, 0.012], col: [0.95, 0.98, 1.00], rotZ: a - dir * 0.08, mat: MAT_IRON });
+        // Gracefully inward-curved shearing blade tip (tapers inward toward cutting axis, never splayed outward!)
+        parts.push({ pos: rotPt(dir * 0.008, 0.210), scale: [0.038, 0.075, 0.016], col: steelBright, rotZ: a - dir * 0.28, mat: MAT_IRON });
+        // Stout curved forged-iron tang + warm stitched dark-leather grip wraps fully framed in viewport (ZERO red plastic loops!)
+        parts.push({ pos: rotPt(-dir * 0.034, -0.072), scale: [0.038, 0.115, 0.026], col: forgedDark, rotZ: a + dir * 0.22, mat: MAT_DARK_IRON });
+        parts.push({ pos: rotPt(-dir * 0.058, -0.145), scale: [0.048, 0.120, 0.034], col: leatherGrip, rotZ: a + dir * 0.10, mat: MAT_FABRIC });
+        parts.push({ pos: rotPt(-dir * 0.059, -0.120), scale: [0.052, 0.018, 0.038], col: leatherStitch, rotZ: a + dir * 0.10, mat: MAT_FABRIC });
+        parts.push({ pos: rotPt(-dir * 0.060, -0.168), scale: [0.052, 0.018, 0.038], col: leatherStitch, rotZ: a + dir * 0.10, mat: MAT_FABRIC });
+        parts.push({ pos: rotPt(-dir * 0.056, -0.205), scale: [0.044, 0.026, 0.032], col: forgedDark, rotZ: a + dir * 0.10, mat: MAT_DARK_IRON });
+      };
+      // Strictly separated Z offsets (+0.015 vs -0.015) guarantee ZERO z-fighting between blades!
+      addShearHalf(+1, +0.015);
+      addShearHalf(-1, -0.015);
+      // Prominent forged brass/bronze central pivot rivet & washer collar
+      parts.push({ pos: [0, pivY, 0], scale: [0.054, 0.054, 0.058], col: brass, mat: MAT_GOLD });
+      parts.push({ pos: [0, pivY, 0], scale: [0.028, 0.028, 0.068], col: [0.58, 0.42, 0.14], mat: MAT_GOLD });
     } else if (mt === 'flat' && def) {
       // Sculpted 3D Layered Voxel Models for Food, Ingots, Gems, Armor, Arrows & Utility (ZERO flat planes or plain cubes!)
       const ic = def.color ? hexToRgb(def.color) : [0.82, 0.80, 0.72];
@@ -4066,7 +5358,7 @@ export class Renderer {
   _renderViewmodel(
     aspect, heldItem, swingProg, walkBob, sky, time,
     offhandItem = null, shieldBlocking = false, crossbowLoaded = false, crossbowCharge = 0, crouchOffset = 0,
-    bowDrawing = false, bowCharge = 0, bowHand = null
+    bowDrawing = false, bowCharge = 0, bowHand = null, extraFx = {}
   ) {
     const gl = this.gl;
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -4204,12 +5496,20 @@ export class Renderer {
 
     const renderHand = (side, item) => {
       const s = side < 0 ? -1 : 1;
+      const handName = s > 0 ? 'main' : 'offhand';
       const itemId = item ? item.id : null;
       const def = itemId != null ? getDef(itemId) : null;
-      const isBowHand = Boolean(bowDrawing && ((s > 0 && bowHand === 'main') || (s < 0 && bowHand === 'offhand')));
+      const isBowHand = Boolean(bowDrawing && bowHand === handName);
+      const isXbowHand = Boolean(extraFx.crossbowDrawing && extraFx.crossbowHand === handName);
+      const isTriHand = Boolean(extraFx.tridentDrawing && extraFx.tridentHand === handName);
+      const itemXbowLoaded = def?.toolType === 'crossbow' ? Boolean(item?.charged || (crossbowLoaded && s > 0)) : false;
       const xform = this.computeViewmodelTransform(itemId, s, {
         swingProg, walkBob, crouchOffset, shieldBlocking, time,
         bowDrawing: isBowHand, bowCharge: isBowHand ? bowCharge : 0, bowHand,
+        crossbowDrawing: isXbowHand, crossbowCharge: isXbowHand ? crossbowCharge : 0, crossbowHand: extraFx.crossbowHand,
+        tridentDrawing: isTriHand, tridentCharge: isTriHand ? (extraFx.tridentCharge || 0) : 0, tridentHand: extraFx.tridentHand,
+        riptideTimer: extraFx.riptideTimer || 0,
+        eating: extraFx.eating || null,
       });
       const { spec, model } = xform;
 
@@ -4229,10 +5529,11 @@ export class Renderer {
 
       const built = this._buildViewmodelParts(item, spec, {
         time,
-        crossbowLoaded: def?.toolType === 'crossbow' ? crossbowLoaded : false,
-        crossbowCharge: def?.toolType === 'crossbow' ? crossbowCharge : 0,
+        crossbowLoaded: itemXbowLoaded,
+        crossbowCharge: isXbowHand ? crossbowCharge : 0,
         bowDrawing: isBowHand,
         bowCharge: isBowHand ? bowCharge : 0,
+        shearsSnipTimer: extraFx.shearsSnipTimer || 0,
       });
       const { parts, glows } = built;
       const isEnch = Boolean(item && (isItemEnchanted(item) || item.id === ITEM.ENCHANTED_BOOK));

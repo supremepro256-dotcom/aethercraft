@@ -16,6 +16,7 @@ const distDir = path.join(root, 'dist');
 const jsFiles = [
   'constants.js',
   'noise.js',
+  'villagers.js',
   'textures.js',
   'biomes.js',
   'structures.js',

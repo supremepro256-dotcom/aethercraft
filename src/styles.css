@@ -298,26 +298,26 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  max-width: calc(50vw - 24px);
+  gap: 5px;
+  max-width: calc(50vw - 172px);
 }
 
 .hud-top-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .hud-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 11px;
+  gap: 6px;
+  padding: 5px 9px;
   border-radius: 8px;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: rgba(244, 246, 250, 0.92);
   pointer-events: auto;
 }
@@ -1932,4 +1932,589 @@ html, body {
 @media (max-width: 720px) {
   .dev-grid { grid-template-columns: 1fr; }
 }
+
+/* ==================== DIFFICULTY MODE (NORMAL / HARD ONLY) ==================== */
+.title-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.diff-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  gap: 6px;
+}
+.diff-pill .diff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.diff-pill.normal {
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #cbd5e1;
+}
+.diff-pill.normal .diff-dot {
+  background: #94a3b8;
+  box-shadow: 0 0 6px rgba(148, 163, 184, 0.6);
+}
+.diff-pill.hard {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: rgba(127, 29, 29, 0.48);
+  color: #fecaca;
+}
+.diff-pill.hard .diff-dot {
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.9);
+}
+.seg-btn.hard-btn.active {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.75), rgba(153, 27, 27, 0.85));
+  border-color: rgba(252, 165, 165, 0.75);
+  color: #fff;
+}
+
+/* ==================== ABSORPTION, POISON, HUNGER & CHARGE BARS ==================== */
+#hp-track .bar-outer {
+  position: relative;
+  overflow: hidden;
+}
+.bar-fill.hp.poisoned {
+  background: linear-gradient(90deg, #65a30d, #a3e635) !important;
+  box-shadow: 0 0 10px rgba(163, 230, 53, 0.55);
+}
+.bar-fill.abs {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.82), rgba(253, 224, 71, 0.95));
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.75);
+  pointer-events: none;
+  z-index: 2;
+  transition: width 0.16s ease;
+}
+@keyframes hungerShake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1px); }
+  50% { transform: translate(2px, -1px); }
+  75% { transform: translate(-1px, -1px); }
+}
+@keyframes hungerPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.45) drop-shadow(0 0 8px rgba(251, 191, 36, 0.7)); }
+}
+#food-track.starving {
+  animation: hungerShake 0.28s infinite;
+}
+#food-track.starving .bar-outer {
+  border-color: rgba(239, 68, 68, 0.85);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.45);
+}
+#food-track.low-hunger {
+  animation: hungerPulse 0.95s infinite;
+}
+#food-track.ate-pulse {
+  animation: hungerPulse 0.35s 2;
+}
+
+#bow-charge-wrap.crossbow #bow-charge-fill {
+  background: linear-gradient(0deg, #f59e0b, #fde047);
+}
+#bow-charge-wrap.crossbow.crit #bow-charge-fill {
+  background: linear-gradient(0deg, #22c55e, #86efac);
+  box-shadow: 0 0 10px rgba(134, 239, 172, 0.85);
+}
+#bow-charge-wrap.trident #bow-charge-fill {
+  background: linear-gradient(0deg, #0d9488, #5eead4);
+  box-shadow: 0 0 10px rgba(94, 234, 212, 0.75);
+}
+#bow-charge-wrap.eating #bow-charge-fill {
+  background: linear-gradient(0deg, #eab308, #fef08a);
+}
+
+/* ==================== CONTEXT PROMPT ICONS & SWATCHES ==================== */
+#context-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#context-prompt .ctx-icon {
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+#context-prompt .ctx-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+/* ==================== TOTEM OF UNDYING & ELDER GUARDIAN OVERLAYS ==================== */
+@keyframes totemPopSpin {
+  0% { transform: translate(-50%, -50%) scale(0.55) rotate(-35deg); opacity: 0.95; }
+  22% { transform: translate(-50%, -50%) scale(1.24) rotate(12deg); opacity: 1; }
+  78% { transform: translate(-50%, -50%) scale(1.0) rotate(360deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.42) rotate(390deg); opacity: 0; }
+}
+#totem-popup {
+  position: fixed;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#totem-popup.active {
+  animation: totemPopSpin 2.0s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+#totem-popup .totem-halo {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(253, 224, 71, 0.55) 0%, rgba(52, 211, 153, 0.28) 45%, rgba(0, 0, 0, 0) 72%);
+}
+#totem-popup img {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 22px rgba(250, 204, 21, 0.95));
+}
+
+@keyframes elderCurseSweep {
+  0% { opacity: 0; transform: translate(-50%, -44%) scale(0.65); }
+  18% { opacity: 0.78; transform: translate(-50%, -50%) scale(1.08); }
+  70% { opacity: 0.52; transform: translate(-50%, -52%) scale(1.22); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(1.38); }
+}
+#elder-curse-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 64;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+#elder-curse-overlay.active {
+  animation: elderCurseSweep 2.6s ease-out forwards;
+}
+.elder-ghost-face {
+  width: 210px;
+  height: 175px;
+  border-radius: 20px;
+  background: radial-gradient(circle at 50% 48%, rgba(226, 232, 240, 0.72), rgba(148, 163, 184, 0.32) 60%, rgba(71, 85, 105, 0.08));
+  border: 3px solid rgba(196, 181, 253, 0.55);
+  box-shadow: 0 0 46px rgba(139, 92, 246, 0.52), inset 0 0 28px rgba(45, 212, 191, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.elder-ghost-eye {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ef4444 0%, #991b1b 42%, #f8fafc 58%, #cbd5e1 100%);
+  border: 4px solid rgba(71, 85, 105, 0.75);
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.85);
+}
+.elder-curse-label {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #e9d5ff;
+  text-shadow: 0 2px 14px rgba(88, 28, 135, 0.95);
+}
+
+/* ==================== SMELTING STATIONS (FURNACE / BLAST / SMOKER) ==================== */
+.station-hint-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #dbeafe;
+}
+.station-hint-badge.blast_furnace {
+  border-color: rgba(251, 146, 60, 0.55);
+  background: rgba(234, 88, 12, 0.22);
+  color: #fed7aa;
+}
+.station-hint-badge.smoker {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(161, 98, 7, 0.24);
+  color: #fef08a;
+}
+.station-warn-banner {
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: rgba(185, 28, 28, 0.26);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-size: 12px;
+  font-weight: 600;
+}
+.flame-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.flame-icon {
+  font-size: 15px;
+  filter: grayscale(1) opacity(0.32);
+  transition: filter 0.2s;
+}
+.flame-icon.lit {
+  filter: none;
+  text-shadow: 0 0 10px rgba(251, 146, 60, 0.9);
+}
+
+/* ==================== REPAIRED ENCHANTING TABLE & 35-ENCHANT CODEX ==================== */
+.shelf-power-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+.enchant-table-layout {
+  display: grid;
+  grid-template-columns: 205px 1fr;
+  gap: 14px;
+}
+.enchant-inputs-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(10, 14, 24, 0.62);
+  border: 1px solid rgba(192, 132, 252, 0.28);
+}
+.enchant-slot-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.enchant-offers-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(10, 14, 24, 0.62);
+  border: 1px solid rgba(192, 132, 252, 0.28);
+}
+.enchant-offers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.enchant-offer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+}
+.enchant-offer-row:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+.enchant-offer-row.ready {
+  border-color: rgba(192, 132, 252, 0.58);
+  background: linear-gradient(135deg, rgba(107, 33, 168, 0.34), rgba(30, 41, 59, 0.65));
+}
+.enchant-offer-row.ready:hover {
+  border-color: #d8b4fe;
+  box-shadow: 0 0 14px rgba(192, 132, 252, 0.35);
+}
+.offer-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.offer-slot-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.25);
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  color: #bfdbfe;
+  font-weight: 800;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.offer-clue {
+  font-weight: 700;
+  font-size: 13px;
+  color: #f3e8ff;
+}
+.offer-cost {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.85);
+}
+.offer-req-badge {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(127, 29, 29, 0.45);
+  color: #fca5a5;
+}
+.offer-req-badge.met {
+  background: rgba(22, 101, 52, 0.52);
+  color: #a7f96e;
+}
+.enchant-empty-note {
+  padding: 16px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(214, 224, 240, 0.78);
+  text-align: center;
+}
+.codex-tag {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.codex-tag.treasure {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+.codex-tag.anvil {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+}
+@media (max-width: 720px) {
+  .enchant-table-layout { grid-template-columns: 1fr; }
+}
+
+/* ==================== BRAND-NEW FORGED IRON ANVIL MODAL ==================== */
+.anvil-stage-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #e2e8f0;
+}
+.anvil-stage-badge.chipped { border-color: rgba(250, 204, 21, 0.6); color: #fef08a; }
+.anvil-stage-badge.damaged { border-color: rgba(248, 113, 113, 0.65); color: #fecaca; }
+.anvil-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(12, 16, 26, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.anvil-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.anvil-slots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.anvil-slot-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.anvil-op-sym {
+  font-size: 24px;
+  font-weight: 900;
+  color: rgba(226, 232, 240, 0.72);
+  margin-top: 16px;
+}
+.anvil-op-sym.blocked {
+  color: #f87171;
+}
+.slot.anvil-ready {
+  border-color: #62d68a !important;
+  box-shadow: 0 0 14px rgba(98, 214, 138, 0.42);
+  cursor: pointer;
+}
+.anvil-cost-pill {
+  text-align: center;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 8px;
+}
+.anvil-cost-pill.ok {
+  background: rgba(22, 101, 52, 0.42);
+  border: 1px solid rgba(134, 239, 76, 0.55);
+  color: #a7f96e;
+}
+.anvil-cost-pill.need-xp {
+  background: rgba(161, 98, 7, 0.35);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde047;
+}
+.anvil-cost-pill.too-expensive {
+  background: rgba(153, 27, 27, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fca5a5;
+}
+.anvil-reject-banner {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(185, 28, 28, 0.28);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+.anvil-hint {
+  text-align: center;
+  font-size: 11.5px;
+  color: rgba(203, 213, 225, 0.72);
+}
+
+/* ==================== 13-PROFESSION VILLAGER TRADING & REPUTATION ==================== */
+.villager-tier-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+.trade-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.villager-xp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 210px;
+}
+.villager-xp-track {
+  width: 210px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.villager-xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.2s;
+}
+.trade-rep-banner {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.trade-rep-banner.hostile {
+  background: rgba(185, 28, 28, 0.34);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+.trade-rep-banner.warn {
+  background: rgba(161, 98, 7, 0.28);
+  border: 1px solid rgba(250, 204, 21, 0.52);
+  color: #fef08a;
+}
+.trade-rep-banner.friendly {
+  background: rgba(22, 101, 52, 0.32);
+  border: 1px solid rgba(74, 222, 128, 0.52);
+  color: #bbf7d0;
+}
+.trade-tier-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+.price-old {
+  color: rgba(148, 163, 184, 0.85);
+  text-decoration: line-through;
+  margin-right: 3px;
+}
+.price-inflated {
+  color: #f87171;
+  font-weight: 800;
+}
+.price-discount {
+  color: #4ade80;
+  font-weight: 800;
+}
+.trade-soldout-x {
+  color: #ef4444;
+  font-weight: 900;
+}
+.trade-stock-tag {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  color: rgba(203, 213, 225, 0.72);
+}
+.trade-stock-tag.empty {
+  color: #f87171;
+  font-weight: 800;
+}
+.trade-row.sold-out {
+  opacity: 0.62;
+}
+.trade-ench-tag {
+  font-size: 10.5px;
+  color: #d8b4fe;
+  font-weight: 700;
+  margin-left: 4px;
+}
+.trade-item.ench-out {
+  color: #f3e8ff;
+}
+
 

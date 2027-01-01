@@ -194,11 +194,12 @@ const BLEND_WEIGHT_SUM = BLEND_KERNEL.reduce((s, k) => s + k[2], 0);
 const CACHE_SIZE = 32768;
 const CACHE_MASK = CACHE_SIZE - 1;
 
-// Balanced medium-large biome scale (~260-380 blocks across, ~3-5 distinct regions per major biome across 2048m map;
-// Sakura Grove remains ~1.3x generously spacious without monopolizing the map!)
-const CLIMATE_FREQ = 0.00084;
-const SAKURA_FREQ = 0.00064;
-const MACRO_CONT_FREQ = 0.00108;
+// Balanced medium-scale biome wavelengths (~200-340 blocks across, ~3-5 distinct well-spaced regions per biome across 2048m map)
+const CLIMATE_FREQ = 0.00148;
+const SAKURA_FREQ = 0.00118;
+const VOLCANIC_FREQ = 0.00172;
+const DESERT_FREQ = 0.00176;
+const MACRO_CONT_FREQ = 0.00126;
 const MACRO_RIDGE_FREQ = 0.00245;
 const MACRO_EROSION_FREQ = 0.00215;
 
@@ -209,10 +210,12 @@ export class TerrainSampler {
     this.nCont = new Noise(seed ^ 0x1a2b3c4d);
     this.nErosion = new Noise(seed ^ 0x5e6f7a8b);
     this.nRidge = new Noise(seed ^ 0x2c3d4e5f);
-    // Balanced climate noises (~240-360m biome regions repeating ~3-4x across map)
+    // Balanced climate noises with independent Desert, Volcanic & Sakura regional fields
     this.nTemp = new Noise(seed ^ 0x6b7c8d9e);
     this.nHumid = new Noise(seed ^ 0x4f3e2d1c);
     this.nSakura = new Noise(seed ^ 0x3b8e9a41);
+    this.nVolcanic = new Noise(seed ^ 0x51a7c3d9);
+    this.nDesert = new Noise(seed ^ 0x29e4b713);
     // Secondary DetailNoise layer (breaks biome repetition: groves, glades, boulders, ponds, wildflowers)
     this.nDetail = new Noise(seed ^ 0x77aa55cc);
     this.nBiomeVar = new Noise(seed ^ 0x5c91e237);
@@ -227,43 +230,55 @@ export class TerrainSampler {
 
   _classifyClimate(wx, wz) {
     const distOrigin = Math.hypot(wx, wz);
-    const spawnBlend = Math.min(1, Math.max(0, (distOrigin - 42) / 86));
+    const spawnBlend = Math.min(1, Math.max(0, (distOrigin - 48) / 88));
 
-    const tempRaw = this.nTemp.fbm2D(wx * CLIMATE_FREQ, wz * CLIMATE_FREQ, 3);
-    const humidRaw = this.nHumid.fbm2D(wx * CLIMATE_FREQ + 31.4, wz * CLIMATE_FREQ - 17.2, 3);
+    // Gentle low-frequency domain warp for natural curving coastlines & biome borders without giant central blobs
+    const warpX = this.nDetail.fbm2D(wx * 0.0012 + 13.7, wz * 0.0012 - 21.3, 2) * 80;
+    const warpZ = this.nBiomeVar.fbm2D(wx * 0.0012 - 29.1, wz * 0.0012 + 17.9, 2) * 80;
+    const sx = wx + warpX;
+    const sz = wz + warpZ;
+
+    const tempRaw = this.nTemp.fbm2D(sx * CLIMATE_FREQ, sz * CLIMATE_FREQ, 3);
+    const humidRaw = this.nHumid.fbm2D(sx * CLIMATE_FREQ + 31.4, sz * CLIMATE_FREQ - 17.2, 3);
     const contRaw = this.nCont.fbm2D(wx * MACRO_CONT_FREQ, wz * MACRO_CONT_FREQ, 4);
-    const sakuraRaw = this.nSakura.fbm2D(wx * SAKURA_FREQ - 19.4, wz * SAKURA_FREQ + 23.8, 3);
+    const sakuraRaw = this.nSakura.fbm2D(sx * SAKURA_FREQ - 19.4, sz * SAKURA_FREQ + 23.8, 3);
+    const volcanicRaw = this.nVolcanic.fbm2D(sx * VOLCANIC_FREQ + 47.2, sz * VOLCANIC_FREQ - 38.6, 3);
+    const desertRaw = this.nDesert.fbm2D(sx * DESERT_FREQ - 52.8, sz * DESERT_FREQ + 19.1, 3);
     const ridgeRaw = this.nRidge.ridged2D(wx * MACRO_RIDGE_FREQ, wz * MACRO_RIDGE_FREQ, 3);
 
-    const temp = tempRaw * spawnBlend + 0.06 * (1 - spawnBlend);
-    const humid = humidRaw * spawnBlend + 0.03 * (1 - spawnBlend);
-    const cont = contRaw * spawnBlend + 0.24 * (1 - spawnBlend);
-    const sakuraField = sakuraRaw * spawnBlend - 0.14 * (1 - spawnBlend);
+    const temp = tempRaw * spawnBlend + 0.04 * (1 - spawnBlend);
+    const humid = humidRaw * spawnBlend + 0.04 * (1 - spawnBlend);
+    const cont = contRaw * spawnBlend + 0.26 * (1 - spawnBlend);
+    const sakuraField = sakuraRaw * spawnBlend - 0.16 * (1 - spawnBlend);
+    const volcanicField = volcanicRaw * spawnBlend - 0.22 * (1 - spawnBlend);
+    const desertField = desertRaw * spawnBlend - 0.22 * (1 - spawnBlend);
     const ridgeBlend = Math.min(1, Math.max(0, (distOrigin - 28) / 64));
     const ridge = ridgeRaw * ridgeBlend + 0.28 * (1 - ridgeBlend);
 
-    // Partition climate + macro continentalness into all 9 biomes with a generously ~1.3x spacious Sakura Grove!
+    // Balanced partition across all 9 biomes:
+    // - Deep Ocean / Lagoon basins cleanly open for Ocean Monuments
+    // - Desert & Volcanic each scatter independently into ~3-5 medium-sized well-spaced regions (zero central super-blob!)
     let biomeId = BIOME.HIGHLANDS;
-    if (cont < -0.22) {
+    if (cont < -0.16) {
       biomeId = BIOME.LAGOON;
-    } else if (temp > 0.18 && humid < -0.08 && ridge > 0.50) {
+    } else if (volcanicField > 0.20 && cont > -0.04 && desertField < 0.18) {
       biomeId = BIOME.VOLCANIC;
-    } else if (temp > 0.14 && humid < -0.04) {
+    } else if (desertField > 0.19 && humid < 0.20 && cont > -0.08) {
       biomeId = BIOME.DESERT;
-    } else if (temp > 0.10 && humid >= -0.04 && humid < 0.085) {
+    } else if (temp > 0.15 && humid < 0.06) {
       biomeId = BIOME.SAVANNA;
-    } else if (humid > 0.13 && temp >= -0.13 && temp <= 0.11 && cont < 0.16) {
+    } else if (humid > 0.15 && temp >= -0.14 && temp <= 0.14 && cont < 0.22) {
       biomeId = BIOME.SWAMP;
-    } else if (temp < -0.16 || (ridge > 0.72 && cont > 0.22)) {
+    } else if (temp < -0.17 || (ridge > 0.75 && cont > 0.24)) {
       biomeId = BIOME.ALPINE;
     } else if (
-      (sakuraField > 0.075 && temp > -0.15 && temp < 0.22) ||
-      (humid > 0.14 && temp > -0.06 && temp < 0.22)
+      (sakuraField > 0.15 && temp > -0.16 && temp < 0.24) ||
+      (humid > 0.19 && temp > -0.04 && temp < 0.22)
     ) {
       biomeId = BIOME.SAKURA;
-    } else if (temp < 0.02 && humid > -0.04) {
+    } else if (temp < 0.04 && humid > -0.06) {
       biomeId = BIOME.AUTUMN;
-    } else if (temp > 0.14 && humid >= 0.085) {
+    } else if (temp > 0.16 && humid >= 0.10) {
       biomeId = BIOME.LAGOON;
     }
 
@@ -291,8 +306,9 @@ export class TerrainSampler {
     const cont = this.nCont.fbm2D(wx * MACRO_CONT_FREQ, wz * MACRO_CONT_FREQ, 2);
     const riverNoise = Math.abs(this.nErosion.fbm2D(wx * MACRO_EROSION_FREQ + 9.1, wz * MACRO_EROSION_FREQ - 4.7, 2));
     const isRiver = biomeId !== BIOME.SWAMP && biomeId !== BIOME.LAGOON && riverNoise < 0.022;
-    const isOcean = (biomeId === BIOME.LAGOON && cont < -0.18) || isRiver;
-    return { biomeId, info: BIOME_INFO[biomeId], isOcean, isRiver };
+    const isDeepOcean = biomeId === BIOME.LAGOON && cont < -0.19;
+    const isOcean = (biomeId === BIOME.LAGOON && cont < -0.14) || isRiver;
+    return { biomeId, info: BIOME_INFO[biomeId], isOcean, isDeepOcean, isRiver };
   }
 
   sampleColumn(wx, wz) {
@@ -315,6 +331,7 @@ export class TerrainSampler {
     let wDesert = 0;
     let wSwamp = 0;
     let wSavanna = 0;
+    let wLagoon = 0;
 
     for (let i = 0; i < BLEND_KERNEL.length; i++) {
       const k = BLEND_KERNEL[i];
@@ -328,6 +345,7 @@ export class TerrainSampler {
       if (bid === BIOME.DESERT) wDesert += w;
       else if (bid === BIOME.SWAMP) wSwamp += w;
       else if (bid === BIOME.SAVANNA) wSavanna += w;
+      else if (bid === BIOME.LAGOON) wLagoon += w;
     }
     const invW = 1 / BLEND_WEIGHT_SUM;
     baseH *= invW;
@@ -337,9 +355,18 @@ export class TerrainSampler {
     wDesert *= invW;
     wSwamp *= invW;
     wSavanna *= invW;
+    wLagoon *= invW;
 
     const mtnFactor = Math.max(0, ridge - 0.42) * 1.45;
     let h = baseH + cont * ampH + micro * roughH + mtnFactor * mtnGain;
+
+    // Carve authentic Deep Ocean basins (y = 9..13, ~19-23 blocks deep below SEA_LEVEL=32) for submerged Ocean Monuments!
+    if (wLagoon > 0.25 && cont < -0.17) {
+      const deepT = Math.min(1, (-0.17 - cont) / 0.14);
+      const deepSmooth = deepT * deepT * (3 - 2 * deepT) * Math.min(1, (wLagoon - 0.25) / 0.45);
+      const seabedY = 9.0 + (micro * 0.5 + 0.5) * 3.0;
+      h = h * (1 - deepSmooth) + seabedY * deepSmooth;
+    }
 
     let isOasis = false;
     let isOasisRim = false;

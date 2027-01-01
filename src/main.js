@@ -2,7 +2,7 @@
 // AETHERCRAFT — Main Game Orchestrator, Chunk Streaming, Input & Persistence
 // ============================================================================
 
-import { B, MAT, CHUNK_SIZE, SEA_LEVEL, BLOCKS } from './constants.js';
+import { B, MAT, CHUNK_SIZE, SEA_LEVEL, BLOCKS, DIFFICULTY } from './constants.js';
 import { stringToSeed } from './noise.js';
 import { TextureAtlas } from './textures.js';
 import { World, chunkKey } from './world.js';
@@ -11,6 +11,7 @@ import { Inventory, tickFurnaces } from './crafting.js';
 import { SoundEngine } from './audio.js';
 import { Player } from './player.js';
 import { UIManager } from './ui.js';
+import { decayVillagerReputation, restockVillagerOffers } from './villagers.js';
 
 const SAVE_KEY = 'aethercraft_save_v5';
 const LEGACY_SAVE_KEY = 'aethercraft_save_v1';
@@ -173,9 +174,15 @@ export class AethercraftGame {
     this.inventory = new Inventory(false);
     this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
 
+    // Strict 2-option Difficulty Mode (Normal / Hard ONLY) — ALWAYS defaults to Normal on fresh launch/reload!
+    this.difficulty = DIFFICULTY.NORMAL;
+    this.player.setDifficulty(DIFFICULTY.NORMAL);
+
     this.onTitleScreen = true;
     this.thirdPerson = false;
     this.timeOfDay = 0.37; // Golden morning sunlight right on start!
+    this.dayCount = 0;
+    this._villagerRestockTimer = 0;
     this.dayCycleEnabled = true;
     this.elapsedTime = 0;
     this.fps = 60;
@@ -211,6 +218,18 @@ export class AethercraftGame {
 
     this._lastFrame = performance.now();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  setDifficulty(mode, announce = false) {
+    const next = mode === DIFFICULTY.HARD ? DIFFICULTY.HARD : DIFFICULTY.NORMAL;
+    this.difficulty = next;
+    if (this.player) this.player.setDifficulty(next);
+    if (this.world) this.world.difficulty = next;
+    if (this.ui) {
+      this.ui.syncDifficultyUI?.();
+      if (announce) this.ui.showToast(`Difficulty set to ${next === DIFFICULTY.HARD ? 'Hard' : 'Normal'}`);
+    }
+    return next;
   }
 
   async _refreshSavedMetaAsync() {
@@ -396,7 +415,7 @@ export class AethercraftGame {
     this.renderer.entities = [];
   }
 
-  startNewWorld(seedStr, creative, quality, spawnOverride = null) {
+  startNewWorld(seedStr, creative, quality, spawnOverride = null, difficultyOverride = null) {
     // Request Fullscreen immediately inside the synchronous click/Enter user gesture on BOTH PC and Mobile!
     this.requestFullscreenMode();
     this.audio.unlock();
@@ -409,6 +428,9 @@ export class AethercraftGame {
     this.inventory = new Inventory(creative);
     this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
     this.player.creative = creative;
+    // Strict 2-option Difficulty: always default to Normal on new world creation unless user explicitly toggled on Title!
+    const startDiff = difficultyOverride === DIFFICULTY.HARD ? DIFFICULTY.HARD : (difficultyOverride === DIFFICULTY.NORMAL ? DIFFICULTY.NORMAL : DIFFICULTY.NORMAL);
+    this.setDifficulty(startDiff, false);
     const sp = spawnOverride || this._pendingSpawn;
     if (sp) {
       this.player.teleportTo(sp.x, sp.y, sp.z);
@@ -422,6 +444,7 @@ export class AethercraftGame {
     this.ui.lastBiomeId = -1;
     this.ui.hideTitle();
     this.ui.refreshHotbar();
+    this.ui.syncDifficultyUI?.();
     this.ui.syncTouchControlsVisibility();
     if (!this.isMobile) {
       this.requestPointerLock();
@@ -447,8 +470,8 @@ export class AethercraftGame {
       this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
       if (!creative) {
         this.ui.showToast(this.touchControlsEnabled
-          ? 'Drag to Look · Tap Mob / HIT Attack · Explore Cherry Trees & Mineshaft Libraries!'
-          : 'LMB Break / Hit · RMB Place / Shoot / Enchant · X Off-Hand · C Shield · V / F5 3rd-Person');
+          ? 'Drag to Look · Tap Mob / HIT Attack · Explore Villages, Pyramids & Ocean Monuments!'
+          : 'LMB Break / Hit · RMB Place / Hold Eat / Shoot · Q Drop · X Off-Hand · V 3rd-Person');
       }
     }, 500);
   }
@@ -464,9 +487,22 @@ export class AethercraftGame {
     // Allow sleeping when dusk/night/early-dawn (timeOfDay > 0.70 or < 0.28)
     if (this.timeOfDay > 0.70 || this.timeOfDay < 0.28) {
       this.timeOfDay = 0.32;
+      this._onNewInGameDay();
       return true;
     }
     return false;
+  }
+
+  _onNewInGameDay() {
+    this.dayCount++;
+    const ents = this.renderer?.entities || [];
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (e && e.kind === 'villager') {
+        decayVillagerReputation(e, 1);
+        restockVillagerOffers(e, this.dayCount);
+      }
+    }
   }
 
   hasSavedWorld() {
@@ -531,6 +567,8 @@ export class AethercraftGame {
     this.inventory.deserialize(data.inv);
     this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
     this.player.deserialize(data.player);
+    // ALWAYS reset Difficulty to Normal on load/reload (never stickily persist Hard across launches!)
+    this.setDifficulty(DIFFICULTY.NORMAL, false);
     this.thirdPerson = Boolean(this.player.thirdPerson);
     this._wirePlayerCallbacks();
     this._primeSpawnChunks(3);
@@ -540,6 +578,7 @@ export class AethercraftGame {
     this.ui.closeModal();
     this.ui.hideTitle();
     this.ui.refreshHotbar();
+    this.ui.syncDifficultyUI?.();
     this.ui.syncTouchControlsVisibility();
     this.ui.showToast('World Restored!');
     if (!this.isMobile) {
@@ -838,8 +877,16 @@ export class AethercraftGame {
       if (e.code.startsWith('Digit') || (k >= '1' && k <= '9')) {
         const idx = (k >= '1' && k <= '9') ? (parseInt(k, 10) - 1) : (parseInt(e.code.slice(5), 10) - 1);
         if (idx >= 0 && idx <= 8) {
-          this.player.cancelBowDraw();
+          this.player.cancelActiveHoldActions();
           this.inventory.selected = idx;
+          this.ui.refreshHotbar();
+        }
+      }
+
+      // Q = Toss / Drop 1 held item (Shift/Ctrl+Q drops full stack) physically into world!
+      if ((e.code === 'KeyQ' || k === 'q') && !e.repeat) {
+        this.player.cancelActiveHoldActions();
+        if (this.player.dropHeldItem(Boolean(e.ctrlKey || e.shiftKey))) {
           this.ui.refreshHotbar();
         }
       }
@@ -867,22 +914,17 @@ export class AethercraftGame {
         this._lastSpaceTap = now;
       }
 
-      // X = Swap Main Hand & Dedicated Off-Hand Slot (cancels active bow draw cleanly!)
+      // X = Swap Main Hand & Dedicated Off-Hand Slot (cancels active hold actions cleanly!)
       if ((e.code === 'KeyX' || k === 'x') && !e.repeat) {
-        this.player.cancelBowDraw();
+        this.player.cancelActiveHoldActions();
         this.inventory.swapMainAndOffhand();
         this.ui.refreshHotbar();
         this.ui.showToast('Swapped Main Hand & Off-Hand Slot');
       }
 
-      // R = Place / Interact / Hold-to-Draw Bow keyboard shortcut
+      // R = Place / Interact / Hold-to-Eat / Hold-to-Charge Bow, Crossbow & Trident
       if ((e.code === 'KeyR' || k === 'r') && !e.repeat) {
-        const bowHand = this.player.shouldStartBowDraw();
-        if (bowHand) {
-          this.player.startBowDraw((m) => this.ui.showToast(m), bowHand);
-        } else {
-          this._triggerPrimaryUse();
-        }
+        this._startSecondaryHold();
       }
       // V / F5 = Cycle Camera Perspective (1st Person -> 3rd Person Back -> 3rd Person Front!)
       if ((e.code === 'KeyV' || k === 'v' || e.code === 'F5') && !e.repeat) {
@@ -909,9 +951,8 @@ export class AethercraftGame {
       if (e.code === 'KeyW') {
         this.input.sprintActive = false;
       }
-      if ((e.code === 'KeyR' || k === 'r') && this.player.bowDrawing) {
-        this.player.releaseBowDraw((m) => this.ui.showToast(m));
-        this.ui.refreshHotbar();
+      if (e.code === 'KeyR' || k === 'r') {
+        this._endSecondaryHold();
       }
     });
 
@@ -922,13 +963,13 @@ export class AethercraftGame {
       this.input.blocking = false;
       this.input.dragging = false;
       this.input.sprintActive = false;
-      this.player?.cancelBowDraw?.();
+      this.player?.cancelActiveHoldActions?.();
     });
 
     // Mouse Wheel cycles hotbar
     window.addEventListener('wheel', (e) => {
       if (this.onTitleScreen || this.ui.activeModal) return;
-      this.player.cancelBowDraw();
+      this.player.cancelActiveHoldActions();
       const dir = e.deltaY > 0 ? 1 : -1;
       this.inventory.selected = (this.inventory.selected + dir + 9) % 9;
       this.ui.refreshHotbar();
@@ -974,19 +1015,13 @@ export class AethercraftGame {
         this.input.mouseDownX = this.input.lastMouseX = e.clientX;
         this.input.mouseDownY = this.input.lastMouseY = e.clientY;
       } else if (e.button === 2) {
-        const bowHand = this.player.shouldStartBowDraw();
-        if (bowHand) {
-          this.player.startBowDraw((m) => this.ui.showToast(m), bowHand);
-        } else {
-          if (this.inventory.hasShieldEquipped()) this.input.blocking = true;
-          this._triggerPrimaryUse();
-        }
+        this._startSecondaryHold();
       } else if (e.button === 1) {
         // Middle-click Pick Block!
         e.preventDefault();
         const hit = this.player.targetHit;
         if (hit && BLOCKS[hit.id]) {
-          this.player.cancelBowDraw();
+          this.player.cancelActiveHoldActions();
           const existing = this.inventory.slots.findIndex((s) => s && s.id === hit.id);
           if (existing >= 0 && existing < 9) {
             this.inventory.selected = existing;
@@ -1003,11 +1038,7 @@ export class AethercraftGame {
         this.input.mining = false;
         this.input.dragging = false;
       } else if (e.button === 2) {
-        this.input.blocking = false;
-        if (this.player?.bowDrawing) {
-          this.player.releaseBowDraw((m) => this.ui.showToast(m));
-          this.ui.refreshHotbar();
-        }
+        this._endSecondaryHold();
       }
     });
 
@@ -1100,6 +1131,60 @@ export class AethercraftGame {
     window.addEventListener('beforeunload', () => this._saveWorldSyncBeforeUnload());
   }
 
+  _startSecondaryHold() {
+    // 1. Prioritize interactive blocks/entities (Villagers, Sheep+Shears, Cow+Bucket, Stations, Beds, Redstone, Doors)
+    if (this.player.hasInteractiveTarget()) {
+      this._triggerPrimaryUse();
+      return;
+    }
+    // 2. Smooth Hold-to-Draw Bow
+    const bowHand = this.player.shouldStartBowDraw();
+    if (bowHand) {
+      this.player.startBowDraw((m) => this.ui.showToast(m), bowHand);
+      return;
+    }
+    // 3. Smooth Hold-to-Charge Heavy Crossbow (or instant fire if already charged!)
+    const cbHand = this.player.shouldStartCrossbowAction();
+    if (cbHand) {
+      this.player.startCrossbowAction((m) => this.ui.showToast(m), cbHand);
+      this.ui.refreshHotbar();
+      return;
+    }
+    // 4. Smooth Hold-to-Throw Trident (or Riptide water/rain lunge!)
+    const trHand = this.player.shouldStartTridentDraw();
+    if (trHand) {
+      this.player.startTridentDraw(trHand);
+      return;
+    }
+    // 5. Hold-to-Eat / Drink (Foods, Potions, Milk Bucket — single tap NEVER consumes!)
+    const eatHand = this.player.shouldStartEating();
+    if (eatHand) {
+      this.player.startEating(eatHand);
+      return;
+    }
+    // 6. Shield Block + Primary Use / Place / Fishing Rod
+    if (this.inventory.hasShieldEquipped()) this.input.blocking = true;
+    this._triggerPrimaryUse();
+  }
+
+  _endSecondaryHold() {
+    this.input.blocking = false;
+    if (this.player?.bowDrawing) {
+      this.player.releaseBowDraw((m) => this.ui.showToast(m));
+      this.ui.refreshHotbar();
+    }
+    if (this.player?.crossbowDrawing) {
+      this.player.releaseCrossbowDraw();
+    }
+    if (this.player?.tridentDrawing) {
+      this.player.releaseTridentDraw((m) => this.ui.showToast(m));
+      this.ui.refreshHotbar();
+    }
+    if (this.player?.eating) {
+      this.player.cancelEating();
+    }
+  }
+
   _triggerPrimaryUse() {
     this.player.usePrimaryAction(
       () => this.ui.openModal('workbench'),
@@ -1108,8 +1193,9 @@ export class AethercraftGame {
       (msg) => this.ui.showToast(msg),
       (atStation) => this.ui.openBrewingModal(atStation),
       (villager) => this.ui.openTradeModal(villager),
-      () => this.ui.openEnchantModal(true),
-      () => this._sleepUntilDawn()
+      (key) => this.ui.openEnchantModal(true, key),
+      () => this._sleepUntilDawn(),
+      (key) => this.ui.openAnvilModal(key)
     );
     this.ui.refreshHotbar();
   }
@@ -1171,16 +1257,27 @@ export class AethercraftGame {
     if (rawDt > 0.001) this.fps = this.fps * 0.90 + (1 / rawDt) * 0.10;
     this.elapsedTime += dt;
 
-    // Day/Night clock (1 full 24h cycle ~ 10 minutes real-time)
+    // Day/Night clock (1 full 24h cycle ~ 10 minutes real-time) + automatic Villager daily restock & rep decay!
     if (this.dayCycleEnabled && !this.onTitleScreen && !this.ui.activeModal) {
+      const prevTod = this.timeOfDay;
       this.timeOfDay = (this.timeOfDay + dt / 600) % 1.0;
+      if (this.timeOfDay < prevTod) {
+        this._onNewInGameDay();
+      }
+      this._villagerRestockTimer += dt;
+      if (this._villagerRestockTimer >= 240) {
+        this._villagerRestockTimer = 0;
+        const ents = this.renderer?.entities || [];
+        for (let i = 0; i < ents.length; i++) {
+          if (ents[i] && ents[i].kind === 'villager') restockVillagerOffers(ents[i], this.dayCount);
+        }
+      }
     }
 
     // Stream chunks around camera
     this._streamChunks();
 
     if (this.onTitleScreen) {
-      // Cinematic sweeping AAA console title orbit camera over the Frontier Village, farms & sunlit valley!
       const ang = this.elapsedTime * 0.11 + 3.65;
       const orbitR = 30;
       const lookX = 36, lookZ = 36;
@@ -1219,6 +1316,8 @@ export class AethercraftGame {
         thirdPerson: false,
         cameraMode: 0,
         hideHand: true,
+        weather: this.world.weather,
+        lightningBolts: this.world.lightningBolts,
       });
     } else {
       const uiOpen = this.ui.activeModal !== null;
@@ -1235,7 +1334,6 @@ export class AethercraftGame {
         this.saveWorld(false);
       }
 
-      // Skip redundant WebGL redraws while a fullscreen modal covers the canvas on software WebGL
       if (!uiOpen || !this.renderer.isSoftwareGPU || (this.renderer._frameCounter % 6 === 0)) {
         this.renderer.render(this.world, null, {
           pos: this.player.getEyePos(),
@@ -1245,14 +1343,27 @@ export class AethercraftGame {
           time: this.elapsedTime,
           timeOfDay: this.timeOfDay,
           underwater: this.player.headUnderwater,
+          respirationLvl: this.inventory.getMaxArmorEnchantLevel('respiration'),
           heldItem: this.inventory.getHeld(),
           offhandItem: this.inventory.offhand,
           shieldBlocking: this.player.shieldBlocking,
           crossbowLoaded: this.player.crossbowLoaded,
+          crossbowDrawing: this.player.crossbowDrawing,
           crossbowCharge: this.player.crossbowCharge,
+          crossbowHand: this.player.crossbowHand,
           bowDrawing: this.player.bowDrawing,
           bowCharge: this.player.bowCharge,
           bowHand: this.player.bowHand,
+          tridentDrawing: this.player.tridentDrawing,
+          tridentCharge: this.player.tridentCharge,
+          tridentHand: this.player.tridentHand,
+          riptideTimer: this.player.riptideTimer,
+          eating: this.player.eating,
+          shearsSnipTimer: this.player.shearsSnipTimer,
+          fishingBobber: this.player.fishingBobber,
+          primedTnt: this.player.primedTnt,
+          weather: this.world.weather,
+          lightningBolts: this.world.lightningBolts,
           armor: this.inventory.armor,
           nightVision: this.player.nightVisionLevel,
           isInvisible: this.player.isInvisible,

@@ -5,29 +5,41 @@
 import {
   B, ITEM, BLOCKS, ITEMS, getDef, SEA_LEVEL, MAX_ARMOR_POINTS,
   BALANCE_CONFIG, resetBalanceConfig, getEffectiveMaxDurability, getItemEffectiveDamage,
-  isDoorBlock, isTorchBlock, isBedBlock, isShieldItem,
+  isDoorBlock, isTorchBlock, isBedBlock, isBedItem, isShieldItem,
+  isSmeltingStationBlock, getSmeltStationType, getSmeltRecipe, isFuel, isAnvilBlock, isOpaqueBlock,
   ENCHANTS, ENCHANT_LIST, MAX_XP_LEVEL,
   isItemEnchanted, formatEnchantLabel, formatItemDisplayName,
   getEnchantGlintColor, canApplyEnchantToItem, getItemEquipKind,
+  generateEnchantTableOffers, computeAnvilOperation, rollWeightedEnchantBook,
+  DIFFICULTY, DIFFICULTY_INFO, getDifficultyConfig, BED_COLORS,
 } from './constants.js';
 import { BIOME_INFO } from './biomes.js';
 import { STRUCT_TYPE, STRUCT_META } from './structures.js';
 import {
-  RECIPES, POTION_RECIPES, VILLAGER_TRADES, ARMOR_SLOT_NAMES,
+  RECIPES, POTION_RECIPES, ARMOR_SLOT_NAMES,
   canBrewPotion, brewPotion, matchCraftingGrid, getRecipeIngredients, getIngredientLabel,
 } from './crafting.js';
+import {
+  VILLAGER_PROFESSIONS, VILLAGER_TIERS, getVillagerTierInfo,
+  getAdjustedTradePrice, getVillagerRepScore, restockVillagerOffers,
+} from './villagers.js';
 
 export class UIManager {
   constructor(game) {
     this.game = game;
-    this.activeModal = null; // null | 'craft' | 'workbench' | 'furnace' | 'chest' | 'brewing' | 'enchant' | 'trade' | 'map' | 'share' | 'pause' | 'dev'
+    this.activeModal = null; // null | 'craft' | 'workbench' | 'furnace' | 'chest' | 'brewing' | 'enchant' | 'anvil' | 'trade' | 'map' | 'share' | 'pause' | 'dev'
     this.openContainerKey = null;
     this.brewingAtStation = false;
     this.enchantAtTable = false;
-    this.enchantTargetLoc = null;
-    this.enchantBookSlot = null;
+    this.enchantTableKey = null;
+    this.enchantGearSlot = null;
+    this.enchantLapisSlot = null;
+    this.enchantSeed = 1;
+    this.anvilKey = null;
+    this.anvilTarget = null;
+    this.anvilSacrifice = null;
+    this.anvilRename = '';
     this.tradeVillager = null;
-    this.tradeShowAll = false;
     this.cursorItem = null;
     this.craftGrid = new Array(9).fill(null);
     this.recipeCategory = 'all';
@@ -36,12 +48,14 @@ export class UIManager {
     this.atlasSpan = 2048;
     this.hudHidden = false;
     this.lastBiomeId = -1;
+    this._chosenDiff = DIFFICULTY.NORMAL; // Strictly always initializes to Normal!
     this._toastTimer = null;
     this._bannerTimer = null;
 
     this._buildDOM();
     this._bindEvents();
     this.refreshHotbar();
+    this.syncDifficultyUI();
   }
 
   _buildDOM() {
@@ -49,7 +63,7 @@ export class UIManager {
       <!-- TITLE SCREEN OVER LIVE 3D WORLD -->
       <div id="title-screen">
         <div class="title-header">
-          <div class="console-badge">PBR Voxel Engine · 9 Biomes · Enchanting & Mineshaft Libraries</div>
+          <div class="console-badge">PBR Voxel Engine · 35 Enchants · 13 Villager Professions · Ocean Monuments & Mansions</div>
           <div class="console-badge" id="title-gpu-badge">60 FPS Ready</div>
         </div>
 
@@ -58,8 +72,8 @@ export class UIManager {
             <div class="title-eyebrow">Open-World Voxel Sandbox</div>
             <h1>AETHERCRAFT</h1>
             <p class="title-desc">
-              Explore 9 sculpted biomes from Cherry Blossom Groves and living Villages to Witchwood Mire and cobwebbed Mineshaft Libraries.
-              Forge Emerald gear, master 13 ancient enchantments, brew potions, and play 100% offline anytime.
+              Explore 9 sculpted biomes from Cherry Blossom Groves and living 13-profession Villages to Desert Pyramids, Woodland Mansions, and Ocean Monuments.
+              Master 35 enchantments, forge on the Anvil, build Redstone circuits, wield Tridents & Totems, and play 100% offline anytime.
             </p>
           </div>
 
@@ -77,11 +91,20 @@ export class UIManager {
               </div>
             </div>
 
-            <div>
-              <span class="field-label">Game Mode</span>
-              <div class="seg-group" id="mode-seg">
-                <button class="seg-btn active" data-mode="survival">Survival Adventure</button>
-                <button class="seg-btn" data-mode="creative">Creative Architect</button>
+            <div class="title-grid-2">
+              <div>
+                <span class="field-label">Game Mode</span>
+                <div class="seg-group" id="mode-seg">
+                  <button class="seg-btn active" data-mode="survival">Survival</button>
+                  <button class="seg-btn" data-mode="creative">Creative</button>
+                </div>
+              </div>
+              <div>
+                <span class="field-label">Difficulty</span>
+                <div class="seg-group" id="diff-seg">
+                  <button class="seg-btn active" data-diff="normal">Normal</button>
+                  <button class="seg-btn" data-diff="hard">Hard</button>
+                </div>
               </div>
             </div>
 
@@ -109,7 +132,7 @@ export class UIManager {
         </div>
 
         <div class="title-footer">
-          <span id="title-ctrl-hint">WASD Move · Double-W Sprint · Shift Crouch / Raise Shield · X Left Hand · E Craft · B Potions · V / F5 3rd-Person</span>
+          <span id="title-ctrl-hint">WASD Move · Double-W Sprint · Q Drop Item · Hold RMB Eat/Charge · X Left Hand · E Craft · B Potions · V / F5 3rd-Person</span>
           <span>Stable Auto-Save · 100% Offline Ready</span>
         </div>
       </div>
@@ -121,6 +144,10 @@ export class UIManager {
             <div class="hud-pill glass" id="mode-pill">
               <span class="dot" id="mode-dot"></span>
               <span id="mode-text">SURVIVAL</span>
+            </div>
+            <div class="hud-pill glass diff-pill normal" id="diff-pill" title="Active Difficulty Mode (Change in Pause Menu)">
+              <span class="diff-dot"></span>
+              <span id="diff-text">NORMAL</span>
             </div>
             <div id="quick-actions">
               <button class="qa-btn" id="qa-craft">Craft</button>
@@ -137,14 +164,14 @@ export class UIManager {
             <span><b>WASD</b> Move</span>
             <span><b>Space</b> Jump / Fly</span>
             <span><b>LMB</b> Break / Hit Mob</span>
-            <span><b>RMB / R</b> Use / Shoot / Enchant</span>
+            <span><b>Hold RMB</b> Eat / Bow / Crossbow / Trident</span>
+            <span><b>Q</b> Toss Held Item</span>
             <span><b>X</b> Swap Off-Hand</span>
-            <span><b>C / RMB</b> Raise Shield</span>
+            <span><b>C / Shift</b> Crouch / Shield</span>
             <span><b>E</b> Inventory & Armor</span>
             <span><b>B</b> Potion Book</span>
-            <span><b>V / F5</b> 3rd-Person (Back/Front)</span>
+            <span><b>V / F5</b> 3rd-Person</span>
             <span><b>M</b> Atlas</span>
-            <span><b>H</b> Photo</span>
             <span><b>Esc</b> Menu</span>
           </div>
           <div class="hud-pill glass hidden" id="pointer-hint" style="font-size:11px;color:#ffd98a;align-self:flex-start;">
@@ -191,6 +218,20 @@ export class UIManager {
         <div id="context-prompt" class="glass"></div>
         <div id="toast" class="glass"></div>
 
+        <!-- TOTEM OF UNDYING RESCUE POP-UP OVERLAY -->
+        <div id="totem-popup" class="hidden" aria-hidden="true">
+          <div class="totem-halo"></div>
+          <img id="totem-popup-img" alt="Totem of Undying" />
+        </div>
+
+        <!-- ELDER GUARDIAN MINING FATIGUE III GHOSTLY OVERLAY -->
+        <div id="elder-curse-overlay" class="hidden" aria-hidden="true">
+          <div class="elder-ghost-face">
+            <div class="elder-ghost-eye"></div>
+          </div>
+          <div class="elder-curse-label">MINING FATIGUE III</div>
+        </div>
+
         <!-- MOBILE MULTI-TOUCH CONTROLS (Auto-shown on phones/tablets) -->
         <div id="touch-controls" class="hidden">
           <div id="touch-joy-zone">
@@ -208,7 +249,7 @@ export class UIManager {
 
         <div id="hud-bottom">
           <div id="held-label"></div>
-          <!-- XP Bar cleanly positioned ABOVE Health, Armor & Stamina (zero overlap!) -->
+          <!-- XP Bar cleanly positioned ABOVE Health, Armor & Hunger (zero overlap!) -->
           <div id="xp-bar-wrap">
             <span class="xp-lvl-pill" id="xp-lvl-text">LV 0</span>
             <div class="xp-bar-outer"><div class="xp-bar-fill" id="xp-fill" style="width:0%"></div></div>
@@ -228,20 +269,23 @@ export class UIManager {
               </div>
               <div class="vital-track" id="hp-track">
                 <span style="color:#f26457">HP</span>
-                <div class="bar-outer"><div class="bar-fill hp" id="hp-fill" style="width:100%"></div></div>
+                <div class="bar-outer">
+                  <div class="bar-fill hp" id="hp-fill" style="width:100%"></div>
+                  <div class="bar-fill abs" id="abs-fill" style="width:0%"></div>
+                </div>
               </div>
             </div>
             <div class="vital-track hidden" id="oxy-track">
               <span style="color:#6de2f5">O2</span>
               <div class="bar-outer" style="width:84px"><div class="bar-fill oxy" id="oxy-fill" style="width:100%"></div></div>
             </div>
-            <div class="vital-track">
+            <div class="vital-track" id="food-track">
               <div class="bar-outer"><div class="bar-fill food" id="food-fill" style="width:100%"></div></div>
-              <span style="color:#efb752">STAMINA</span>
+              <span style="color:#efb752">HUNGER</span>
             </div>
           </div>
           <div id="hotbar-row">
-            <div id="offhand-wrap" class="glass" title="Dedicated Left-Hand (Off-Hand) Slot — Holds Shield or Any Item (Press X or Click to Swap)"></div>
+            <div id="offhand-wrap" class="glass" title="Dedicated Left-Hand (Off-Hand) Slot — Holds Shield, Totem, or Any Item (Press X or Click to Swap)"></div>
             <div id="hotbar" class="glass"></div>
           </div>
         </div>
@@ -270,6 +314,7 @@ export class UIManager {
     // Title screen interactions (respect shared URL parameters if opened via share link)
     let chosenMode = this.game._sharedMode || 'survival';
     let chosenQual = 'ultra';
+    this._chosenDiff = DIFFICULTY.NORMAL; // Always start at Normal on fresh launch/reload!
     const seedEl = document.getElementById('seed-input');
     seedEl.value = this.game.seedStr;
     if (chosenMode === 'creative') {
@@ -283,6 +328,17 @@ export class UIManager {
         document.querySelectorAll('#mode-seg .seg-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         chosenMode = btn.dataset.mode;
+      });
+    });
+
+    // Strictly 2-option Difficulty toggle: Normal / Hard ONLY
+    document.querySelectorAll('#diff-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = btn.dataset.diff === DIFFICULTY.HARD ? DIFFICULTY.HARD : DIFFICULTY.NORMAL;
+        this._chosenDiff = d;
+        document.querySelectorAll('#diff-seg .seg-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.diff === d);
+        });
       });
     });
 
@@ -304,7 +360,7 @@ export class UIManager {
 
     document.getElementById('btn-play').addEventListener('click', () => {
       const seedStr = seedEl.value.trim() || 'AETHER-2026';
-      this.game.startNewWorld(seedStr, chosenMode === 'creative', chosenQual);
+      this.game.startNewWorld(seedStr, chosenMode === 'creative', chosenQual, null, this._chosenDiff);
     });
 
     const btnCont = document.getElementById('btn-continue');
@@ -327,7 +383,7 @@ export class UIManager {
     this.updateInstallButtons();
     if (this.game.isMobile) {
       const hint = document.getElementById('title-ctrl-hint');
-      if (hint) hint.textContent = 'Left Stick Move · Drag Look · Tap Mob / HIT Attack · USE Place / Trade / Brew';
+      if (hint) hint.textContent = 'Left Stick Move · Drag Look · Tap Mob / HIT Attack · Hold USE Eat/Bow/Crossbow/Trident';
     }
 
     const fileInput = document.getElementById('file-import-world');
@@ -358,7 +414,7 @@ export class UIManager {
       this.elOffhand.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
       this.elOffhand.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.game.player?.cancelBowDraw?.();
+        this.game.player?.cancelAllChargeStates?.();
         this.game.inventory.swapMainAndOffhand();
         this.refreshHotbar();
         this.showToast('Swapped Main Hand & Off-Hand (X)');
@@ -394,6 +450,17 @@ export class UIManager {
         this.elCursor.style.top = `${e.clientY}px`;
       }
     });
+  }
+
+  syncDifficultyUI() {
+    const diff = this.game.difficulty === DIFFICULTY.HARD ? DIFFICULTY.HARD : DIFFICULTY.NORMAL;
+    const pill = document.getElementById('diff-pill');
+    const txt = document.getElementById('diff-text');
+    if (pill) {
+      pill.classList.toggle('hard', diff === DIFFICULTY.HARD);
+      pill.classList.toggle('normal', diff !== DIFFICULTY.HARD);
+    }
+    if (txt) txt.textContent = diff === DIFFICULTY.HARD ? 'HARD' : 'NORMAL';
   }
 
   updateSaveStatus() {
@@ -532,27 +599,19 @@ export class UIManager {
     btnHit.addEventListener('mousedown', startHit);
     window.addEventListener('mouseup', () => { btnHit.classList.remove('pressed'); this.game.input.touchMining = false; });
 
-    // USE / PLACE / SCAN / HOLD-TO-DRAW BOW button
+    // USE / PLACE / HOLD-TO-DRAW (Bow, Crossbow, Trident, Eat/Drink) button
     const startUse = (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.game.audio.unlock();
       btnUse.classList.add('pressed');
-      const bowHand = this.game.player.shouldStartBowDraw();
-      if (bowHand) {
-        this.game.player.startBowDraw((m) => this.showToast(m), bowHand);
-      } else {
-        this.game._triggerPrimaryUse();
-        setTimeout(() => btnUse.classList.remove('pressed'), 120);
-      }
+      this.game._startSecondaryHold();
     };
     const endUse = (e) => {
       e.stopPropagation();
       btnUse.classList.remove('pressed');
-      if (this.game.player?.bowDrawing) {
-        this.game.player.releaseBowDraw((m) => this.showToast(m));
-        this.refreshHotbar();
-      }
+      this.game._endSecondaryHold();
+      this.refreshHotbar();
     };
     btnUse.addEventListener('touchstart', startUse, { passive: false });
     btnUse.addEventListener('touchend', endUse, { passive: true });
@@ -561,10 +620,8 @@ export class UIManager {
     window.addEventListener('mouseup', () => {
       if (!btnUse.classList.contains('pressed')) return;
       btnUse.classList.remove('pressed');
-      if (this.game.player?.bowDrawing) {
-        this.game.player.releaseBowDraw((m) => this.showToast(m));
-        this.refreshHotbar();
-      }
+      this.game._endSecondaryHold();
+      this.refreshHotbar();
     });
 
     // JUMP / FLY UP button (double-tap in Creative to toggle Flight!)
@@ -621,11 +678,17 @@ export class UIManager {
       this.elTitle.classList.add('hidden');
       this.elHud.classList.remove('hidden');
       this.syncTouchControlsVisibility();
+      this.syncDifficultyUI();
     }, 320);
   }
 
   showTitle() {
     this.closeModal();
+    // Always reset title difficulty selector back to Normal!
+    this._chosenDiff = DIFFICULTY.NORMAL;
+    document.querySelectorAll('#diff-seg .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.diff === DIFFICULTY.NORMAL);
+    });
     this.elHud.classList.add('hidden');
     this.elTitle.classList.remove('hidden');
     this.elTitle.style.opacity = '1';
@@ -679,7 +742,7 @@ export class UIManager {
     this.elHotbar.querySelectorAll('.slot').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.game.player?.cancelBowDraw?.();
+        this.game.player?.cancelAllChargeStates?.();
         inv.selected = parseInt(el.dataset.hotbar, 10);
         this.refreshHotbar();
       });
@@ -692,6 +755,11 @@ export class UIManager {
       if (p?.ridingEntity) statusBadges += `<span class="held-badge">RIDING HORSE</span>`;
       else if (p?.crouching && !p?.flying) statusBadges += `<span class="held-badge">CROUCH</span>`;
       if (p?.shieldBlocking) statusBadges += `<span class="held-badge">SHIELD UP</span>`;
+      if (p?.fishingBobber) {
+        statusBadges += p.fishingBobber.state === 'bite'
+          ? `<span class="held-badge" style="background:rgba(56,189,248,0.38);color:#e0f2fe;">BITE! REEL NOW</span>`
+          : `<span class="held-badge">LINE CAST</span>`;
+      }
       if (held) {
         const name = formatItemDisplayName(held);
         let extra = '';
@@ -700,9 +768,12 @@ export class UIManager {
           extra += `<span class="held-ench">${tags}</span>`;
         }
         if (held.id === ITEM.CROSSBOW) {
-          extra += p?.crossbowLoaded
-            ? `<span class="held-badge">LOADED</span>`
-            : (p?.crossbowLoading ? `<span class="held-badge">LOADING ${Math.round((p.crossbowCharge || 0) * 100)}%</span>` : '');
+          const isLoaded = Boolean(held.charged || p?.crossbowLoaded);
+          extra += isLoaded
+            ? `<span class="held-badge" style="border-color:rgba(251,191,36,0.65);color:#fde68a;">LOADED</span>`
+            : (p?.crossbowDrawing ? `<span class="held-badge">CHARGING ${Math.round((p.crossbowCharge || 0) * 100)}%</span>` : '');
+        } else if (held.id === ITEM.TRIDENT && p?.tridentDrawing) {
+          extra += `<span class="held-badge" style="border-color:rgba(45,212,191,0.65);color:#99f6e4;">AIMING ${Math.round((p.tridentCharge || 0) * 100)}%</span>`;
         }
         labelEl.innerHTML = `${name}${extra}${statusBadges}`;
       } else {
@@ -719,9 +790,10 @@ export class UIManager {
     let slotTitleAttr = '';
     if (item && item.count > 0) {
       const def = getDef(item.id);
-      const url = this.game.atlas.getIconDataURL(item.id);
+      const url = this.game.atlas.getIconDataURL(item.id, { charged: Boolean(item.charged) });
       const isEnch = isItemEnchanted(item) || item.id === ITEM.ENCHANTED_BOOK;
       let tooltip = formatItemDisplayName(item);
+      if (item.id === ITEM.CROSSBOW && item.charged) tooltip += ' [Loaded]';
       if (isEnch) {
         enchClass = ' slot-enchanted';
         styleAttr = ` style="--glint-col:${getEnchantGlintColor(item.id)}"`;
@@ -759,7 +831,7 @@ export class UIManager {
       return;
     }
     this.elCursor.classList.remove('hidden');
-    const url = this.game.atlas.getIconDataURL(this.cursorItem.id);
+    const url = this.game.atlas.getIconDataURL(this.cursorItem.id, { charged: Boolean(this.cursorItem.charged) });
     this.elCursor.innerHTML = `<img src="${url}" />${this.cursorItem.count > 1 ? `<span>${this.cursorItem.count}</span>` : ''}`;
   }
 
@@ -788,6 +860,8 @@ export class UIManager {
         armorDurFill: document.getElementById('armor-dur-fill'),
         armorValLabel: document.getElementById('armor-val-label'),
         hpFill: document.getElementById('hp-fill'),
+        absFill: document.getElementById('abs-fill'),
+        foodTrack: document.getElementById('food-track'),
         foodFill: document.getElementById('food-fill'),
         oxyTrack: document.getElementById('oxy-track'),
         oxyFill: document.getElementById('oxy-fill'),
@@ -803,11 +877,15 @@ export class UIManager {
         mobVal: document.getElementById('mob-hp-val'),
         mobFill: document.getElementById('mob-hp-fill'),
         ctxPrompt: document.getElementById('context-prompt'),
+        totemPopup: document.getElementById('totem-popup'),
+        totemPopupImg: document.getElementById('totem-popup-img'),
+        elderCurse: document.getElementById('elder-curse-overlay'),
       };
       this._hudCache = {
         modeStr: '', camMode: null, teleStr: '', biomeStr: '', ctxHtml: '',
-        hpW: '', foodW: '', oxyW: '', xpKey: '', armorKey: '', effKey: '', mobKey: '',
-        blockState: false, cbKey: '', bowKey: '',
+        hpW: '', absW: '', poisoned: false, foodW: '', foodCls: '', oxyW: '',
+        xpKey: '', armorKey: '', effKey: '', mobKey: '',
+        blockState: false, cbKey: '', chargeKey: '', totemOn: false, curseOn: false,
         lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9, lastDeathKey: '',
       };
     }
@@ -832,8 +910,9 @@ export class UIManager {
       el.qaCam.textContent = camMode === 0 ? 'Cam' : (camMode === 1 ? '3rd-B' : '3rd-F');
     }
 
-    // Live Crouch, Horse Riding, Shield Block & Crossbow Load badge refresh
-    const cbKey = `${p.crossbowLoaded}|${p.crossbowLoading ? Math.round(p.crossbowCharge * 20) : 0}`;
+    // Live Crouch, Horse Riding, Shield Block, Crossbow, Trident & Fishing badge refresh
+    const heldNow = inv.getHeld();
+    const cbKey = `${Boolean(heldNow?.charged || p.crossbowLoaded)}|${p.crossbowDrawing ? Math.round((p.crossbowCharge || 0) * 20) : 0}|${p.tridentDrawing ? Math.round((p.tridentCharge || 0) * 20) : 0}|${p.fishingBobber?.state || ''}`;
     if (c.blockState !== Boolean(p.shieldBlocking) || c.crouchState !== Boolean(p.crouching) || c.rideState !== Boolean(p.ridingEntity) || c.cbKey !== cbKey) {
       c.blockState = Boolean(p.shieldBlocking);
       c.crouchState = Boolean(p.crouching);
@@ -845,6 +924,23 @@ export class UIManager {
     // Pointer lock fallback hint
     const hideHint = this.game.isPointerLocked || this.game.touchControlsEnabled || this.activeModal !== null;
     el.pointerHint.classList.toggle('hidden', hideHint);
+
+    // Special full-screen overlays: Totem of Undying pop-up & Elder Guardian Mining Fatigue III sweep
+    const totemOn = (p.totemPopupTimer || 0) > 0;
+    if (el.totemPopup && c.totemOn !== totemOn) {
+      c.totemOn = totemOn;
+      if (totemOn && el.totemPopupImg && !el.totemPopupImg.src) {
+        el.totemPopupImg.src = this.game.atlas.getIconDataURL(ITEM.TOTEM_OF_UNDYING);
+      }
+      el.totemPopup.classList.toggle('hidden', !totemOn);
+      el.totemPopup.classList.toggle('active', totemOn);
+    }
+    const curseOn = (p.elderCurseTimer || 0) > 0;
+    if (el.elderCurse && c.curseOn !== curseOn) {
+      c.curseOn = curseOn;
+      el.elderCurse.classList.toggle('hidden', !curseOn);
+      el.elderCurse.classList.toggle('active', curseOn);
+    }
 
     // Throttled 5.5Hz tick for biome lookup, structure discovery scan & coordinates/FPS text
     if (now - c.lastSlowTick > 180) {
@@ -865,7 +961,7 @@ export class UIManager {
       for (const st of c.nearby) {
         const dist = Math.hypot(st.x - p.x, st.z - p.z);
         const skey = `${st.x},${st.z}`;
-        if (dist < 20 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
+        if (dist < 24 && !world.discoveredStructures.has(skey) && !this.game.onTitleScreen) {
           world.discoveredStructures.add(skey);
           this.game.audio.playDiscovery();
           const sub = STRUCT_META[st.type]?.subtitle || 'Explore & Search for Treasure Chests';
@@ -876,13 +972,14 @@ export class UIManager {
       const phase = timeOfDay < 0.22 || timeOfDay > 0.80 ? 'Night'
         : timeOfDay < 0.34 ? 'Dawn'
         : timeOfDay < 0.68 ? 'Day' : 'Sunset';
-      const teleStr = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} · ${phase} · ${Math.round(fps)} FPS`;
+      const wTag = world.weather?.state === 'thunder' ? ' · Storm' : (world.weather?.state === 'rain' ? ' · Rain' : '');
+      const teleStr = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} · ${phase}${wTag} · ${Math.round(fps)} FPS`;
       if (c.teleStr !== teleStr) {
         c.teleStr = teleStr;
         el.teleCoords.textContent = teleStr;
       }
 
-      // Active Potion Effects Strip (top-right under telemetry)
+      // Active Potion / Status Effects Strip (top-right under telemetry)
       const activeEffects = p.getActiveEffects();
       if (activeEffects.length === 0) {
         if (c.effKey !== '') {
@@ -905,7 +1002,7 @@ export class UIManager {
       }
     }
 
-    // XP Bar (Cleanly above Health, Armor & Stamina!) + Vitals & Conditional Armor Status Bar (0..50 Proportional Scale!)
+    // XP Bar (Cleanly above Health, Armor & Hunger — zero overlap!) + Vitals & Conditional Armor Status Bar
     if (!p.creative) {
       const xpPct = Math.round(p.getXPProgressRatio() * 100);
       const xpKey = `${p.xpLevel}|${xpPct}`;
@@ -943,10 +1040,30 @@ export class UIManager {
         }
       }
 
-      const hpW = `${Math.round((p.health / p.maxHealth) * 100)}%`;
+      const hpW = `${Math.max(0, Math.min(100, Math.round((p.health / p.maxHealth) * 100)))}%`;
       if (c.hpW !== hpW) { c.hpW = hpW; el.hpFill.style.width = hpW; }
-      const foodW = `${Math.round((p.hunger / p.maxHunger) * 100)}%`;
+      const isPoisoned = p.hasEffect('poison');
+      if (c.poisoned !== isPoisoned) {
+        c.poisoned = isPoisoned;
+        el.hpFill.classList.toggle('poisoned', isPoisoned);
+      }
+      if (el.absFill) {
+        const absW = `${Math.max(0, Math.min(100, Math.round(((p.absorption || 0) / p.maxHealth) * 100)))}%`;
+        if (c.absW !== absW) { c.absW = absW; el.absFill.style.width = absW; }
+      }
+
+      const foodW = `${Math.max(0, Math.min(100, Math.round((p.hunger / p.maxHunger) * 100)))}%`;
       if (c.foodW !== foodW) { c.foodW = foodW; el.foodFill.style.width = foodW; }
+      if (el.foodTrack) {
+        const foodCls = p.hunger <= 0 ? 'starving' : (p.hunger <= 6 ? 'low-hunger' : (p.hungerPulseTimer > 0 ? 'ate-pulse' : ''));
+        if (c.foodCls !== foodCls) {
+          c.foodCls = foodCls;
+          el.foodTrack.classList.toggle('starving', foodCls === 'starving');
+          el.foodTrack.classList.toggle('low-hunger', foodCls === 'low-hunger');
+          el.foodTrack.classList.toggle('ate-pulse', foodCls === 'ate-pulse');
+        }
+      }
+
       const hideOxy = p.oxygen >= p.maxOxygen - 0.1;
       el.oxyTrack.classList.toggle('hidden', hideOxy);
       if (!hideOxy) {
@@ -981,21 +1098,37 @@ export class UIManager {
       el.ring.classList.remove('active');
     }
 
-    // Minimal Bow Draw Charge Indicator (strictly visible ONLY while actively drawing a bow!)
+    // Unified Charge Progress Bar (Bow draw, Crossbow hold-to-charge, Trident hold-to-throw, Hold-to-Eat/Drink!)
     if (el.bowChargeWrap && el.bowChargeFill) {
-      const pct = p.bowDrawing ? Math.round(Math.max(0, Math.min(1, p.bowCharge)) * 100) : -1;
-      const isCrit = p.bowDrawing && p.bowCharge >= 0.95;
-      const bowKey = `${pct}|${isCrit ? 1 : 0}`;
-      if (c.bowKey !== bowKey) {
-        c.bowKey = bowKey;
-        if (!p.bowDrawing) {
-          el.bowChargeWrap.classList.add('hidden');
-          el.bowChargeWrap.classList.remove('crit');
+      let chargeKind = '';
+      let chargeVal = -1;
+      let isCrit = false;
+      if (p.bowDrawing) {
+        chargeKind = 'bow';
+        chargeVal = Math.round(Math.max(0, Math.min(1, p.bowCharge)) * 100);
+        isCrit = p.bowCharge >= 0.95;
+      } else if (p.crossbowDrawing) {
+        chargeKind = 'crossbow';
+        chargeVal = Math.round(Math.max(0, Math.min(1, p.crossbowCharge)) * 100);
+        isCrit = p.crossbowCharge >= 0.98;
+      } else if (p.tridentDrawing) {
+        chargeKind = 'trident';
+        chargeVal = Math.round(Math.max(0, Math.min(1, p.tridentCharge)) * 100);
+        isCrit = p.tridentCharge >= 0.95;
+      } else if (p.eating) {
+        chargeKind = 'eating';
+        chargeVal = Math.round(Math.max(0, Math.min(1, p.eating.timer / Math.max(0.1, p.eating.duration))) * 100);
+        isCrit = chargeVal >= 95;
+      }
+      const chargeKey = `${chargeKind}|${chargeVal}|${isCrit ? 1 : 0}`;
+      if (c.chargeKey !== chargeKey) {
+        c.chargeKey = chargeKey;
+        if (!chargeKind) {
+          el.bowChargeWrap.className = 'hidden';
           el.bowChargeFill.style.height = '0%';
         } else {
-          el.bowChargeWrap.classList.remove('hidden');
-          el.bowChargeWrap.classList.toggle('crit', isCrit);
-          el.bowChargeFill.style.height = `${pct}%`;
+          el.bowChargeWrap.className = `${chargeKind}${isCrit ? ' crit' : ''}`;
+          el.bowChargeFill.style.height = `${chargeVal}%`;
         }
       }
     }
@@ -1024,6 +1157,7 @@ export class UIManager {
     const capHit = this.game.touchControlsEnabled ? 'HIT' : 'LMB';
     const capUse = this.game.touchControlsEnabled ? 'USE' : 'RMB';
     let promptHtml = '';
+
     if (p.breakProgress > 0.02 && p.miningHint && !p.creative) {
       const mh = p.miningHint;
       const tStr = mh.timeNeeded >= 10 ? `${Math.round(mh.timeNeeded)}s` : `${mh.timeNeeded.toFixed(1)}s`;
@@ -1037,73 +1171,98 @@ export class UIManager {
       } else {
         promptHtml = `<span class="key-cap">MINE</span>${mh.name} (${tStr})`;
       }
-    } else if (p.targetEntity && p.targetEntity.kind === 'villager') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Trade with ${p.targetEntity.name}`;
-    } else if (p.targetEntity && p.targetEntity.kind === 'horse') {
-      if (!p.targetEntity.saddled) {
-        promptHtml = held?.id === ITEM.SADDLE
-          ? `<span class="key-cap">${capUse}</span>Equip Leather Saddle on ${p.targetEntity.name}`
-          : `<span class="key-cap">SADDLE</span>Needs Leather Saddle (Rare Mineshaft Chests) to Ride`;
-      } else {
-        promptHtml = `<span class="key-cap">${capUse}</span>Ride ${p.targetEntity.name}`;
+    } else {
+      // Check Player's rich contextual cue first (Shears on Sheep/Leaves, Milk Cow, Fishing Bite, Villager)
+      const ip = p.getInteractionPrompt ? p.getInteractionPrompt() : null;
+      if (ip && ip.kind !== 'hint_subtle') {
+        const iconHtml = ip.iconId ? `<img class="ctx-icon" src="${this.game.atlas.getIconDataURL(ip.iconId)}" alt="" />` : '';
+        const woolMap = { white: '#f3f4f6', pink: '#f472b6', red: '#ef4444', blue: '#3b82f6', yellow: '#facc15', green: '#22c55e', black: '#334155', brown: '#92400e', gray: '#9ca3af' };
+        const swatchHtml = ip.woolColor ? `<span class="ctx-swatch" style="background:${woolMap[ip.woolColor] || '#f3f4f6'}"></span>` : '';
+        promptHtml = `${iconHtml}${swatchHtml}<span${ip.accent ? ` style="color:${ip.accent};font-weight:700;"` : ''}>${ip.text}</span>`;
+      } else if (p.targetEntity && p.targetEntity.kind === 'horse') {
+        if (!p.targetEntity.saddled) {
+          promptHtml = held?.id === ITEM.SADDLE
+            ? `<span class="key-cap">${capUse}</span>Equip Leather Saddle on ${p.targetEntity.name}`
+            : `<span class="key-cap">SADDLE</span>Needs Leather Saddle (Rare Mineshaft Chests) to Ride`;
+        } else {
+          promptHtml = `<span class="key-cap">${capUse}</span>Ride ${p.targetEntity.name}`;
+        }
+      } else if (p.targetEntity) {
+        promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
+      } else if (heldDef?.special === 'bucket') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Scoop Water / Lava or Milk a Cow`;
+      } else if (heldDef?.special === 'water_bucket') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Pour Water (Direct on Lava = Obsidian · Sideways = Stone)`;
+      } else if (heldDef?.special === 'lava_bucket') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Pour Lava (Direct on Water = Obsidian · Sideways = Stone)`;
+      } else if (heldDef?.special === 'boat') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Toggle Wooden Boat (High-Speed Water Travel)`;
+      } else if (heldDef?.special === 'scanner') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
+      } else if (heldDef?.special === 'excavator' && hit) {
+        promptHtml = `<span class="key-cap">${capUse}</span>Detonate 3×3×3 Quarry Charge`;
+      } else if (heldDef?.special === 'flint_steel' && hit) {
+        promptHtml = hit.id === B.TNT
+          ? `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`
+          : `<span class="key-cap">${capUse}</span>Strike Fire with Flint & Steel`;
+      } else if (heldDef?.toolType === 'hoe' && hit && (hit.id === B.DIRT || hit.id === B.GRASS || hit.id === B.SNOW_GRASS)) {
+        promptHtml = `<span class="key-cap">${capUse}</span>Till Soil into Farmland`;
+      } else if (hit && !p.crouching) {
+        if (hit.id === B.CRAFTING_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open 3×3 Workbench`;
+        else if (hit.id === B.ENCHANT_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open Arcane Enchanting Table`;
+        else if (isAnvilBlock(hit.id)) promptHtml = `<span class="key-cap">${capUse}</span>Open Forged Iron Anvil`;
+        else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Smelting Furnace`;
+        else if (hit.id === B.BLAST_FURNACE || hit.id === B.BLAST_FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Blast Furnace (Ores 2×)`;
+        else if (hit.id === B.SMOKER || hit.id === B.SMOKER_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Food Smoker (Food 2×)`;
+        else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
+        else if (hit.id === B.BREWING_STAND) promptHtml = `<span class="key-cap">${capUse}</span>Open Witchwood Brewing Stand`;
+        else if (hit.id === B.CAULDRON) promptHtml = `<span class="key-cap">${capUse}</span>Brew Potions at Witch's Cauldron`;
+        else if (isBedBlock(hit.id)) promptHtml = `<span class="key-cap">${capUse}</span>Sleep Until Dawn & Set Respawn`;
+        else if (hit.id === B.DOOR_CLOSED || hit.id === B.DOOR_TOP_CLOSED) promptHtml = `<span class="key-cap">${capUse}</span>Open Timber Door`;
+        else if (hit.id === B.DOOR_OPEN || hit.id === B.DOOR_TOP_OPEN) promptHtml = `<span class="key-cap">${capUse}</span>Close Timber Door`;
+        else if (hit.id === B.LEVER) promptHtml = `<span class="key-cap">${capUse}</span>Flip Stone Lever (Redstone Power 15)`;
+        else if (hit.id === B.STONE_BUTTON || hit.id === B.WOODEN_BUTTON) promptHtml = `<span class="key-cap">${capUse}</span>Press Redstone Button`;
+        else if (hit.id === B.REDSTONE_REPEATER || hit.id === B.REDSTONE_REPEATER_ON) promptHtml = `<span class="key-cap">${capUse}</span>Cycle Repeater Delay (1–4 Ticks)`;
+        else if (hit.id === B.TRAPDOOR) promptHtml = `<span class="key-cap">${capUse}</span>Open Secret Trapdoor`;
+        else if (hit.id === B.NOTE_BLOCK) promptHtml = `<span class="key-cap">${capUse}</span>Play Musical Note`;
+        else if (hit.id === B.JUKEBOX) promptHtml = `<span class="key-cap">${capUse}</span>Play Jukebox Chiptune`;
+        else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
       }
-    } else if (p.targetEntity && p.targetEntity.kind === 'sheep' && heldDef?.toolType === 'shears') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Shear ${p.targetEntity.name} (Non-Lethal Wool)`;
-    } else if (p.targetEntity) {
-      promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
-    } else if (heldDef?.special === 'bucket') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Scoop Water or Lava Source Block`;
-    } else if (heldDef?.special === 'water_bucket') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Pour Water (Direct on Lava = Obsidian · Sideways = Stone)`;
-    } else if (heldDef?.special === 'lava_bucket') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Pour Lava (Direct on Water = Obsidian · Sideways = Stone)`;
-    } else if (heldDef?.special === 'boat') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Toggle Wooden Boat (High-Speed Water Travel)`;
-    } else if (heldDef?.special === 'scanner') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
-    } else if (heldDef?.special === 'excavator' && hit) {
-      promptHtml = `<span class="key-cap">${capUse}</span>Detonate 3×3×3 Quarry Charge`;
-    } else if (heldDef?.special === 'flint_steel' && hit) {
-      promptHtml = hit.id === B.TNT
-        ? `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`
-        : `<span class="key-cap">${capUse}</span>Strike Fire with Flint & Steel`;
-    } else if (heldDef?.toolType === 'hoe' && hit && (hit.id === B.DIRT || hit.id === B.GRASS || hit.id === B.SNOW_GRASS)) {
-      promptHtml = `<span class="key-cap">${capUse}</span>Till Soil into Farmland`;
-    } else if (hit && !p.crouching) {
-      if (hit.id === B.CRAFTING_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open 3×3 Workbench`;
-      else if (hit.id === B.ENCHANT_TABLE) promptHtml = `<span class="key-cap">${capUse}</span>Open Arcane Enchanting Table`;
-      else if (hit.id === B.FURNACE || hit.id === B.FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Smelting Furnace`;
-      else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
-      else if (hit.id === B.BREWING_STAND) promptHtml = `<span class="key-cap">${capUse}</span>Open Witchwood Brewing Stand`;
-      else if (hit.id === B.CAULDRON) promptHtml = `<span class="key-cap">${capUse}</span>Brew Potions at Witch's Cauldron`;
-      else if (isBedBlock(hit.id)) promptHtml = `<span class="key-cap">${capUse}</span>Sleep Until Dawn & Set Respawn`;
-      else if (hit.id === B.DOOR_CLOSED || hit.id === B.DOOR_TOP_CLOSED) promptHtml = `<span class="key-cap">${capUse}</span>Open Timber Door`;
-      else if (hit.id === B.DOOR_OPEN || hit.id === B.DOOR_TOP_OPEN) promptHtml = `<span class="key-cap">${capUse}</span>Close Timber Door`;
-      else if (hit.id === B.LEVER) promptHtml = `<span class="key-cap">${capUse}</span>Flip Stone Lever`;
-      else if (hit.id === B.TRAPDOOR) promptHtml = `<span class="key-cap">${capUse}</span>Open Secret Trapdoor`;
-      else if (hit.id === B.REDSTONE_LAMP) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp ON`;
-      else if (hit.id === B.REDSTONE_LAMP_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Switch Redstone Lamp OFF`;
-      else if (hit.id === B.NOTE_BLOCK) promptHtml = `<span class="key-cap">${capUse}</span>Play Musical Note`;
-      else if (hit.id === B.JUKEBOX) promptHtml = `<span class="key-cap">${capUse}</span>Play Jukebox Chiptune`;
-      else if (hit.id === B.SPONGE) promptHtml = `<span class="key-cap">${capUse}</span>Absorb Nearby Water`;
-      else if (hit.id === B.TNT) promptHtml = `<span class="key-cap">${capUse}</span>Ignite Explosive TNT`;
+      if (!promptHtml && ip && ip.kind === 'hint_subtle') {
+        promptHtml = `<span style="opacity:0.76;font-size:11px;">${ip.text}</span>`;
+      }
     }
+
     if (!promptHtml && p.ridingEntity) {
       promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
     } else if (!promptHtml && heldDef?.toolType === 'bow') {
       promptHtml = `<span class="key-cap">Hold ${capUse}</span>Draw Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
     } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
-      promptHtml = p.crossbowLoaded
+      const isLoaded = Boolean(held?.charged || p.crossbowLoaded);
+      promptHtml = isLoaded
         ? `<span class="key-cap">${capUse}</span>Fire Loaded Crossbow!`
-        : `<span class="key-cap">${capUse}</span>Load Crossbow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
+        : `<span class="key-cap">Hold ${capUse}</span>Charge Heavy Crossbow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
+    } else if (!promptHtml && heldDef?.toolType === 'trident') {
+      const hasRiptide = (held?.enchants?.riptide || 0) > 0;
+      promptHtml = hasRiptide
+        ? `<span class="key-cap">Hold ${capUse}</span>Riptide Water/Rain Lunge`
+        : `<span class="key-cap">Hold ${capUse}</span>Charge & Throw Trident`;
+    } else if (!promptHtml && heldDef?.toolType === 'fishing_rod') {
+      promptHtml = p.fishingBobber
+        ? `<span class="key-cap">${capUse}</span>Reel Fishing Line`
+        : `<span class="key-cap">${capUse}</span>Cast Fishing Bobber Into Water`;
+    } else if (!promptHtml && heldDef?.special === 'milk_bucket') {
+      promptHtml = `<span class="key-cap">Hold ${capUse}</span>Drink Milk Bucket (Clears All Status Effects)`;
     } else if (!promptHtml && heldDef?.special === 'xp_bottle') {
-      promptHtml = `<span class="key-cap">${capUse}</span>Throw Bottle o' Enchanting (+XP Orbs)`;
+      promptHtml = `<span class="key-cap">${capUse}</span>Throw Bottle o' Enchanting (+3–11 XP)`;
     } else if (!promptHtml && heldDef?.toolType === 'shield') {
       promptHtml = `<span class="key-cap">X</span>Equip Shield to Left Hand · Hold Shift to Crouch & Block`;
     } else if (!promptHtml && heldDef?.armorSlot) {
       promptHtml = `<span class="key-cap">${capUse}</span>Equip ${heldDef.name} (+${heldDef.armor} Armor)`;
     } else if (!promptHtml && heldDef?.potionEffect) {
-      promptHtml = `<span class="key-cap">${capUse}</span>Drink ${heldDef.name}`;
+      promptHtml = `<span class="key-cap">Hold ${capUse}</span>Drink ${heldDef.name}`;
+    } else if (!promptHtml && heldDef?.food && (p.hunger < p.maxHunger || held?.id === ITEM.GOLDEN_APPLE || held?.id === ITEM.ENCHANTED_GOLDEN_APPLE)) {
+      promptHtml = `<span class="key-cap">Hold ${capUse}</span>Eat ${heldDef.name}`;
     }
 
     if (c.ctxHtml !== promptHtml) {
@@ -1230,9 +1389,20 @@ export class UIManager {
   }
 
   // ==================== MODAL MANAGEMENT ====================
+  _returnStackSafe(stack) {
+    if (!stack || stack.count <= 0) return;
+    const res = this.game.inventory.addStackWithRemainder
+      ? this.game.inventory.addStackWithRemainder(stack)
+      : { remaining: this.game.inventory.addStack(stack) ? 0 : stack.count };
+    if (res.remaining > 0 && this.game.world?.spawnDroppedItem && this.game.player) {
+      const p = this.game.player;
+      this.game.world.spawnDroppedItem(p.x, p.y + 1.0, p.z, { ...stack, count: res.remaining }, { delay: 1.5 });
+    }
+  }
+
   openModal(kind, containerKey = null) {
     if (this.game.onTitleScreen) return;
-    this.game.player?.cancelBowDraw?.();
+    this.game.player?.cancelAllChargeStates?.();
     this.activeModal = kind;
     this.openContainerKey = containerKey;
     this.game.releasePointerLock();
@@ -1247,33 +1417,65 @@ export class UIManager {
     this.openModal('brewing');
   }
 
-  openEnchantModal(atTable = true) {
+  openEnchantModal(atTable = true, tableKey = null) {
     if (this.game.onTitleScreen) return;
     this.enchantAtTable = Boolean(atTable);
-    this.openModal('enchant');
+    this.enchantTableKey = tableKey || null;
+    this.openModal('enchant', tableKey);
+  }
+
+  openAnvilModal(anvilKey = null) {
+    if (this.game.onTitleScreen) return;
+    this.anvilKey = anvilKey || null;
+    this.anvilRename = '';
+    this.openModal('anvil', anvilKey);
   }
 
   openTradeModal(villager) {
     if (this.game.onTitleScreen) return;
-    this.tradeVillager = villager || { name: 'Village Merchant', role: 'Farmer' };
-    this.tradeShowAll = false;
+    if (villager && villager.profession === 'nitwit') {
+      villager.refuseTimer = 0.75;
+      this.game.audio?.playVillagerRefuse?.();
+      this.showToast('Nitwit Villagers do not take jobs or trade.');
+      return;
+    }
+    this.tradeVillager = villager || { name: 'Villager', profession: 'farmer', offers: [] };
     this.openModal('trade');
   }
 
   closeModal() {
     if (!this.activeModal) return;
-    // Return any items left on crafting grid or cursor back to inventory (preserving durability & enchants!)
+    // Return any items left on crafting grid, enchanting table, anvil, or cursor safely back to inventory!
     if (this.cursorItem) {
-      this.game.inventory.addStack(this.cursorItem);
+      this._returnStackSafe(this.cursorItem);
       this.cursorItem = null;
       this._updateCursorItemVisual();
     }
     for (let i = 0; i < 9; i++) {
       if (this.craftGrid[i]) {
-        this.game.inventory.addStack(this.craftGrid[i]);
+        this._returnStackSafe(this.craftGrid[i]);
         this.craftGrid[i] = null;
       }
     }
+    if (this.enchantGearSlot) {
+      this._returnStackSafe(this.enchantGearSlot);
+      this.enchantGearSlot = null;
+    }
+    if (this.enchantLapisSlot) {
+      this._returnStackSafe(this.enchantLapisSlot);
+      this.enchantLapisSlot = null;
+    }
+    if (this.anvilTarget) {
+      this._returnStackSafe(this.anvilTarget);
+      this.anvilTarget = null;
+    }
+    if (this.anvilSacrifice) {
+      this._returnStackSafe(this.anvilSacrifice);
+      this.anvilSacrifice = null;
+    }
+    this.anvilRename = '';
+    this.anvilKey = null;
+    this.enchantTableKey = null;
     this.activeModal = null;
     this.openContainerKey = null;
     this.elModalBg.classList.add('hidden');
@@ -1292,6 +1494,8 @@ export class UIManager {
       this._renderBrewingModal();
     } else if (this.activeModal === 'enchant') {
       this._renderEnchantModal();
+    } else if (this.activeModal === 'anvil') {
+      this._renderAnvilModal();
     } else if (this.activeModal === 'trade') {
       this._renderTradeModal();
     } else if (this.activeModal === 'map') {
@@ -1437,11 +1641,14 @@ export class UIManager {
     let rightHtml = '';
     if (showCatalog) {
       const hiddenBlocks = new Set([
-        B.AIR, B.BEDROCK, B.FURNACE_LIT, B.DOOR_OPEN, B.DOOR_TOP_CLOSED, B.DOOR_TOP_OPEN,
-        B.REDSTONE_LAMP_LIT, B.TORCH_N, B.TORCH_S, B.TORCH_E, B.TORCH_W,
-        B.BED_HEAD, B.MELON_STEM, B.FIRE,
+        B.AIR, B.BEDROCK, B.FURNACE_LIT, B.BLAST_FURNACE_LIT, B.SMOKER_LIT,
+        B.DOOR_OPEN, B.DOOR_TOP_CLOSED, B.DOOR_TOP_OPEN,
+        B.REDSTONE_LAMP_LIT, B.REDSTONE_TORCH_OFF, B.REDSTONE_REPEATER_ON, B.PISTON_HEAD,
+        B.TORCH_N, B.TORCH_S, B.TORCH_E, B.TORCH_W,
+        B.BED_HEAD, B.BED_FOOT, B.MELON_STEM, B.FIRE, B.FROSTED_ICE,
+        B.ANVIL_CHIPPED, B.ANVIL_DAMAGED,
       ]);
-      // STRICT EXCLUSIVITY: Enchanted Books are NEVER in catalog — ONLY from Mineshaft Library chests!
+      // Enchanted Books are obtained from Mineshaft Libraries, Librarians, Fishing, or Structure Chests!
       const allDefs = [
         ...Object.values(BLOCKS).filter((b) => !hiddenBlocks.has(b.id)),
         ...Object.values(ITEMS).filter((it) => it.id !== ITEM.ENCHANTED_BOOK),
@@ -1466,7 +1673,7 @@ export class UIManager {
       <div class="modal-header">
         <h2>${is3x3 ? '3×3 Workbench, Armor & Inventory' : 'Inventory, Armor & Crafting'}</h2>
         <div style="display:flex;gap:8px;">
-          <button class="btn-secondary" id="btn-open-enchant-codex" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff;">13 Enchants</button>
+          <button class="btn-secondary" id="btn-open-enchant-codex" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff;">35 Enchants</button>
           <button class="btn-secondary" id="btn-open-potions" style="border-color:rgba(176,118,255,0.55);color:#dfc4ff;">Potion Book (B)</button>
           <button class="modal-close" id="btn-close-modal">Close (E / Esc)</button>
         </div>
@@ -1495,7 +1702,7 @@ export class UIManager {
         </div>
         <div class="craft-right">
           <div class="recipe-tabs">
-            ${['all', 'tools', 'armor', 'alchemy', 'food', 'essentials', 'building', 'lighting'].map((c) =>
+            ${['all', 'tools', 'armor', 'redstone', 'alchemy', 'food', 'essentials', 'building', 'lighting'].map((c) =>
               `<button class="tab-btn ${this.recipeCategory === c ? 'active' : ''}" data-cat="${c}">${c}</button>`
             ).join('')}
             ${this.game.player.creative ? `<button class="tab-btn ${showCatalog ? 'active' : ''}" data-cat="creative">All Blocks</button>` : ''}
@@ -1689,12 +1896,37 @@ export class UIManager {
     });
   }
 
-  // ---- 2. SMELTING FURNACE MODAL ----
+  // ---- 2. SMELTING STATION MODAL (Furnace / Blast Furnace / Smoker) ----
   _renderFurnaceModal() {
-    const f = this.game.world.furnaces.get(this.openContainerKey) || { input: null, fuel: null, output: null, burnTime: 0, burnMax: 1, progress: 0 };
+    const [fx, fy, fz] = (this.openContainerKey || '0,0,0').split(',').map(Number);
+    const blockId = this.game.world.getBlock(fx, fy, fz);
+    const station = getSmeltStationType(blockId) || 'furnace';
+    const f = this.game.world.furnaces.get(this.openContainerKey) || {
+      input: null, fuel: null, output: null, burnTime: 0, burnMax: 1, progress: 0, storedXp: 0, station,
+    };
+    f.station = station;
     this.game.world.furnaces.set(this.openContainerKey, f);
+
     const inv = this.game.inventory;
     const fArr = [f.input, f.fuel, f.output];
+    const stationMeta = station === 'blast_furnace'
+      ? { title: 'Blast Furnace', badge: 'Ores & Metals Only · 2× Speed (5s)', inputLabel: 'Ores & Raw Metals Only', fuelLabel: 'Fuel (2× Burn Rate · 8 items/Coal)' }
+      : station === 'smoker'
+        ? { title: 'Smoker', badge: 'Food Only · 2× Speed (5s)', inputLabel: 'Raw Meats, Fish, Potato & Kelp Only', fuelLabel: 'Fuel (2× Burn Rate · 8 items/Coal)' }
+        : { title: 'Furnace', badge: 'All Smeltables · 10s/item', inputLabel: 'Ore / Food / Log / Stone / Sand / Wet Sponge', fuelLabel: 'Fuel (Coal / Charcoal / Logs / Lava)' };
+
+    const invalidInput = f.input && !getSmeltRecipe(f.input.id, station);
+    const invalidMsg = invalidInput
+      ? (station === 'blast_furnace'
+        ? `Cannot smelt ${getDef(f.input.id)?.name || 'this item'} here — Blast Furnace accepts Ores & Metals only (fuel is NOT wasted).`
+        : station === 'smoker'
+          ? `Cannot cook ${getDef(f.input.id)?.name || 'this item'} here — Smoker accepts Food items only (fuel is NOT wasted).`
+          : `${getDef(f.input.id)?.name || 'This item'} is not smeltable.`)
+      : '';
+    const isLit = (f.burnTime || 0) > 0;
+    const storedXpInt = Math.floor(f.storedXp || 0);
+
+    this._lastFurnaceKey = `${f.input?.id || 0}:${f.input?.count || 0}|${f.fuel?.id || 0}:${f.fuel?.count || 0}|${f.output?.id || 0}:${f.output?.count || 0}|${isLit ? 1 : 0}`;
 
     let invHtml = '';
     for (let i = 9; i < 36; i++) invHtml += this._slotHTML(inv.slots[i], '', `data-inv="${i}"`);
@@ -1702,23 +1934,31 @@ export class UIManager {
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>Smelting Furnace</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2>${stationMeta.title}</h2>
+          <span class="station-hint-badge ${station}">${stationMeta.badge}</span>
+        </div>
         <button class="modal-close" id="btn-close-modal">Close</button>
       </div>
+      ${invalidMsg ? `<div class="station-warn-banner">⚠ ${invalidMsg}</div>` : ''}
       <div class="furnace-area">
         <div class="furnace-col">
-          <span class="field-label" style="margin:0;">Raw Ore / Potato / Sand / Cobble</span>
+          <span class="field-label" style="margin:0;">${stationMeta.inputLabel}</span>
           ${this._slotHTML(f.input, '', 'data-fslot="0"')}
-          <div class="flame-bar"><div id="f-burn" style="width:${(f.burnTime / Math.max(0.1, f.burnMax)) * 100}%"></div></div>
+          <div class="flame-status-row">
+            <span class="flame-icon ${isLit ? 'lit' : ''}" id="f-flame-icon">🔥</span>
+            <div class="flame-bar"><div id="f-burn" style="width:${Math.min(100, (f.burnTime / Math.max(0.1, f.burnMax)) * 100)}%"></div></div>
+          </div>
           ${this._slotHTML(f.fuel, '', 'data-fslot="1"')}
-          <span class="field-label" style="margin:0;">Fuel (Coal / Logs / Planks)</span>
+          <span class="field-label" style="margin:0;">${stationMeta.fuelLabel}</span>
         </div>
         <div class="furnace-col">
           <div class="craft-arrow">→</div>
-          <div class="flame-bar" style="width:84px"><div id="f-prog" style="width:${f.progress * 100}%"></div></div>
+          <div class="flame-bar" style="width:92px"><div id="f-prog" style="width:${Math.min(100, (f.progress || 0) * 100)}%"></div></div>
+          <span style="font-size:10.5px;color:rgba(210,224,242,0.68);">${isLit ? 'Smelting...' : 'Unlit (Idle)'}</span>
         </div>
         <div class="furnace-col">
-          <span class="field-label" style="margin:0;">Smelted Output</span>
+          <span class="field-label" style="margin:0;">Smelted Output${storedXpInt > 0 ? ` · +${storedXpInt} XP` : ''}</span>
           ${this._slotHTML(f.output, f.output ? 'selected' : '', 'data-fslot="2"')}
         </div>
       </div>
@@ -1726,12 +1966,28 @@ export class UIManager {
     `;
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
+    const claimStoredXpIfTaken = (prevOutCount, nextOutCount) => {
+      if (prevOutCount > nextOutCount && (f.storedXp || 0) > 0) {
+        const xpAward = Math.max(1, Math.round(f.storedXp));
+        f.storedXp = 0;
+        this.game.player.addXP(xpAward);
+        this.showToast(`Claimed +${xpAward} Smelting XP!`);
+      }
+    };
     const syncF = () => { f.input = fArr[0]; f.fuel = fArr[1]; f.output = fArr[2]; };
 
     this.elModal.querySelectorAll('[data-fslot]').forEach((el) => {
       const idx = parseInt(el.dataset.fslot, 10);
-      el.addEventListener('click', () => { this._handleSlotClick(fArr, idx, false); syncF(); });
-      el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(fArr, idx, true); syncF(); });
+      const handleF = (isRight) => {
+        // Prevent placing arbitrary items into output slot (idx === 2)
+        if (idx === 2 && this.cursorItem) return;
+        const prevOut = fArr[2]?.count || 0;
+        this._handleSlotClick(fArr, idx, isRight);
+        syncF();
+        if (idx === 2) claimStoredXpIfTaken(prevOut, fArr[2]?.count || 0);
+      };
+      el.addEventListener('click', () => handleF(false));
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); handleF(true); });
     });
     this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
       const idx = parseInt(el.dataset.inv, 10);
@@ -1743,10 +1999,18 @@ export class UIManager {
   _updateFurnaceLiveBars() {
     const f = this.game.world.furnaces.get(this.openContainerKey);
     if (!f) return;
+    const isLit = (f.burnTime || 0) > 0;
+    const curKey = `${f.input?.id || 0}:${f.input?.count || 0}|${f.fuel?.id || 0}:${f.fuel?.count || 0}|${f.output?.id || 0}:${f.output?.count || 0}|${isLit ? 1 : 0}`;
+    if (this._lastFurnaceKey !== curKey) {
+      this._renderFurnaceModal();
+      return;
+    }
     const b = document.getElementById('f-burn');
     const p = document.getElementById('f-prog');
+    const ic = document.getElementById('f-flame-icon');
     if (b) b.style.width = `${Math.min(100, (f.burnTime / Math.max(0.1, f.burnMax)) * 100)}%`;
-    if (p) p.style.width = `${Math.min(100, f.progress * 100)}%`;
+    if (p) p.style.width = `${Math.min(100, (f.progress || 0) * 100)}%`;
+    if (ic) ic.classList.toggle('lit', isLit);
   }
 
   // ---- 3. STORAGE / TREASURE CHEST MODAL ----
@@ -1927,123 +2191,116 @@ export class UIManager {
     });
   }
 
-  // ---- 3B-2. ARCANE ENCHANTING TABLE & 13 MINESHAFT LIBRARY ENCHANTMENT BOOKS ----
-  _isNearEnchantTable() {
+  // ---- 3B-2. REPAIRED ARCANE ENCHANTING TABLE & 35-ENCHANTMENT CODEX ----
+  _findNearestEnchantTableKey() {
+    if (this.enchantTableKey) {
+      const [tx, ty, tz] = this.enchantTableKey.split(',').map(Number);
+      if (this.game.world.getBlock(tx, ty, tz) === B.ENCHANT_TABLE) return this.enchantTableKey;
+    }
     const p = this.game.player;
     const w = this.game.world;
     const px = Math.floor(p.x), py = Math.floor(p.y), pz = Math.floor(p.z);
     for (let dy = -2; dy <= 3; dy++) {
       for (let dz = -5; dz <= 5; dz++) {
         for (let dx = -5; dx <= 5; dx++) {
-          if (w.getBlock(px + dx, py + dy, pz + dz) === B.ENCHANT_TABLE) return true;
+          if (w.getBlock(px + dx, py + dy, pz + dz) === B.ENCHANT_TABLE) {
+            return `${px + dx},${py + dy},${pz + dz}`;
+          }
         }
       }
     }
-    return false;
+    return null;
+  }
+
+  _countEnchantBookshelves(tableKey) {
+    if (!tableKey) return 0;
+    const [tx, ty, tz] = tableKey.split(',').map(Number);
+    const w = this.game.world;
+    let count = 0;
+    // Authentic Minecraft 5x5 perimeter (2 blocks from table, dy = 0..1) requiring unobstructed air gap!
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
+          if (w.getBlock(tx + dx, ty + dy, tz + dz) !== B.BOOKSHELF) continue;
+          const gx = tx + Math.sign(dx);
+          const gz = tz + Math.sign(dz);
+          const gap0 = w.getBlock(gx, ty, gz);
+          const gap1 = w.getBlock(gx, ty + dy, gz);
+          if (!isOpaqueBlock(gap0) && !isOpaqueBlock(gap1)) {
+            count++;
+            if (count >= 15) return 15;
+          }
+        }
+      }
+    }
+    return count;
   }
 
   _renderEnchantModal() {
     const inv = this.game.inventory;
     const p = this.game.player;
-    const atTable = this.enchantAtTable || this._isNearEnchantTable();
+    const tableKey = this._findNearestEnchantTableKey();
+    const atTable = Boolean(this.enchantAtTable && tableKey) || Boolean(tableKey);
+    const shelves = atTable ? this._countEnchantBookshelves(tableKey) : 0;
+    const maxOfferPreview = shelves >= 15 ? 30 : Math.max(8, shelves * 2);
 
-    // Gather all enchantable gear across Hotbar, Off-Hand, Worn Armor, and Backpack
-    const gearItems = [];
-    const pushGear = (loc, tag, stack) => {
-      if (!stack || !getItemEquipKind(stack.id)) return;
-      gearItems.push({ loc, key: `${loc.area}:${loc.idx ?? loc.key ?? 0}`, tag, stack });
-    };
-    if (inv.offhand) pushGear({ area: 'offhand' }, 'Off-Hand', inv.offhand);
-    for (const k of ARMOR_SLOT_NAMES) {
-      if (inv.armor[k]) pushGear({ area: 'armor', key: k }, `Worn ${k}`, inv.armor[k]);
-    }
-    for (let i = 0; i < 36; i++) {
-      if (inv.slots[i]) pushGear({ area: 'slot', idx: i }, i < 9 ? `Hotbar ${i + 1}` : 'Backpack', inv.slots[i]);
-    }
+    const gear = this.enchantGearSlot;
+    const lapis = this.enchantLapisSlot;
+    const lapisCount = (lapis && lapis.id === ITEM.LAPIS) ? lapis.count : 0;
+    const offers = (atTable && gear) ? generateEnchantTableOffers(gear, shelves, this.enchantSeed) : null;
 
-    // Gather all Mineshaft Library Enchanted Books in inventory
-    const bookItems = [];
-    for (let i = 0; i < 36; i++) {
-      const st = inv.slots[i];
-      if (st && st.id === ITEM.ENCHANTED_BOOK && st.enchants && Object.keys(st.enchants).length > 0) {
-        const [enchId, lvl] = Object.entries(st.enchants)[0];
-        bookItems.push({ slotIdx: i, stack: st, enchId, lvl, def: ENCHANTS[enchId] });
-      }
-    }
-
-    // Validate current selection or auto-select first available
-    let selGear = gearItems.find((g) => this.enchantTargetLoc && g.key === `${this.enchantTargetLoc.area}:${this.enchantTargetLoc.idx ?? this.enchantTargetLoc.key ?? 0}`);
-    if (!selGear) {
-      selGear = gearItems[0] || null;
-      this.enchantTargetLoc = selGear ? selGear.loc : null;
-    }
-    let selBook = bookItems.find((b) => b.slotIdx === this.enchantBookSlot);
-    if (!selBook) {
-      selBook = bookItems[0] || null;
-      this.enchantBookSlot = selBook ? selBook.slotIdx : null;
-    }
-
-    // Compute live compatibility, conflicts & XP cost
-    let previewText = 'Select an equipment piece and a Mineshaft Library Enchanted Book to enchant.';
-    let canInfuse = false;
-    let costBadge = '';
-    if (selGear && selBook) {
-      const check = canApplyEnchantToItem(selGear.stack, selBook.enchId, selBook.lvl);
-      if (!atTable) {
-        previewText = 'Right-click a placed Enchanting Table in the world to apply Enchanted Books!';
-      } else if (!check.ok) {
-        previewText = check.reason;
-      } else if (!p.creative && p.xpLevel < check.xpCost) {
-        previewText = `Infuses ${formatEnchantLabel(selBook.enchId, check.nextLvl)} · Needs XP Level ${check.xpCost} (You are Lv ${p.xpLevel}).`;
-        costBadge = `Cost: ${check.xpCost} LV`;
+    let tableStatus = '';
+    if (!atTable) {
+      tableStatus = 'Codex Reference Mode — right-click a placed Enchanting Table in the world to enchant with Lapis Lazuli.';
+    } else if (!gear) {
+      tableStatus = 'Place an unenchanted Weapon, Tool, Armor piece, Bow, Crossbow, Trident, or Fishing Rod in the Gear slot.';
+    } else if (isItemEnchanted(gear)) {
+      tableStatus = 'This item is already enchanted — use a Forged Iron Anvil to add Enchanted Books, upgrade tiers, or combine gear!';
+    } else if (!offers) {
+      const equipKind = getItemEquipKind(gear.id);
+      if (equipKind === 'shears' || equipKind === 'flint_steel' || equipKind === 'shield') {
+        tableStatus = `${getDef(gear.id)?.name || 'This item'} is Anvil-only for enchantments — combine with Enchanted Books on a Forged Iron Anvil!`;
       } else {
-        canInfuse = true;
-        previewText = `Infuse ${formatItemDisplayName(selGear.stack)} with ${formatEnchantLabel(selBook.enchId, check.nextLvl)}!`;
-        costBadge = p.creative ? 'Creative (0 LV)' : `Cost: ${check.xpCost} LV`;
+        tableStatus = 'This item cannot be enchanted on the Enchanting Table.';
       }
     }
 
-    const gearListHtml = gearItems.length === 0
-      ? `<div style="font-size:12px;color:rgba(210,220,234,0.62);padding:10px;">Craft Tools, Swords, Bows, Crossbows, Shields, or Armor to enchant them here.</div>`
-      : gearItems.map((g, idx) => {
-          const isSel = selGear && g.key === selGear.key;
-          const curEnch = isItemEnchanted(g.stack)
-            ? Object.entries(g.stack.enchants).map(([k, v]) => formatEnchantLabel(k, v)).join(', ')
-            : 'Not enchanted yet';
+    const offersHtml = offers
+      ? offers.map((o, idx) => {
+          const hasLvl = p.creative || p.xpLevel >= o.reqLevel;
+          const hasLapis = p.creative || lapisCount >= o.lapisCost;
+          const canPick = hasLvl && hasLapis;
+          const clueBonus = Object.keys(o.enchants).length > 1 ? ' + ?' : '';
           return `
-            <button class="enchant-pick ${isSel ? 'active' : ''}" data-ench-gear="${idx}">
-              <img src="${this.game.atlas.getIconDataURL(g.stack.id)}" />
-              <div style="min-width:0;flex:1;">
-                <div style="font-weight:700;font-size:12.5px;">${formatItemDisplayName(g.stack)} <span style="opacity:0.55;font-size:10.5px;">(${g.tag})</span></div>
-                <div class="enchant-pick-meta">${curEnch}</div>
+            <button class="enchant-offer-row ${canPick ? 'ready' : ''}" data-ench-offer="${idx}" ${canPick ? '' : 'disabled'}>
+              <div class="offer-left">
+                <span class="offer-slot-num">${o.slot}</span>
+                <div>
+                  <div class="offer-clue">${o.clueLabel}${clueBonus}</div>
+                  <div class="offer-cost">
+                    Cost: <b>${o.lapisCost} Lapis</b> + <b>${o.levelCost} Lv</b>
+                    ${!hasLapis ? ' · <span style="color:#ff9b9b">Need Lapis</span>' : (!hasLvl ? ` · <span style="color:#ff9b9b">Needs Lv ${o.reqLevel}</span>` : '')}
+                  </div>
+                </div>
               </div>
+              <span class="offer-req-badge ${hasLvl ? 'met' : ''}">Lv ${o.reqLevel}</span>
             </button>`;
-        }).join('');
+        }).join('')
+      : `<div class="enchant-empty-note">${tableStatus}</div>`;
 
-    const bookListHtml = bookItems.length === 0
-      ? `<div style="font-size:12px;color:rgba(218,224,238,0.72);padding:10px;line-height:1.45;">
-          <strong>No Library Enchanted Books in inventory.</strong><br/>
-          All 13 Enchanted Books drop <em>exclusively</em> from treasure chests inside cobwebbed <b>Mineshaft Libraries</b>.
-          <div style="margin-top:8px;"><button class="btn-secondary" id="btn-find-library-mine" style="border-color:rgba(56,189,248,0.55);color:#bae6fd;">Open Atlas → Nearest Mine</button></div>
-        </div>`
-      : bookItems.map((b) => {
-          const isSel = selBook && b.slotIdx === selBook.slotIdx;
-          const lbl = formatEnchantLabel(b.enchId, b.lvl);
-          return `
-            <button class="enchant-pick ${isSel ? 'active' : ''}" data-ench-book="${b.slotIdx}">
-              <img src="${this.game.atlas.getIconDataURL(ITEM.ENCHANTED_BOOK)}" />
-              <div style="min-width:0;flex:1;">
-                <div style="font-weight:700;font-size:12.5px;color:#e9d5ff;">${lbl}</div>
-                <div class="enchant-pick-meta" style="color:rgba(210,224,242,0.72);">${b.def?.desc || ''}</div>
-              </div>
-            </button>`;
-        }).join('');
+    let invHtml = '';
+    for (let i = 9; i < 36; i++) invHtml += this._slotHTML(inv.slots[i], '', `data-inv="${i}"`);
+    for (let i = 0; i < 9; i++) invHtml += this._slotHTML(inv.slots[i], i === inv.selected ? 'selected' : '', `data-inv="${i}"`, i + 1);
 
     const codexHtml = ENCHANT_LIST.map((e, idx) => {
-      const conf = e.conflicts.length ? ` · ⚠ No ${e.conflicts.map((cid) => ENCHANTS[cid].name).join('/')}` : '';
+      const conf = e.conflicts.length ? ` · ⚠ Conflicts: ${e.conflicts.map((cid) => ENCHANTS[cid]?.name || cid).join(', ')}` : '';
+      const badge = e.treasureOnly
+        ? '<span class="codex-tag treasure">Treasure</span>'
+        : (e.tableItems.length === 0 ? '<span class="codex-tag anvil">Anvil-Only</span>' : '');
       return `
         <div class="codex-card">
-          <div><strong>${idx + 1}. ${e.name}</strong> <span style="color:#a7f96e;font-family:monospace;">Max ${e.maxLevel}</span></div>
+          <div><strong>${idx + 1}. ${e.name}</strong> <span style="color:#a7f96e;font-family:monospace;">I–${e.maxLevel}</span> ${badge}</div>
           <div style="color:rgba(226,234,246,0.82);margin-top:2px;">${e.desc}</div>
           <div class="codex-meta">Fits: ${e.appliesTo.join(', ')}${conf}</div>
         </div>`;
@@ -2051,153 +2308,530 @@ export class UIManager {
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>${atTable ? 'Arcane Enchanting Table' : 'Enchanting Codex (13 Library Books)'}</h2>
+        <h2>${atTable ? 'Arcane Enchanting Table' : 'Complete 35-Enchantment Codex'}</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          ${atTable ? `<span class="shelf-power-pill">Bookshelves: ${shelves}/15 · Max Offer Lv ${maxOfferPreview}</span>` : ''}
+          <span class="xp-lvl-pill" style="font-size:12px;">XP LV ${p.xpLevel} / ${MAX_XP_LEVEL}</span>
+          <button class="modal-close" id="btn-close-modal">Close (Esc)</button>
+        </div>
+      </div>
+
+      ${atTable ? `
+        <div class="enchant-table-layout">
+          <div class="enchant-inputs-panel">
+            <div class="enchant-slot-box">
+              <span class="field-label" style="margin:0;">Gear Slot</span>
+              ${this._slotHTML(this.enchantGearSlot, this.enchantGearSlot ? 'selected' : '', 'data-et-gear="1"', 'GEAR')}
+            </div>
+            <div class="enchant-slot-box">
+              <span class="field-label" style="margin:0;">Lapis Lazuli</span>
+              ${this._slotHTML(this.enchantLapisSlot, lapisCount > 0 ? 'selected' : '', 'data-et-lapis="1"', 'LAPIS')}
+            </div>
+            <div style="font-size:10.5px;color:rgba(205,218,238,0.72);line-height:1.35;text-align:center;">
+              Place up to <b>15 Bookshelves</b> 1 block away with air gap to unlock Lv 30 offers.<br/>
+              Shift-click inventory items to load quickly.
+            </div>
+          </div>
+          <div class="enchant-offers-panel">
+            <div class="field-label" style="margin:0 0 6px;">Choose Enchantment Offer (Spends 1–3 Lapis & 1–3 Levels)</div>
+            <div class="enchant-offers-list">${offersHtml}</div>
+          </div>
+        </div>
+        <div class="inv-grid">${invHtml}</div>
+      ` : `
+        <div class="alchemy-banner">
+          <div>
+            <strong>All 35 Enchantments</strong> · Craft an <b>Enchanting Table</b> (4 Obsidian + 2 Diamonds + 1 Book) with Bookshelves & <b>Lapis Lazuli</b>, or combine Enchanted Books from <b>Mineshaft Libraries</b>, <b>Librarians</b>, <b>Fishing</b>, and <b>Structures</b> on a <b>Forged Iron Anvil</b>!
+          </div>
+        </div>
+      `}
+
+      <div>
+        <div class="field-label" style="margin:0 0 6px 0;">All 35 Enchantments (${ENCHANT_LIST.length} Total · 7 Conflict Groups)</div>
+        <div class="codex-grid">${codexHtml}</div>
+      </div>
+    `;
+
+    this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
+
+    if (atTable) {
+      const etSlots = [this.enchantGearSlot, this.enchantLapisSlot];
+      const syncEt = () => {
+        this.enchantGearSlot = etSlots[0];
+        this.enchantLapisSlot = etSlots[1];
+      };
+      const gearEl = this.elModal.querySelector('[data-et-gear]');
+      const lapisEl = this.elModal.querySelector('[data-et-lapis]');
+      if (gearEl) {
+        gearEl.addEventListener('click', () => {
+          if (this.cursorItem && this.cursorItem.id === ITEM.LAPIS) {
+            this.showToast('Place Lapis Lazuli in the Lapis slot!');
+            return;
+          }
+          this._handleSlotClick(etSlots, 0, false);
+          syncEt();
+          this.renderModal();
+        });
+        gearEl.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          this._handleSlotClick(etSlots, 0, true);
+          syncEt();
+          this.renderModal();
+        });
+      }
+      if (lapisEl) {
+        lapisEl.addEventListener('click', () => {
+          if (this.cursorItem && this.cursorItem.id !== ITEM.LAPIS) {
+            this.showToast('Only Lapis Lazuli fits in the Lapis slot!');
+            return;
+          }
+          this._handleSlotClick(etSlots, 1, false);
+          syncEt();
+          this.renderModal();
+        });
+        lapisEl.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (this.cursorItem && this.cursorItem.id !== ITEM.LAPIS) return;
+          this._handleSlotClick(etSlots, 1, true);
+          syncEt();
+          this.renderModal();
+        });
+      }
+
+      this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
+        const idx = parseInt(el.dataset.inv, 10);
+        el.addEventListener('click', (e) => {
+          if (e.shiftKey && !this.cursorItem && inv.slots[idx]) {
+            const st = inv.slots[idx];
+            if (st.id === ITEM.LAPIS) {
+              if (!this.enchantLapisSlot) {
+                this.enchantLapisSlot = st;
+                inv.slots[idx] = null;
+              } else if (this.enchantLapisSlot.id === ITEM.LAPIS && this.enchantLapisSlot.count < 64) {
+                const move = Math.min(st.count, 64 - this.enchantLapisSlot.count);
+                this.enchantLapisSlot.count += move;
+                st.count -= move;
+                if (st.count <= 0) inv.slots[idx] = null;
+              }
+              this.refreshHotbar();
+              this.renderModal();
+              return;
+            } else if (!this.enchantGearSlot && getItemEquipKind(st.id)) {
+              this.enchantGearSlot = st;
+              inv.slots[idx] = null;
+              this.refreshHotbar();
+              this.renderModal();
+              return;
+            }
+          }
+          this._handleSlotClick(inv.slots, idx, false);
+        });
+        el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(inv.slots, idx, true); });
+      });
+
+      this.elModal.querySelectorAll('[data-ench-offer]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!offers || !this.enchantGearSlot) return;
+          const o = offers[parseInt(btn.dataset.enchOffer, 10)];
+          if (!o) return;
+          const curLapis = (this.enchantLapisSlot && this.enchantLapisSlot.id === ITEM.LAPIS) ? this.enchantLapisSlot.count : 0;
+          if (!p.creative && p.xpLevel < o.reqLevel) {
+            this.showToast(`Requires XP Level ${o.reqLevel}!`);
+            return;
+          }
+          if (!p.creative && curLapis < o.lapisCost) {
+            this.showToast(`Requires ${o.lapisCost} Lapis Lazuli!`);
+            return;
+          }
+          this.enchantGearSlot.enchants = { ...o.enchants };
+          if (!p.creative) {
+            p.xpLevel = Math.max(0, p.xpLevel - o.levelCost);
+            this.enchantLapisSlot.count -= o.lapisCost;
+            if (this.enchantLapisSlot.count <= 0) this.enchantLapisSlot = null;
+          }
+          this.enchantSeed = ((this.enchantSeed * 1664525 + 1013904223) >>> 0) || 1;
+          this.game.audio.playDiscovery();
+          const gained = Object.entries(o.enchants).map(([k, v]) => formatEnchantLabel(k, v)).join(', ');
+          this.showToast(`Enchanted: ${gained}! (-${p.creative ? 0 : o.levelCost} Lv, -${p.creative ? 0 : o.lapisCost} Lapis)`);
+          this.refreshHotbar();
+          this.renderModal();
+        });
+      });
+    }
+  }
+
+  // ---- 3B-3. BRAND-NEW FORGED IRON ANVIL MODAL ----
+  _renderAnvilModal() {
+    const inv = this.game.inventory;
+    const p = this.game.player;
+    const world = this.game.world;
+
+    let stageLabel = 'Intact';
+    let stageCls = 'intact';
+    if (this.anvilKey) {
+      const [ax, ay, az] = this.anvilKey.split(',').map(Number);
+      const ab = world.getBlock(ax, ay, az);
+      if (ab === B.ANVIL_CHIPPED) { stageLabel = 'Chipped'; stageCls = 'chipped'; }
+      else if (ab === B.ANVIL_DAMAGED) { stageLabel = 'Damaged'; stageCls = 'damaged'; }
+    }
+
+    const op = computeAnvilOperation(this.anvilTarget, this.anvilSacrifice, this.anvilRename, p.creative);
+    const canTake = op.ok && (p.creative || p.xpLevel >= op.cost);
+    const defaultName = this.anvilTarget ? formatItemDisplayName(this.anvilTarget) : '';
+
+    let statusHtml = '';
+    if (op.ok) {
+      const costStr = p.creative ? `Cost: ${op.cost} Lv (Creative Free)` : `Enchantment Cost: ${op.cost} Level${op.cost === 1 ? '' : 's'}`;
+      const affordCls = canTake ? 'ok' : 'need-xp';
+      statusHtml = `<div class="anvil-cost-pill ${affordCls}">${costStr}${!canTake ? ` (You have Lv ${p.xpLevel})` : ''}</div>`;
+    } else if (op.tooExpensive) {
+      statusHtml = `<div class="anvil-cost-pill too-expensive">Too Expensive! (${op.cost} Lv > 39 Cap)</div>`;
+    } else if (this.anvilTarget && (this.anvilSacrifice || this.anvilRename.trim())) {
+      statusHtml = `<div class="anvil-reject-banner">✕ ${op.reason}</div>`;
+    } else {
+      statusHtml = `<div class="anvil-hint">Place gear in Slot 1 + Enchanted Book, matching item, or repair material in Slot 2 — or type a custom name.</div>`;
+    }
+
+    let invHtml = '';
+    for (let i = 9; i < 36; i++) invHtml += this._slotHTML(inv.slots[i], '', `data-inv="${i}"`);
+    for (let i = 0; i < 9; i++) invHtml += this._slotHTML(inv.slots[i], i === inv.selected ? 'selected' : '', `data-inv="${i}"`, i + 1);
+
+    this.elModal.innerHTML = `
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2>Forged Iron Anvil</h2>
+          <span class="anvil-stage-badge ${stageCls}">Condition: ${stageLabel}</span>
+        </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="xp-lvl-pill" style="font-size:12px;">XP LV ${p.xpLevel} / ${MAX_XP_LEVEL}</span>
           <button class="modal-close" id="btn-close-modal">Close (Esc)</button>
         </div>
       </div>
 
-      <div class="alchemy-banner ${atTable ? 'station-ready' : ''}">
-        <div>
-          <strong>${atTable ? 'Enchanting Table Active' : 'Mineshaft Library Codex'}</strong> ·
-          All 13 Enchanted Books are found <strong>exclusively</strong> inside cobwebbed <strong>Mineshaft Library</strong> chests (never crafted or rolled freely). Earn XP from defeated monsters, mined ores, or thrown Bottles o' Enchanting!
+      <div class="anvil-layout">
+        <div class="anvil-rename-row">
+          <span class="field-label" style="margin:0;white-space:nowrap;">Item Name</span>
+          <input id="anvil-rename-input" class="text-input" maxlength="32"
+            placeholder="${defaultName ? defaultName.replace(/"/g, '&quot;') : 'Rename item (+1 Lv)...'}"
+            value="${(this.anvilRename || '').replace(/"/g, '&quot;')}"
+            ${this.anvilTarget ? '' : 'disabled'} />
         </div>
+
+        <div class="anvil-slots-row">
+          <div class="anvil-slot-col">
+            <span class="field-label" style="margin:0;">Target Item</span>
+            ${this._slotHTML(this.anvilTarget, this.anvilTarget ? 'selected' : '', 'data-anvil-slot="0"', 'IN 1')}
+          </div>
+          <div class="anvil-op-sym">+</div>
+          <div class="anvil-slot-col">
+            <span class="field-label" style="margin:0;">Sacrifice / Book / Material</span>
+            ${this._slotHTML(this.anvilSacrifice, this.anvilSacrifice ? 'selected' : '', 'data-anvil-slot="1"', 'IN 2')}
+          </div>
+          <div class="anvil-op-sym ${op.tooExpensive || (!op.ok && this.anvilTarget && this.anvilSacrifice) ? 'blocked' : ''}">→</div>
+          <div class="anvil-slot-col">
+            <span class="field-label" style="margin:0;">Result Output</span>
+            <div id="anvil-out-host">
+              ${this._slotHTML(op.ok ? op.result : null, canTake ? 'selected anvil-ready' : '', 'data-anvil-out="1"', 'OUT')}
+            </div>
+          </div>
+        </div>
+
+        <div id="anvil-status-host">${statusHtml}</div>
       </div>
 
-      <div class="enchant-layout">
-        <div class="enchant-col">
-          <div class="field-label" style="margin:0;">1. Select Equipment (${gearItems.length})</div>
-          <div class="enchant-list">${gearListHtml}</div>
-        </div>
-        <div class="enchant-col">
-          <div class="field-label" style="margin:0;">2. Select Mineshaft Library Book (${bookItems.length})</div>
-          <div class="enchant-list">${bookListHtml}</div>
-        </div>
-      </div>
-
-      <div class="enchant-preview ${canInfuse ? 'ready' : ''}">
-        <div style="min-width:0;">
-          <div style="font-size:13px;font-weight:700;color:${canInfuse ? '#bbf7d0' : '#f1e4ff'};">${previewText}</div>
-          ${costBadge ? `<div style="font-size:11px;color:#a7f96e;margin-top:2px;font-family:monospace;">${costBadge} · Enchanted items gain a flowing complementary arcane glint!</div>` : ''}
-        </div>
-        <button class="craft-btn" id="btn-apply-enchant" ${canInfuse ? '' : 'disabled'} style="padding:10px 18px;font-size:12px;">Enchant</button>
-      </div>
-
-      <div>
-        <div class="field-label" style="margin:0 0 6px 0;">All 13 Essential Mineshaft Library Enchantments</div>
-        <div class="codex-grid">${codexHtml}</div>
-      </div>
+      <div class="field-label" style="margin:0;">Backpack & Hotbar (Click or Shift-Click to load Anvil slots · Supports Shears, Flint & Steel, Trident, Fishing Rod & all 35 Enchants)</div>
+      <div class="inv-grid">${invHtml}</div>
     `;
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
-    const findMineBtn = this.elModal.querySelector('#btn-find-library-mine');
-    if (findMineBtn) findMineBtn.addEventListener('click', () => this.openModal('map'));
 
-    this.elModal.querySelectorAll('[data-ench-gear]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const g = gearItems[parseInt(btn.dataset.enchGear, 10)];
-        if (g) {
-          this.enchantTargetLoc = g.loc;
-          this.renderModal();
+    const aSlots = [this.anvilTarget, this.anvilSacrifice];
+    const syncAnvil = () => {
+      this.anvilTarget = aSlots[0];
+      this.anvilSacrifice = aSlots[1];
+    };
+
+    const bindAnvilOutput = () => {
+      const outEl = this.elModal.querySelector('[data-anvil-out]');
+      if (!outEl) return;
+      outEl.addEventListener('click', () => {
+        const curOp = computeAnvilOperation(this.anvilTarget, this.anvilSacrifice, this.anvilRename, p.creative);
+        if (!curOp.ok) {
+          if (curOp.reason) this.showToast(curOp.reason);
+          return;
         }
-      });
-    });
+        if (!p.creative && p.xpLevel < curOp.cost) {
+          this.showToast(`Needs XP Level ${curOp.cost} (You are Lv ${p.xpLevel})`);
+          return;
+        }
+        if (!p.creative) p.xpLevel = Math.max(0, p.xpLevel - curOp.cost);
+        // Consume inputs
+        this.anvilTarget = null;
+        if (this.anvilSacrifice && curOp.consumedSacrificeCount > 0) {
+          this.anvilSacrifice.count -= curOp.consumedSacrificeCount;
+          if (this.anvilSacrifice.count <= 0) this.anvilSacrifice = null;
+        }
+        this.anvilRename = '';
 
-    this.elModal.querySelectorAll('[data-ench-book]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.enchantBookSlot = parseInt(btn.dataset.enchBook, 10);
+        // Deliver output stack
+        if (!this.cursorItem) {
+          this._returnStackSafe(curOp.result);
+        } else {
+          this._returnStackSafe(curOp.result);
+        }
+
+        // Authentic 12% Anvil wear degradation per completed operation (Survival)
+        let brokeAnvil = false;
+        if (!p.creative && this.anvilKey && Math.random() < 0.12) {
+          const [ax, ay, az] = this.anvilKey.split(',').map(Number);
+          const curB = world.getBlock(ax, ay, az);
+          const curMeta = world.getMeta(ax, ay, az);
+          if (curB === B.ANVIL) {
+            world.setBlock(ax, ay, az, B.ANVIL_CHIPPED, true, curMeta);
+            this.showToast('The Anvil became Chipped!');
+          } else if (curB === B.ANVIL_CHIPPED) {
+            world.setBlock(ax, ay, az, B.ANVIL_DAMAGED, true, curMeta);
+            this.showToast('The Anvil became Damaged!');
+          } else if (curB === B.ANVIL_DAMAGED) {
+            world.setBlock(ax, ay, az, B.AIR, true, 0);
+            brokeAnvil = true;
+          }
+        }
+
+        if (brokeAnvil) {
+          this.game.audio.playAnvilBreak?.();
+          this.showToast('The Anvil shattered from wear!');
+          this.closeModal();
+          return;
+        }
+        this.game.audio.playAnvilUse?.();
+        this.showToast(`Forged ${formatItemDisplayName(curOp.result)}! (-${p.creative ? 0 : curOp.cost} XP Lv)`);
+        this.refreshHotbar();
         this.renderModal();
       });
-    });
+    };
+    bindAnvilOutput();
 
-    const applyBtn = this.elModal.querySelector('#btn-apply-enchant');
-    if (applyBtn && canInfuse) {
-      applyBtn.addEventListener('click', () => {
-        const res = inv.enchantItemWithBook(this.enchantTargetLoc, this.enchantBookSlot, p);
-        if (res.ok) {
-          this.game.audio.playDiscovery();
-          this.showToast(`Enchanted with ${res.label}! (-${p.creative ? 0 : res.xpCost} XP LV)`);
-          this.refreshHotbar();
-          this.renderModal();
-        } else {
-          this.showToast(res.reason || 'Cannot apply enchantment');
+    // Live Rename input updates preview without losing input focus!
+    const renameInp = this.elModal.querySelector('#anvil-rename-input');
+    if (renameInp) {
+      renameInp.addEventListener('keydown', (e) => e.stopPropagation());
+      renameInp.addEventListener('input', (e) => {
+        this.anvilRename = e.target.value;
+        const liveOp = computeAnvilOperation(this.anvilTarget, this.anvilSacrifice, this.anvilRename, p.creative);
+        const liveTake = liveOp.ok && (p.creative || p.xpLevel >= liveOp.cost);
+        const outHost = this.elModal.querySelector('#anvil-out-host');
+        const statusHost = this.elModal.querySelector('#anvil-status-host');
+        if (outHost) {
+          outHost.innerHTML = this._slotHTML(liveOp.ok ? liveOp.result : null, liveTake ? 'selected anvil-ready' : '', 'data-anvil-out="1"', 'OUT');
+          bindAnvilOutput();
+        }
+        if (statusHost) {
+          if (liveOp.ok) {
+            const cStr = p.creative ? `Cost: ${liveOp.cost} Lv (Creative Free)` : `Enchantment Cost: ${liveOp.cost} Level${liveOp.cost === 1 ? '' : 's'}`;
+            statusHost.innerHTML = `<div class="anvil-cost-pill ${liveTake ? 'ok' : 'need-xp'}">${cStr}${!liveTake ? ` (You have Lv ${p.xpLevel})` : ''}</div>`;
+          } else if (liveOp.tooExpensive) {
+            statusHost.innerHTML = `<div class="anvil-cost-pill too-expensive">Too Expensive! (${liveOp.cost} Lv > 39 Cap)</div>`;
+          } else if (this.anvilTarget && (this.anvilSacrifice || this.anvilRename.trim())) {
+            statusHost.innerHTML = `<div class="anvil-reject-banner">✕ ${liveOp.reason}</div>`;
+          } else {
+            statusHost.innerHTML = `<div class="anvil-hint">Place gear in Slot 1 + Enchanted Book, matching item, or repair material in Slot 2 — or type a custom name.</div>`;
+          }
         }
       });
     }
+
+    this.elModal.querySelectorAll('[data-anvil-slot]').forEach((el) => {
+      const idx = parseInt(el.dataset.anvilSlot, 10);
+      el.addEventListener('click', () => { this._handleSlotClick(aSlots, idx, false); syncAnvil(); if (idx === 0) this.anvilRename = ''; this.renderModal(); });
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(aSlots, idx, true); syncAnvil(); if (idx === 0) this.anvilRename = ''; this.renderModal(); });
+    });
+
+    this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
+      const idx = parseInt(el.dataset.inv, 10);
+      el.addEventListener('click', (e) => {
+        if (e.shiftKey && !this.cursorItem && inv.slots[idx]) {
+          if (!this.anvilTarget) {
+            this.anvilTarget = inv.slots[idx];
+            inv.slots[idx] = null;
+            this.anvilRename = '';
+            this.refreshHotbar();
+            this.renderModal();
+            return;
+          } else if (!this.anvilSacrifice) {
+            this.anvilSacrifice = inv.slots[idx];
+            inv.slots[idx] = null;
+            this.refreshHotbar();
+            this.renderModal();
+            return;
+          }
+        }
+        this._handleSlotClick(inv.slots, idx, false);
+      });
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(inv.slots, idx, true); });
+    });
   }
 
-  // ---- 3C. VILLAGER NPC TRADING MODAL ----
+  // ---- 3C. INDIVIDUALIZED 13-PROFESSION VILLAGER TRADING MODAL ----
   _renderTradeModal() {
     const inv = this.game.inventory;
-    const v = this.tradeVillager || { name: 'Village Merchant', role: 'Farmer' };
-    const role = v.role || 'Farmer';
+    const p = this.game.player;
+    const v = this.tradeVillager || { name: 'Villager', profession: 'farmer', offers: [], xp: 0, tier: 1 };
+    const profId = v.profession || 'farmer';
+    const profMeta = VILLAGER_PROFESSIONS[profId] || VILLAGER_PROFESSIONS.farmer;
+    const tierInfo = getVillagerTierInfo(v.xp || 0);
+    v.tier = tierInfo.level;
     const emeralds = inv.countOf(ITEM.EMERALD);
 
-    const visibleTrades = this.tradeShowAll
-      ? VILLAGER_TRADES
-      : VILLAGER_TRADES.filter((t) => t.role === role);
+    const offers = Array.isArray(v.offers) ? v.offers : [];
+    const unlockedOffers = offers.filter((o) => (o.tier || 1) <= tierInfo.level);
+    const repScore = getVillagerRepScore(v.rep);
+    const isHostile = v.rep ? ((v.rep.minorNeg || 0) + (v.rep.majorNeg || 0) * 2) >= 20 : false;
+    const nextTierXp = tierInfo.level >= 5 ? tierInfo.minXp : tierInfo.nextXp;
+    const tierProgPct = tierInfo.level >= 5
+      ? 100
+      : Math.max(0, Math.min(100, Math.round(((v.xp || 0) - tierInfo.minXp) / Math.max(1, nextTierXp - tierInfo.minXp) * 100)));
 
-    const rowsHtml = visibleTrades.map((t) => {
-      const idx = VILLAGER_TRADES.indexOf(t);
-      const costDef = getDef(t.cost.id);
-      const outDef = getDef(t.out.id);
-      const have = inv.countOf(t.cost.id);
-      const can = have >= t.cost.count;
-      return `
-        <div class="trade-row ${can ? 'affordable' : ''}">
-          <div class="trade-pair">
-            <span class="trade-role-tag">${t.role}</span>
-            <span class="trade-item">
-              <img src="${this.game.atlas.getIconDataURL(t.cost.id)}" />
-              <span>${t.cost.count}× ${costDef?.name}</span>
-              <span style="font-size:11px;font-weight:600;color:${can ? '#8ff0b3' : '#ff9990'};">(You: ${have})</span>
-            </span>
-            <span class="craft-arrow" style="font-size:16px;">→</span>
-            <span class="trade-item">
-              <img src="${this.game.atlas.getIconDataURL(t.out.id)}" />
-              <span>${t.out.count}× ${outDef?.name}</span>
-            </span>
-          </div>
-          <button class="craft-btn" data-trade="${idx}" ${can ? '' : 'disabled'}>Trade</button>
-        </div>`;
-    }).join('');
+    let repBannerHtml = '';
+    if (isHostile) {
+      repBannerHtml = `<div class="trade-rep-banner hostile">⚠ Reputation Penalized (${repScore}) — Prices Raised! Attacking or killing villagers inflates village prices.</div>`;
+    } else if (repScore < 0) {
+      repBannerHtml = `<div class="trade-rep-banner warn">⚠ Village Gossip Warning (${repScore}) — Prices slightly elevated.</div>`;
+    } else if (repScore >= 8) {
+      repBannerHtml = `<div class="trade-rep-banner friendly">★ Trusted Trader (+${repScore}) — Enjoy fair-trade discounts!</div>`;
+    }
+
+    const rowsHtml = unlockedOffers.length === 0
+      ? `<div style="padding:18px;text-align:center;color:rgba(215,224,238,0.72);font-size:12.5px;">
+          ${profId === 'nitwit'
+            ? 'This Nitwit refuses to trade or hold a profession.'
+            : (profId === 'unemployed'
+              ? 'This Villager is Unemployed. Place an unclaimed Job Site block nearby to assign a profession!'
+              : 'No trade offers available.')}
+        </div>`
+      : unlockedOffers.map((o) => {
+          const idx = offers.indexOf(o);
+          const adj = getAdjustedTradePrice(o, v);
+          const soldOut = (o.uses || 0) >= (o.maxUses || 12);
+          const cost1Def = getDef(o.giveId);
+          const cost2Def = o.give2Id ? getDef(o.give2Id) : null;
+          const outStack = o.getStack || { id: o.getId, count: o.getQty || 1 };
+          const have1 = inv.countOf(o.giveId);
+          const have2 = o.give2Id ? inv.countOf(o.give2Id) : 0;
+          const canAfford = !soldOut && have1 >= adj.adjusted && (!o.give2Id || have2 >= (o.give2Qty || 1));
+
+          const priceHtml = adj.isInflated
+            ? `<s class="price-old">${adj.base}</s> <span class="price-inflated">${adj.adjusted}×</span>`
+            : (adj.isDiscounted
+              ? `<s class="price-old">${adj.base}</s> <span class="price-discount">${adj.adjusted}×</span>`
+              : `<span>${adj.adjusted}×</span>`);
+
+          const outEnch = (outStack.id !== ITEM.ENCHANTED_BOOK && isItemEnchanted(outStack))
+            ? `<span class="trade-ench-tag">${Object.entries(outStack.enchants).map(([k, lv]) => formatEnchantLabel(k, lv)).join(', ')}</span>`
+            : '';
+
+          return `
+            <div class="trade-row ${canAfford ? 'affordable' : ''} ${soldOut ? 'sold-out' : ''}">
+              <div class="trade-pair">
+                <span class="trade-tier-tag">T${o.tier || 1}</span>
+                <span class="trade-item">
+                  <img src="${this.game.atlas.getIconDataURL(o.giveId)}" />
+                  <span>${priceHtml} ${cost1Def?.name || 'Item'}</span>
+                  <span style="font-size:10.5px;font-weight:600;color:${have1 >= adj.adjusted ? '#8ff0b3' : '#ff9990'};">(${have1})</span>
+                </span>
+                ${cost2Def ? `
+                  <span style="opacity:0.6;font-weight:700;">+</span>
+                  <span class="trade-item">
+                    <img src="${this.game.atlas.getIconDataURL(o.give2Id)}" />
+                    <span>${o.give2Qty || 1}× ${cost2Def.name}</span>
+                    <span style="font-size:10.5px;font-weight:600;color:${have2 >= (o.give2Qty || 1) ? '#8ff0b3' : '#ff9990'};">(${have2})</span>
+                  </span>
+                ` : ''}
+                <span class="craft-arrow" style="font-size:16px;">${soldOut ? '<span class="trade-soldout-x">✕</span>' : '→'}</span>
+                <span class="trade-item ${isItemEnchanted(outStack) || outStack.id === ITEM.ENCHANTED_BOOK ? 'ench-out' : ''}">
+                  <img src="${this.game.atlas.getIconDataURL(outStack.id)}" />
+                  <span>${o.getQty || outStack.count || 1}× ${formatItemDisplayName(outStack)} ${outEnch}</span>
+                </span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="trade-stock-tag ${soldOut ? 'empty' : ''}">${soldOut ? 'SOLD OUT' : `${(o.maxUses || 12) - (o.uses || 0)}/${o.maxUses || 12}`}</span>
+                <button class="craft-btn" data-trade="${idx}" ${canAfford ? '' : 'disabled'}>${soldOut ? 'Out' : 'Trade'}</button>
+              </div>
+            </div>`;
+        }).join('');
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>${v.name} · Village Trading</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2>${profMeta.name} · ${tierInfo.name}</h2>
+          <span class="villager-tier-pill">Tier ${tierInfo.level}/5${v.locked ? ' · Locked' : ''}</span>
+        </div>
         <button class="modal-close" id="btn-close-modal">Close</button>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-        <div class="recipe-tabs">
-          <button class="tab-btn ${!this.tradeShowAll ? 'active' : ''}" id="tab-role-trades">${role} Offers</button>
-          <button class="tab-btn ${this.tradeShowAll ? 'active' : ''}" id="tab-all-trades">All Village Merchants</button>
+      <div class="trade-top-bar">
+        <div class="villager-xp-wrap">
+          <span style="font-size:11px;color:#cbd5e1;">Merchant XP: <b>${v.xp || 0}</b>${tierInfo.level < 5 ? ` / ${nextTierXp} (${VILLAGER_TIERS[tierInfo.level]?.name})` : ' (MASTER)'}</span>
+          <div class="villager-xp-track"><div class="villager-xp-fill" style="width:${tierProgPct}%"></div></div>
         </div>
         <div class="hud-pill glass" style="padding:5px 11px;">
           <img src="${this.game.atlas.getIconDataURL(ITEM.EMERALD)}" style="width:18px;height:18px;image-rendering:pixelated;" />
           <span>Emeralds: ${emeralds}</span>
         </div>
       </div>
+      ${repBannerHtml}
       <div class="trade-list">${rowsHtml}</div>
+      <div style="font-size:11px;color:rgba(195,212,235,0.68);text-align:center;">
+        Each villager has unique profession-locked trades. Sold-out offers restock up to 2× per in-game day when the villager visits its Job Site.
+      </div>
     `;
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
-    this.elModal.querySelector('#tab-role-trades').addEventListener('click', () => { this.tradeShowAll = false; this.renderModal(); });
-    this.elModal.querySelector('#tab-all-trades').addEventListener('click', () => { this.tradeShowAll = true; this.renderModal(); });
 
     this.elModal.querySelectorAll('[data-trade]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const t = VILLAGER_TRADES[parseInt(btn.dataset.trade, 10)];
-        if (!t || inv.countOf(t.cost.id) < t.cost.count) return;
-        if (inv.add(t.out.id, t.out.count)) {
-          inv.remove(t.cost.id, t.cost.count);
-          this.game.audio.playCraft();
-          this.showToast(`Traded for ${t.out.count}× ${getDef(t.out.id)?.name}!`);
-          this.refreshHotbar();
-          this.renderModal();
-        } else {
+        const o = offers[parseInt(btn.dataset.trade, 10)];
+        if (!o || (o.uses || 0) >= (o.maxUses || 12)) return;
+        const adj = getAdjustedTradePrice(o, v);
+        if (inv.countOf(o.giveId) < adj.adjusted) return;
+        if (o.give2Id && inv.countOf(o.give2Id) < (o.give2Qty || 1)) return;
+
+        // Build clean cloned output stack preserving enchantments & durability
+        const srcStack = o.getStack || { id: o.getId, count: o.getQty || 1 };
+        const outClone = {
+          ...srcStack,
+          count: o.getQty || srcStack.count || 1,
+          enchants: srcStack.enchants ? { ...srcStack.enchants } : undefined,
+        };
+        const maxD = getEffectiveMaxDurability(outClone.id);
+        if (maxD > 0 && outClone.durability == null) outClone.durability = maxD;
+
+        if (!inv.addStack(outClone)) {
           this.showToast('Inventory full — clear a slot first');
+          return;
         }
+        inv.remove(o.giveId, adj.adjusted);
+        if (o.give2Id) inv.remove(o.give2Id, o.give2Qty || 1);
+
+        o.uses = (o.uses || 0) + 1;
+        if (o.uses >= (o.maxUses || 12)) o.demand = Math.min(16, (o.demand || 0) + 1);
+        v.locked = true;
+        const prevTier = getVillagerTierInfo(v.xp || 0).level;
+        v.xp = (v.xp || 0) + (o.xp || 3);
+        const nextTier = getVillagerTierInfo(v.xp).level;
+        v.tier = nextTier;
+        if (v.rep) v.rep.minorPos = Math.min(25, (v.rep.minorPos || 0) + 3);
+
+        // Award player 1-4 XP orbs per completed trade
+        p.addXP(1 + ((Math.random() * 4) | 0));
+        this.game.audio.playCraft();
+        if (nextTier > prevTier) {
+          this.game.audio.playDiscovery();
+          this.showToast(`${profMeta.name} leveled up to ${getVillagerTierInfo(v.xp).name}! New offers unlocked!`);
+        } else {
+          this.showToast(`Traded for ${outClone.count}× ${formatItemDisplayName(outClone)}!`);
+        }
+        this.refreshHotbar();
+        this.renderModal();
       });
     });
   }
@@ -2258,7 +2892,22 @@ export class UIManager {
       this._safeTravelTo(rx, rz, `Arrived at ${s.kind || 'surface'} Canyon Ravine`, Math.PI);
       return true;
     }
+    if (s.type === STRUCT_TYPE.OCEAN_MONUMENT) {
+      const tx = s.x, tz = s.z + 24;
+      const tcx = Math.floor(tx / 16), tcz = Math.floor(tz / 16);
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) world.generateChunk(tcx + dx, tcz + dz);
+      }
+      p.teleportTo(tx, SEA_LEVEL + 2, tz);
+      p.yaw = Math.PI;
+      p.pitch = -0.22;
+      this.closeModal();
+      this.showToast(`Arrived at ${s.type}!`);
+      return true;
+    }
     const zOff = (s.type === STRUCT_TYPE.VILLAGE || s.type === STRUCT_TYPE.DESERT_VILLAGE) ? 14
+      : s.type === STRUCT_TYPE.WOODLAND_MANSION ? 22
+      : s.type === STRUCT_TYPE.PYRAMID ? 15
       : s.type === STRUCT_TYPE.WITCH_HUT ? 7 : 10;
     this._safeTravelTo(s.x, s.z + zOff, `Arrived at ${s.type}`, Math.PI);
     return true;
@@ -2296,12 +2945,15 @@ export class UIManager {
         <div>
           <canvas id="atlas-canvas" width="256" height="256" style="width:240px;height:240px;"></canvas>
           <div class="tele-sub" style="margin-top:8px;text-align:center;">
-            ${span}×${span}m World Atlas · <span style="color:#4ade80">Village</span> · <span style="color:#38bdf8">Mine</span> · <span style="color:#f472b6">Shrine</span> · <span style="color:#fbbf24">Pyramid</span> · <span style="color:#2dd4bf">Ocean</span> · <span style="color:#ef4444">Outpost</span>
+            ${span}×${span}m Atlas · <span style="color:#4ade80">Village</span> · <span style="color:#38bdf8">Mine</span> · <span style="color:#fbbf24">Pyramid</span> · <span style="color:#a855f7">Mansion</span> · <span style="color:#2dd4bf">Monument</span> · <span style="color:#f472b6">Shrine</span>
           </div>
           <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;justify-content:center;">
-            <button class="btn-secondary" id="btn-find-village" style="border-color:rgba(74,222,128,0.5);color:#9ef5bd;">Nearest Village</button>
-            <button class="btn-secondary" id="btn-find-witchhut" style="border-color:rgba(192,132,252,0.5);color:#e9d5ff;">Nearest Witch Hut</button>
-            <button class="btn-secondary" id="btn-find-mine" style="border-color:rgba(56,189,248,0.5);color:#bae6fd;">Nearest Mine</button>
+            <button class="btn-secondary" id="btn-find-village" style="border-color:rgba(74,222,128,0.5);color:#9ef5bd;">Village</button>
+            <button class="btn-secondary" id="btn-find-mine" style="border-color:rgba(56,189,248,0.5);color:#bae6fd;">Mine</button>
+            <button class="btn-secondary" id="btn-find-pyramid" style="border-color:rgba(251,191,36,0.5);color:#fde68a;">Pyramid</button>
+            <button class="btn-secondary" id="btn-find-mansion" style="border-color:rgba(168,85,247,0.55);color:#e9d5ff;">Mansion</button>
+            <button class="btn-secondary" id="btn-find-monument" style="border-color:rgba(45,212,191,0.55);color:#99f6e4;">Monument</button>
+            <button class="btn-secondary" id="btn-find-witchhut" style="border-color:rgba(192,132,252,0.5);color:#e9d5ff;">Witch Hut</button>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;">
@@ -2351,19 +3003,21 @@ export class UIManager {
         const wx = Math.floor(px0 + (px + 1) * scale);
         const pt = world.sampler.sampleAtlasPoint(wx, wz);
         let r, g, b;
-        if (pt.isOcean) {
+        if (pt.isDeepOcean || (pt.isOcean && pt.height <= SEA_LEVEL - 14)) {
+          r = 16; g = 58; b = 122; // Deep Ocean basin
+        } else if (pt.isOcean) {
           r = pt.info.waterColor[0] * 215;
           g = pt.info.waterColor[1] * 215;
           b = pt.info.waterColor[2] * 215;
         } else {
           const bid = pt.biomeId;
-          if (bid === 2) { r = 226; g = 192; b = 122; }
-          else if (bid === 1) { r = 216; g = 228; b = 244; }
-          else if (bid === 6) { r = 74; g = 62; b = 66; }
-          else if (bid === 3) { r = 232; g = 152; b = 188; }
-          else if (bid === 7) { r = 64; g = 114; b = 82; }
-          else if (bid === 8) { r = 204; g = 140; b = 72; }
-          else if (bid === 5) { r = 56; g = 178; b = 166; }
+          if (bid === 2) { r = 228; g = 196; b = 122; }      // Desert (Sunlit Sand)
+          else if (bid === 1) { r = 216; g = 228; b = 244; } // Snowy Peaks
+          else if (bid === 6) { r = 88; g = 56; b = 42; }    // Volcanic / Dark-Brown Mining Biome
+          else if (bid === 3) { r = 232; g = 152; b = 188; } // Sakura Grove
+          else if (bid === 7) { r = 64; g = 114; b = 82; }   // Witchwood Mire
+          else if (bid === 8) { r = 204; g = 140; b = 72; }  // Red Badlands
+          else if (bid === 5) { r = 56; g = 178; b = 166; }  // Azure Lagoon
           else {
             r = pt.info.grassColor[0] * 215;
             g = pt.info.grassColor[1] * 215;
@@ -2384,16 +3038,22 @@ export class UIManager {
     }
     ctx.putImageData(img, 0, 0);
 
-    // Draw color-coded discoverable landmark markers across entire 2048x2048m Atlas
-    for (const s of allNearby) {
+    // Draw minor markers first, then major landmarks (Village, Pyramid, Mansion, Monument) cleanly on top
+    const isMajorStruct = (s) => {
+      const meta = STRUCT_META[s.type];
+      return meta?.category === 'village' || s.type === STRUCT_TYPE.WOODLAND_MANSION || s.type === STRUCT_TYPE.OCEAN_MONUMENT || s.type === STRUCT_TYPE.PYRAMID;
+    };
+    const drawOrder = [...allNearby].sort((a, b) => (isMajorStruct(a) ? 1 : 0) - (isMajorStruct(b) ? 1 : 0));
+    for (const s of drawOrder) {
       const mx = (s.x - px0) / scale;
       const my = (s.z - pz0) / scale;
       if (mx >= 4 && mx <= SIZE - 4 && my >= 4 && my <= SIZE - 4) {
         const meta = STRUCT_META[s.type];
         ctx.fillStyle = meta?.color || '#ffd966';
         ctx.strokeStyle = '#0f1318';
-        ctx.lineWidth = 1.2;
-        const rad = meta?.category === 'village' ? 4.5 : 3.5;
+        ctx.lineWidth = 1.25;
+        const isMajor = isMajorStruct(s);
+        const rad = isMajor ? 5.0 : 3.1;
         ctx.beginPath();
         ctx.moveTo(mx, my - rad); ctx.lineTo(mx + rad, my); ctx.lineTo(mx, my + rad); ctx.lineTo(mx - rad, my);
         ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -2433,6 +3093,18 @@ export class UIManager {
       const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.VILLAGE, STRUCT_TYPE.DESERT_VILLAGE], 18);
       if (!this._travelToStruct(s)) this.showToast('No Village found nearby — explore further!');
     });
+    this.elModal.querySelector('#btn-find-pyramid').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.PYRAMID], 26);
+      if (!this._travelToStruct(s)) this.showToast('No Desert Pyramid found nearby!');
+    });
+    this.elModal.querySelector('#btn-find-mansion').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.WOODLAND_MANSION], 32);
+      if (!this._travelToStruct(s)) this.showToast('No Woodland Mansion found within search radius!');
+    });
+    this.elModal.querySelector('#btn-find-monument').addEventListener('click', () => {
+      const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.OCEAN_MONUMENT], 32);
+      if (!this._travelToStruct(s)) this.showToast('No Ocean Monument found within search radius!');
+    });
     this.elModal.querySelector('#btn-find-witchhut').addEventListener('click', () => {
       const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [STRUCT_TYPE.WITCH_HUT], 20);
       if (!this._travelToStruct(s)) {
@@ -2468,6 +3140,7 @@ export class UIManager {
     const r = this.game.renderer;
     const p = this.game.player;
     const s = r.settings;
+    const curDiff = this.game.difficulty === DIFFICULTY.HARD ? DIFFICULTY.HARD : DIFFICULTY.NORMAL;
     const lastSaved = this.game.lastSaveTime
       ? `Last saved ${new Date(this.game.lastSaveTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
       : 'Auto-save active (IndexedDB + Local)';
@@ -2480,11 +3153,15 @@ export class UIManager {
 
       <div class="settings-grid">
         <div class="setting-item">
-          <div class="field-label">Graphics Preset</div>
-          <div class="seg-group tri">
-            ${['ultra', 'high', 'performance'].map((q) =>
-              `<button class="seg-btn ${s.quality === q ? 'active' : ''}" data-set-qual="${q}">${q}</button>`
-            ).join('')}
+          <div class="field-label">Difficulty Mode (Normal / Hard)</div>
+          <div class="seg-group" id="pause-diff-seg">
+            <button class="seg-btn ${curDiff === DIFFICULTY.NORMAL ? 'active' : ''}" id="set-diff-normal">Normal</button>
+            <button class="seg-btn ${curDiff === DIFFICULTY.HARD ? 'active hard-btn' : ''}" id="set-diff-hard">Hard</button>
+          </div>
+          <div style="font-size:10.5px;color:rgba(210,222,240,0.72);margin-top:2px;">
+            ${curDiff === DIFFICULTY.HARD
+              ? 'Hard: 1.5× mob damage, lethal starvation, Zombies break wooden doors, 15s Cave Spider Poison, 100% Villager infection.'
+              : 'Normal: Standard mob damage, starvation stops at 0.5 heart, 7s Cave Spider Poison, 50% Villager infection.'}
           </div>
         </div>
 
@@ -2493,6 +3170,12 @@ export class UIManager {
           <div class="seg-group">
             <button class="seg-btn ${!p.creative ? 'active' : ''}" id="set-survival">Survival</button>
             <button class="seg-btn ${p.creative ? 'active' : ''}" id="set-creative">Creative (Fly)</button>
+          </div>
+          <div class="field-label" style="margin-top:6px;">Graphics Preset</div>
+          <div class="seg-group tri">
+            ${['ultra', 'high', 'performance'].map((q) =>
+              `<button class="seg-btn ${s.quality === q ? 'active' : ''}" data-set-qual="${q}">${q}</button>`
+            ).join('')}
           </div>
         </div>
 
@@ -2553,6 +3236,8 @@ export class UIManager {
     `;
 
     this.elModal.querySelector('#btn-resume').addEventListener('click', () => this.closeModal());
+    this.elModal.querySelector('#set-diff-normal').addEventListener('click', () => { this.game.setDifficulty(DIFFICULTY.NORMAL, true); this.renderModal(); });
+    this.elModal.querySelector('#set-diff-hard').addEventListener('click', () => { this.game.setDifficulty(DIFFICULTY.HARD, true); this.renderModal(); });
     this.elModal.querySelectorAll('[data-set-qual]').forEach((b) => {
       b.addEventListener('click', () => { r.applyQualityPreset(b.dataset.setQual); this.renderModal(); });
     });
@@ -2789,11 +3474,27 @@ export class UIManager {
             <span>HP: <b>${p.health.toFixed(1)}/${p.maxHealth}</b></span>
             <span>Armor: <b>${armorPts}/${maxArmor}</b> (Tough ${inv.getArmorToughness().toFixed(1)}, Prot ${inv.getProtectionEPF()})</span>
             <span>10-DMG Hit → <b>${mit10.finalDmg} HP</b> (${Math.round(mit10.totalDR * 100)}% DR)</span>
+            <span>Difficulty: <b>${(this.game.difficulty || 'normal').toUpperCase()}</b></span>
+            <span>Weather: <b>${(world.weather?.state || 'clear').toUpperCase()}</b></span>
           </div>
         </div>
 
         <div class="dev-card">
-          <div class="field-label" style="margin:0;">BALANCE_CONFIG Sliders (Live)</div>
+          <div class="field-label" style="margin:0;">Weather, Difficulty & XP Controls</div>
+          <div class="dev-btn-row">
+            <button class="btn-secondary ${(world.weather?.state || 'clear') === 'clear' ? 'active' : ''}" data-dev-weather="clear">Clear</button>
+            <button class="btn-secondary ${world.weather?.state === 'rain' ? 'active' : ''}" data-dev-weather="rain">Rain</button>
+            <button class="btn-secondary ${world.weather?.state === 'thunder' ? 'active' : ''}" data-dev-weather="thunder">Thunderstorm</button>
+            <button class="btn-secondary" id="dev-diff-normal" style="border-color:rgba(148,163,184,0.5);">Normal</button>
+            <button class="btn-secondary" id="dev-diff-hard" style="border-color:rgba(248,113,113,0.55);color:#fca5a5;">Hard</button>
+          </div>
+          <div class="dev-btn-row" style="margin-top:2px;">
+            <button class="btn-secondary" id="dev-xp-10">+10 XP Lv</button>
+            <button class="btn-secondary" id="dev-xp-30">Set Lv 30</button>
+            <button class="btn-secondary" id="dev-xp-100">Set Lv 100</button>
+          </div>
+
+          <div class="field-label" style="margin:6px 0 0;">BALANCE_CONFIG Sliders (Live)</div>
           <div class="setting-row"><span>Durability Mult</span><span id="dv-dur">${BALANCE_CONFIG.durabilityMultiplier.toFixed(2)}×</span></div>
           <input class="range-slider" id="dev-sl-dur" type="range" min="0.25" max="4.0" step="0.05" value="${BALANCE_CONFIG.durabilityMultiplier}" />
 
@@ -2822,18 +3523,22 @@ export class UIManager {
             <button class="btn-secondary" id="dev-clear-armor" style="color:#ff9b9b;">Clear Armor</button>
           </div>
 
-          <div class="field-label" style="margin:6px 0 0;">Give Tier Weapons & Tools</div>
+          <div class="field-label" style="margin:6px 0 0;">Give Weapons, Tools & New Systems Kits</div>
           <div class="dev-btn-row">
             ${toolKits.map((k) => `<button class="btn-secondary" data-dev-kit="${k.key}">${k.label}</button>`).join('')}
-            <button class="btn-secondary" id="dev-give-bow">Bow + 32 Arrows</button>
+            <button class="btn-secondary" id="dev-give-bow">Bow + Crossbow + Arrows</button>
+            <button class="btn-secondary" id="dev-give-endgame" style="border-color:rgba(45,212,191,0.55);color:#99f6e4;">Trident + Rod + Totem + Milk + Shears</button>
+            <button class="btn-secondary" id="dev-give-enchkit" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff;">Anvil + Ench Table + Lapis + Book</button>
+            <button class="btn-secondary" id="dev-give-furnkit" style="border-color:rgba(251,191,36,0.55);color:#fde68a;">Furnace + Blast + Smoker + Sponge</button>
+            <button class="btn-secondary" id="dev-give-redkit" style="border-color:rgba(248,113,113,0.55);color:#fecaca;">Redstone Circuit + TNT Kit</button>
           </div>
         </div>
 
         <div class="dev-card">
           <div class="field-label" style="margin:0;">Spawn Test Mob (5m Ahead)</div>
           <div class="dev-btn-row">
-            ${['zombie', 'skeleton', 'spider', 'creeper', 'witch', 'sheep', 'horse'].map((m) =>
-              `<button class="btn-secondary" data-dev-mob="${m}">${m.charAt(0).toUpperCase() + m.slice(1)}</button>`
+            ${['zombie', 'baby_zombie', 'zombie_villager', 'drowned', 'skeleton', 'spider', 'cave_spider', 'creeper', 'witch', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'villager', 'sheep', 'cow', 'horse'].map((m) =>
+              `<button class="btn-secondary" data-dev-mob="${m}">${m.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())}</button>`
             ).join('')}
           </div>
           <div class="field-label" style="margin:6px 0 0;">Quick Test Actions</div>
@@ -2871,6 +3576,41 @@ export class UIManager {
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
 
+    // Weather, Difficulty & XP buttons
+    this.elModal.querySelectorAll('[data-dev-weather]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const w = btn.dataset.devWeather;
+        world.setWeather?.(w);
+        this.showToast(`Weather set to ${w.toUpperCase()}`);
+        this.renderModal();
+      });
+    });
+    this.elModal.querySelector('#dev-diff-normal').addEventListener('click', () => {
+      this.game.setDifficulty(DIFFICULTY.NORMAL, true);
+      this.renderModal();
+    });
+    this.elModal.querySelector('#dev-diff-hard').addEventListener('click', () => {
+      this.game.setDifficulty(DIFFICULTY.HARD, true);
+      this.renderModal();
+    });
+    this.elModal.querySelector('#dev-xp-10').addEventListener('click', () => {
+      p.xpLevel = Math.min(MAX_XP_LEVEL, p.xpLevel + 10);
+      this.showToast(`XP Level: ${p.xpLevel}`);
+      this.renderModal();
+    });
+    this.elModal.querySelector('#dev-xp-30').addEventListener('click', () => {
+      p.xpLevel = 30;
+      p.xpProgress = 0;
+      this.showToast('XP set to Level 30!');
+      this.renderModal();
+    });
+    this.elModal.querySelector('#dev-xp-100').addEventListener('click', () => {
+      p.xpLevel = MAX_XP_LEVEL;
+      p.xpProgress = 0;
+      this.showToast(`XP set to MAX Level ${MAX_XP_LEVEL}!`);
+      this.renderModal();
+    });
+
     const bindSlider = (id, labelId, key, fmt) => {
       const el = this.elModal.querySelector(`#${id}`);
       const lb = this.elModal.querySelector(`#${labelId}`);
@@ -2880,9 +3620,9 @@ export class UIManager {
         if (lb) lb.textContent = fmt(BALANCE_CONFIG[key]);
         if (key === 'durabilityMultiplier') this.refreshHotbar();
         const rEl = document.getElementById('dev-live-readout');
-        if (rEl) {
+        if (rEl && rEl.children[5]) {
           const m = p.computeDamageMitigation(10, 'mob', 8);
-          rEl.lastElementChild.innerHTML = `10-DMG Hit → <b>${m.finalDmg} HP</b> (${Math.round(m.totalDR * 100)}% DR)`;
+          rEl.children[5].innerHTML = `10-DMG Hit → <b>${m.finalDmg} HP</b> (${Math.round(m.totalDR * 100)}% DR)`;
         }
       });
     };
@@ -2958,6 +3698,56 @@ export class UIManager {
       this.showToast('Added Bow, Crossbow & 32 Arrows');
     });
 
+    this.elModal.querySelector('#dev-give-endgame').addEventListener('click', () => {
+      inv.add(ITEM.TRIDENT, 1);
+      inv.add(ITEM.FISHING_ROD, 1);
+      inv.add(ITEM.TOTEM_OF_UNDYING, 1);
+      inv.add(ITEM.MILK_BUCKET, 1);
+      inv.add(ITEM.SHEARS, 1);
+      inv.add(ITEM.FLINT_AND_STEEL, 1);
+      this.refreshHotbar();
+      this.showToast('Added Trident, Fishing Rod, Totem, Milk Bucket, Shears & Flint & Steel!');
+    });
+
+    this.elModal.querySelector('#dev-give-enchkit').addEventListener('click', () => {
+      inv.add(B.ANVIL, 1);
+      inv.add(B.ENCHANT_TABLE, 1);
+      inv.add(B.BOOKSHELF, 15);
+      inv.add(ITEM.LAPIS, 32);
+      inv.add(ITEM.XP_BOTTLE, 16);
+      inv.addStack(rollWeightedEnchantBook(Math.random, true));
+      this.refreshHotbar();
+      this.showToast('Added Anvil, Enchanting Table, 15 Bookshelves, Lapis, XP Bottles & Enchanted Book!');
+    });
+
+    this.elModal.querySelector('#dev-give-furnkit').addEventListener('click', () => {
+      inv.add(B.FURNACE, 1);
+      inv.add(B.BLAST_FURNACE, 1);
+      inv.add(B.SMOKER, 1);
+      inv.add(B.WET_SPONGE, 4);
+      inv.add(ITEM.COAL, 16);
+      inv.add(ITEM.CHARCOAL, 16);
+      inv.add(ITEM.RAW_MEAT, 8);
+      inv.add(B.IRON_ORE, 8);
+      this.refreshHotbar();
+      this.showToast('Added Furnace, Blast Furnace, Smoker, Wet Sponge, Coal, Charcoal, Raw Meat & Iron Ore!');
+    });
+
+    this.elModal.querySelector('#dev-give-redkit').addEventListener('click', () => {
+      inv.add(ITEM.REDSTONE, 32);
+      inv.add(B.REDSTONE_TORCH, 8);
+      inv.add(B.LEVER, 4);
+      inv.add(B.STONE_BUTTON, 4);
+      inv.add(B.PRESSURE_PLATE, 4);
+      inv.add(B.REDSTONE_REPEATER, 4);
+      inv.add(B.REDSTONE_LAMP, 4);
+      inv.add(B.PISTON, 4);
+      inv.add(B.STICKY_PISTON, 4);
+      inv.add(B.TNT, 8);
+      this.refreshHotbar();
+      this.showToast('Added Full Basic Redstone Circuit & TNT Kit!');
+    });
+
     this.elModal.querySelector('#dev-give-planks').addEventListener('click', () => {
       for (const logId of [B.OAK_LOG, B.SPRUCE_LOG, B.BIRCH_LOG, B.SAKURA_LOG, B.JUNGLE_LOG, B.SWAMP_LOG, B.ACACIA_LOG]) {
         inv.add(logId, 8);
@@ -2969,7 +3759,9 @@ export class UIManager {
     this.elModal.querySelector('#dev-heal-full').addEventListener('click', () => {
       p.health = p.maxHealth;
       p.hunger = p.maxHunger;
-      this.showToast('Restored Full HP & Stamina');
+      p.saturation = 10;
+      p.clearAllEffects?.();
+      this.showToast('Restored Full HP, Hunger & Cleared Effects');
       this.renderModal();
     });
 
@@ -2988,7 +3780,9 @@ export class UIManager {
         const kind = btn.dataset.devMob;
         const fx = p.x - Math.sin(p.yaw) * 5;
         const fz = p.z - Math.cos(p.yaw) * 5;
-        const fy = Math.max(SEA_LEVEL + 1, world.sampler.sampleColumn(Math.floor(fx), Math.floor(fz)).height + 1);
+        const fy = (kind === 'guardian' || kind === 'elder_guardian' || kind === 'drowned' || kind === 'vex')
+          ? Math.max(p.y + 0.5, SEA_LEVEL - 2)
+          : Math.max(SEA_LEVEL + 1, world.sampler.sampleColumn(Math.floor(fx), Math.floor(fz)).height + 1);
         const mob = this.game.renderer._makeMob(kind, fx, fy, fz);
         this.game.renderer.entities.push(mob);
         this.showToast(`Spawned Test ${mob.name} (${mob.hp} HP) 5m ahead`);
@@ -3031,8 +3825,8 @@ export class UIManager {
       btn.addEventListener('click', () => {
         const lm = landmarkPicks[parseInt(btn.dataset.devLm, 10)];
         if (!lm) return;
-        const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [lm.type], 26);
-        if (!this._travelToStruct(s)) this.showToast(`No ${lm.label} found within 2000m`);
+        const s = world.structures.getNearestStructureOfTypes(p.x, p.z, [lm.type], 30);
+        if (!this._travelToStruct(s)) this.showToast(`No ${lm.label} found within 2400m`);
       });
     });
 

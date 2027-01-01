@@ -118,6 +118,7 @@ uniform vec3 uHandLightPos;
 uniform float uHandLightPower;
 uniform int uIsWaterPass;
 uniform float uUnderwater;
+uniform float uRespiration;
 uniform float uNightVision;
 
 in vec3 vWorldPos;
@@ -443,12 +444,13 @@ void main() {
     color += albedo * emissive * 2.25 * pulse;
   }
 
-  // Volumetric Underwater Beer-Lambert Extinction + Directional Sun-Inscatter
+  // Volumetric Underwater Beer-Lambert Extinction + Directional Sun-Inscatter (clarified by Respiration I–III!)
   if (uUnderwater > 0.5) {
-    vec3 transmittance = exp(-dist * vec3(0.16, 0.062, 0.038));
+    float respClear = mix(1.0, 0.42, clamp(uRespiration / 3.0, 0.0, 1.0));
+    vec3 transmittance = exp(-dist * vec3(0.16, 0.062, 0.038) * respClear);
     float sunScatter = pow(max(dot(-viewDir, uSunDir), 0.0), 3.0);
     float camDepth = max(0.0, 32.0 - uCamPos.y);
-    float depthDim = exp(-camDepth * 0.045);
+    float depthDim = exp(-camDepth * 0.045 * respClear);
     vec3 waterInscatter = mix(vec3(0.022, 0.16, 0.27), vec3(0.09, 0.46, 0.56), sunScatter * 0.65 + clamp(-viewDir.y * 0.5 + 0.5, 0.0, 1.0) * 0.35);
     waterInscatter *= (0.24 + 0.82 * uDayFactor) * depthDim;
     color = color * transmittance + waterInscatter * (vec3(1.0) - transmittance);
@@ -484,6 +486,8 @@ uniform vec3 uSkyHorizon;
 uniform float uDayFactor;
 uniform float uTime;
 uniform float uUnderwater;
+uniform float uStorm;
+uniform float uLightningFlash;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -515,17 +519,14 @@ void main() {
   }
 
   float y = max(dir.y, 0.0);
-  // Multi-stop Rayleigh sky gradient: bright atmospheric horizon -> vivid cerulean mid-sky -> deep zenith
   vec3 midSky = mix(uSkyHorizon, uSkyZenith, 0.55);
   vec3 sky = mix(uSkyHorizon, midSky, smoothstep(0.0, 0.26, y));
   sky = mix(sky, uSkyZenith, smoothstep(0.16, 0.88, y));
 
-  // Warm sunset / sunrise horizon band + directional golden Mie horizon haze
   float sunsetBand = clamp(1.0 - abs(uDayFactor - 0.32) * 2.4, 0.0, 1.0);
   float horizonBand = pow(1.0 - y, 4.8);
-  sky += vec3(1.02, 0.40, 0.16) * sunsetBand * horizonBand * 0.62;
+  sky += vec3(1.02, 0.40, 0.16) * sunsetBand * horizonBand * 0.62 * (1.0 - uStorm * 0.75);
 
-  // Authentic Glowing Square Minecraft Sun & Cratered Square Moon!
   vec3 sunRef = abs(uSunDir.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
   vec3 sunRight = normalize(cross(sunRef, uSunDir));
   vec3 sunUp = cross(uSunDir, sunRight);
@@ -536,24 +537,22 @@ void main() {
   float sunGlow = pow(sunCos, 6.0) * 0.32 + pow(sunCos, 36.0) * 0.65 + pow(sunCos, 160.0) * 0.85;
   float sunCore = (dot(dir, uSunDir) > 0.0) ? (1.0 - smoothstep(0.044, 0.048, bodySq)) : 0.0;
   float sunRim = (dot(dir, uSunDir) > 0.0) ? (1.0 - smoothstep(0.060, 0.065, bodySq)) : 0.0;
-  float sunVis = smoothstep(-0.08, 0.12, uSunDir.y);
+  float sunVis = smoothstep(-0.08, 0.12, uSunDir.y) * (1.0 - uStorm * 0.82);
   sky += uSunColor * sunGlow * sunVis;
   sky += vec3(2.4, 1.95, 1.15) * (sunRim - sunCore) * sunVis;
   sky += vec3(3.6, 3.35, 2.75) * sunCore * sunVis;
 
   vec3 moonDir = -uSunDir;
   float moonCos = max(dot(dir, moonDir), 0.0);
-  float moonVis = smoothstep(-0.06, 0.14, moonDir.y);
+  float moonVis = smoothstep(-0.06, 0.14, moonDir.y) * (1.0 - uStorm * 0.82);
   float moonHalo = pow(moonCos, 28.0) * 0.28 + pow(moonCos, 120.0) * 0.25;
   float moonDisc = (dot(dir, moonDir) > 0.0) ? (1.0 - smoothstep(0.048, 0.052, bodySq)) : 0.0;
-  // Crisp 8x8 pixelated lunar crater pattern on the square moon face
   vec2 mPix = floor((bodyUv / 0.050 + 1.0) * 4.0);
   float crater = mix(0.76, 1.05, hash31(vec3(mPix, 7.0)));
   sky += vec3(0.45, 0.64, 0.92) * moonHalo * moonVis;
   sky += vec3(1.58, 1.72, 2.02) * crater * moonDisc * moonVis;
 
-  // Procedural twinkling starfield, Milky Way band & shimmering Northern Aurora at night!
-  float nightAmt = clamp(1.0 - uDayFactor * 1.9, 0.0, 1.0) * smoothstep(0.02, 0.24, dir.y);
+  float nightAmt = clamp(1.0 - uDayFactor * 1.9, 0.0, 1.0) * smoothstep(0.02, 0.24, dir.y) * (1.0 - uStorm * 0.9);
   if (nightAmt > 0.01) {
     vec3 starGrid = floor(dir * 270.0);
     float s = hash31(starGrid);
@@ -562,17 +561,23 @@ void main() {
       vec3 starCol = mix(vec3(0.74, 0.86, 1.0), vec3(1.0, 0.90, 0.74), fract(s * 19.0));
       sky += starCol * twinkle * nightAmt * 1.65;
     }
-    // Soft Milky Way band
     float band = exp(-pow(abs(dir.x * 0.55 + dir.z * 0.45 - dir.y * 0.35) * 4.2, 2.0));
     sky += vec3(0.055, 0.075, 0.14) * band * nightAmt;
-    // Gentle emerald-cyan Aurora ribbons high in the night sky
     float aurWave = sin(dir.x * 5.2 + uTime * 0.22 + sin(dir.z * 4.0 - uTime * 0.16) * 1.4);
     float aurRibbon = smoothstep(0.55, 0.98, aurWave) * smoothstep(0.18, 0.48, dir.y) * (1.0 - smoothstep(0.58, 0.88, dir.y));
     vec3 aurCol = mix(vec3(0.06, 0.42, 0.36), vec3(0.24, 0.20, 0.56), smoothstep(0.24, 0.64, dir.y));
     sky += aurCol * aurRibbon * nightAmt * 0.38;
   }
 
-  // Below horizon smooth dark blend
+  // Storm overcast + crackling thunderstorm lightning sky flash
+  if (uStorm > 0.01) {
+    vec3 stormCloud = mix(vec3(0.09, 0.11, 0.16), vec3(0.26, 0.30, 0.38), uDayFactor);
+    sky = mix(sky, stormCloud, clamp(uStorm * 0.78, 0.0, 0.84));
+  }
+  if (uLightningFlash > 0.01) {
+    sky += vec3(0.85, 0.92, 1.15) * uLightningFlash * 1.45;
+  }
+
   if (dir.y < 0.0) {
     sky = mix(uSkyHorizon, uSkyHorizon * 0.38, clamp(-dir.y * 4.0, 0.0, 1.0));
   }

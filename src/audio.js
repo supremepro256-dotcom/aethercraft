@@ -227,6 +227,188 @@ export class SoundEngine {
     });
   }
 
+  playPickup() {
+    const j = 0.92 + Math.random() * 0.24;
+    this._playTone({ freq: 520 * j, freqEnd: 1180 * j, dur: 0.085, type: 'sine', gain: 0.14, attack: 0.004 });
+  }
+
+  playAnvilUse() {
+    const j = 0.94 + Math.random() * 0.12;
+    this._playTone({ freq: 860 * j, freqEnd: 540 * j, dur: 0.28, type: 'triangle', gain: 0.22, attack: 0.003 });
+    this._playTone({ freq: 1420 * j, freqEnd: 1080 * j, dur: 0.22, type: 'sine', gain: 0.13, attack: 0.002 });
+    this._playNoise({ dur: 0.09, freq: 2400 * j, q: 3.0, gain: 0.18 });
+  }
+
+  playAnvilBreak() {
+    this._playTone({ freq: 540, freqEnd: 95, dur: 0.42, type: 'sawtooth', gain: 0.24, attack: 0.003 });
+    this._playNoise({ dur: 0.36, freq: 1800, pitchEnd: 260, q: 1.4, gain: 0.28 });
+  }
+
+  playShearsSnip() {
+    const j = 0.95 + Math.random() * 0.12;
+    this._playNoise({ dur: 0.055, freq: 3800 * j, pitchEnd: 1900, q: 3.2, gain: 0.16 });
+    this._playTone({ freq: 1550 * j, freqEnd: 880, dur: 0.05, type: 'triangle', gain: 0.09, attack: 0.002 });
+    setTimeout(() => {
+      this._playNoise({ dur: 0.045, freq: 4200 * j, pitchEnd: 2200, q: 3.4, gain: 0.13 });
+    }, 55);
+  }
+
+  playCrossbowCharge() {
+    const j = 0.94 + Math.random() * 0.12;
+    this._playTone({ freq: 260 * j, freqEnd: 410 * j, dur: 0.14, type: 'triangle', gain: 0.09, attack: 0.008 });
+    this._playNoise({ dur: 0.08, freq: 1300 * j, q: 2.6, gain: 0.09 });
+  }
+
+  playCrossbowLock() {
+    this._playTone({ freq: 720, freqEnd: 1080, dur: 0.075, type: 'square', gain: 0.11, attack: 0.002 });
+    this._playNoise({ dur: 0.05, freq: 3200, q: 3.2, gain: 0.14 });
+  }
+
+  playCrossbowFire() {
+    this._playTone({ freq: 440, freqEnd: 120, dur: 0.14, type: 'sawtooth', gain: 0.18, attack: 0.002 });
+    this._playNoise({ dur: 0.11, freq: 2400, pitchEnd: 580, q: 1.4, gain: 0.22 });
+  }
+
+  playTridentThrow() {
+    this._playNoise({ dur: 0.18, freq: 1850, pitchEnd: 480, q: 1.7, gain: 0.21 });
+    this._playTone({ freq: 520, freqEnd: 210, dur: 0.18, type: 'triangle', gain: 0.15, attack: 0.004 });
+  }
+
+  playTridentHit() {
+    this._playTone({ freq: 620, freqEnd: 280, dur: 0.16, type: 'triangle', gain: 0.20, attack: 0.003 });
+    this._playNoise({ dur: 0.10, freq: 1700, q: 2.2, gain: 0.18 });
+  }
+
+  playTridentReturn() {
+    this._playTone({ freq: 480, freqEnd: 920, dur: 0.22, type: 'sine', gain: 0.14, attack: 0.01 });
+    this._playTone({ freq: 720, freqEnd: 1180, dur: 0.18, type: 'triangle', gain: 0.08, attack: 0.02 });
+  }
+
+  playRiptideDash() {
+    this._playNoise({ dur: 0.45, freq: 680, pitchEnd: 2100, type: 'bandpass', q: 1.2, gain: 0.28 });
+    this._playTone({ freq: 220, freqEnd: 640, dur: 0.36, type: 'sine', gain: 0.16, attack: 0.02 });
+  }
+
+  playThunder() {
+    this._playNoise({ dur: 1.35, freq: 480, pitchEnd: 65, type: 'lowpass', q: 0.7, gain: 0.48 });
+    this._playTone({ freq: 120, freqEnd: 32, dur: 0.95, type: 'sawtooth', gain: 0.32, attack: 0.004 });
+  }
+
+  playFishingCast() {
+    this._playNoise({ dur: 0.11, freq: 2200, pitchEnd: 900, q: 1.8, gain: 0.12 });
+    this._playTone({ freq: 380, freqEnd: 540, dur: 0.09, type: 'sine', gain: 0.08, attack: 0.004 });
+  }
+
+  playFishingSplash() {
+    this._playNoise({ dur: 0.22, freq: 820, pitchEnd: 1950, q: 1.1, gain: 0.22 });
+    this._playTone({ freq: 320, freqEnd: 140, dur: 0.14, type: 'sine', gain: 0.10 });
+  }
+
+  playFishingReel() {
+    this._playTone({ freq: 580, freqEnd: 960, dur: 0.12, type: 'sine', gain: 0.14, attack: 0.005 });
+    this._playNoise({ dur: 0.09, freq: 1600, q: 1.8, gain: 0.12 });
+  }
+
+  playTotemPop() {
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    chord.forEach((f, i) => {
+      setTimeout(() => {
+        this._playTone({ freq: f, dur: 0.65, type: 'triangle', gain: 0.17, attack: 0.01 });
+        this._playTone({ freq: f * 1.5, dur: 0.48, type: 'sine', gain: 0.08, attack: 0.015 });
+      }, i * 55);
+    });
+    this._playNoise({ dur: 0.35, freq: 2800, pitchEnd: 900, q: 1.6, gain: 0.16 });
+  }
+
+  playElderCurse() {
+    this._playTone({ freq: 130, freqEnd: 62, dur: 1.15, type: 'sawtooth', gain: 0.24, attack: 0.05 });
+    this._playTone({ freq: 196, freqEnd: 92, dur: 1.05, type: 'triangle', gain: 0.16, attack: 0.08 });
+    this._playNoise({ dur: 0.85, freq: 420, pitchEnd: 150, type: 'lowpass', q: 1.5, gain: 0.18 });
+  }
+
+  playGuardianLaser() {
+    this._playTone({ freq: 420, freqEnd: 1280, dur: 0.32, type: 'sine', gain: 0.12, attack: 0.02 });
+  }
+
+  playEvokerCast() {
+    this._playTone({ freq: 310, freqEnd: 520, dur: 0.24, type: 'sawtooth', gain: 0.15, attack: 0.015 });
+    setTimeout(() => this._playTone({ freq: 520, freqEnd: 390, dur: 0.28, type: 'triangle', gain: 0.14, attack: 0.01 }), 140);
+  }
+
+  playVillagerRefuse() {
+    this._playTone({ freq: 230, freqEnd: 180, dur: 0.12, type: 'triangle', gain: 0.14, attack: 0.01 });
+    setTimeout(() => this._playTone({ freq: 180, freqEnd: 135, dur: 0.16, type: 'triangle', gain: 0.14, attack: 0.01 }), 130);
+  }
+
+  playVillagerAngry() {
+    this._playTone({ freq: 195, freqEnd: 115, dur: 0.20, type: 'sawtooth', gain: 0.16, attack: 0.008 });
+  }
+
+  playItemSizzle() {
+    this._playNoise({ dur: 0.26, freq: 3400, pitchEnd: 1100, type: 'bandpass', q: 1.3, gain: 0.20 });
+  }
+
+  playEatCrunch() {
+    const j = 0.86 + Math.random() * 0.28;
+    this._playNoise({ dur: 0.085, freq: 1150 * j, pitchEnd: 580, q: 1.5, gain: 0.15 });
+  }
+
+  playDrinkSip() {
+    const j = 0.90 + Math.random() * 0.20;
+    this._playTone({ freq: 290 * j, freqEnd: 460 * j, dur: 0.11, type: 'sine', gain: 0.11, attack: 0.015 });
+    this._playNoise({ dur: 0.08, freq: 720 * j, q: 2.0, gain: 0.08 });
+  }
+
+  playRedstoneClick(pitch = 1.0) {
+    this._playTone({ freq: 520 * pitch, freqEnd: 340 * pitch, dur: 0.055, type: 'square', gain: 0.09, attack: 0.002 });
+  }
+
+  playPistonMove(pitch = 1.0) {
+    this._playTone({ freq: 155 * pitch, freqEnd: 92 * pitch, dur: 0.14, type: 'sawtooth', gain: 0.14, attack: 0.005 });
+    this._playNoise({ dur: 0.12, freq: 680 * pitch, q: 1.5, gain: 0.15 });
+  }
+
+  playSplash() {
+    this._playNoise({ dur: 0.24, freq: 760, pitchEnd: 1750, q: 1.0, gain: 0.22 });
+  }
+
+  playSound(name, pitch = 1.0) {
+    switch (name) {
+      case 'pickup': return this.playPickup();
+      case 'anvil_use': return this.playAnvilUse();
+      case 'anvil_break': return this.playAnvilBreak();
+      case 'shears': return this.playShearsSnip();
+      case 'crossbow_charge': return this.playCrossbowCharge();
+      case 'crossbow_lock': return this.playCrossbowLock();
+      case 'crossbow_fire': return this.playCrossbowFire();
+      case 'trident_throw': return this.playTridentThrow();
+      case 'trident_hit': return this.playTridentHit();
+      case 'trident_return': return this.playTridentReturn();
+      case 'riptide': return this.playRiptideDash();
+      case 'thunder': return this.playThunder();
+      case 'fishing_cast': return this.playFishingCast();
+      case 'fishing_splash': return this.playFishingSplash();
+      case 'fishing_reel': return this.playFishingReel();
+      case 'totem': return this.playTotemPop();
+      case 'elder_curse': return this.playElderCurse();
+      case 'guardian_laser': return this.playGuardianLaser();
+      case 'evoker_cast': return this.playEvokerCast();
+      case 'villager_refuse': return this.playVillagerRefuse();
+      case 'villager_angry': return this.playVillagerAngry();
+      case 'sizzle': return this.playItemSizzle();
+      case 'eat_crunch': return this.playEatCrunch();
+      case 'drink_sip': return this.playDrinkSip();
+      case 'redstoneClick':
+      case 'redstone_click': return this.playRedstoneClick(pitch);
+      case 'pistonMove':
+      case 'piston': return this.playPistonMove(pitch);
+      case 'splash': return this.playSplash();
+      case 'door': return this.playDoor();
+      case 'explosion': return this.playExplosion();
+      default: return;
+    }
+  }
+
   // Gentle serene console-style ambient piano/pad notes
   tickAmbientMusic(dt, dayFactor) {
     if (!this.musicEnabled || !this.ctx || this.ctx.state !== 'running') return;

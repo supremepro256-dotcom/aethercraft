@@ -3,12 +3,21 @@
 // ============================================================================
 
 import {
-  B, BLOCKS, MAT, RENDER, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
+  B, BLOCKS, ITEM, MAT, RENDER, TEX, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
   isOpaqueBlock, getBlockLight, isFlammableBlock, isTorchBlock,
+  isBedBlock, getBedColorByMeta, packBedMeta,
+  isSmeltingStationBlock, getSmeltStationType, isAnvilBlock, isRedstoneBlock, getDef,
 } from './constants.js';
 import { hashCoords } from './noise.js';
 import { BIOME, BIOME_INFO, TerrainSampler } from './biomes.js';
 import { StructureManager, generateLootForStructure } from './structures.js';
+
+// Bed & Stair facing table (0=N -Z, 1=E +X, 2=S +Z, 3=W -X)
+export const BED_DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+// Directional front-face table (0=S +Z default, 1=W -X, 2=N -Z, 3=E +X)
+export const FRONT_DIRS = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+// Mapping from FRONT_DIRS index to FACES index in buildChunkMeshData (2:+X, 3:-X, 4:+Z, 5:-Z)
+const FRONT_FACE_IDX = [4, 3, 5, 2];
 
 function isStagedCropBlock(id) {
   return id === B.CROP_WHEAT || id === B.CROP_CARROT || id === B.CROP_POTATO ||
@@ -30,7 +39,7 @@ export class Chunk {
     this.cz = cz;
     this.key = chunkKey(cx, cz);
     this.blocks = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
-    this.meta = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // stairs(0..3), water flow(0..8), crops/melon(0..7), farmland(0=dry,1=wet), bed(0..3)
+    this.meta = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // stairs(0..3), water flow(0..8), crops/melon(0..7), farmland(0/1), bed(facing|color), redstone/directional
     this.light = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE); // high nibble = sky(0..15), low = block(0..15)
     this.biomeMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
     this.heightMap = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
@@ -61,13 +70,15 @@ export class World {
     this.modifications = new Map(); // "wx,wy,wz" -> blockId (persisted player edits)
     this.metaMods = new Map();      // "wx,wy,wz" -> metaByte (persisted orientation/flow/growth)
     this.chests = new Map();        // "wx,wy,wz" -> Array(27)
-    this.furnaces = new Map();      // "wx,wy,wz" -> { input, fuel, output, burnTime, burnMax, progress }
+    this.furnaces = new Map();      // "wx,wy,wz" -> { station, input, fuel, output, burnTime, burnMax, progress, storedXp }
     this.saplings = new Map();      // "wx,wy,wz" -> { timer, cherry }
     this.fireBlocks = new Map();    // "wx,wy,wz" -> { age, burnTimer }
     this.melonStems = new Map();    // "wx,wy,wz" -> { timer }
     this.growingCrops = new Map();  // "wx,wy,wz" -> { timer }
     this.farmlandTrample = new Map(); // "wx,wy,wz" -> { hits, time }
     this.dryFarmland = new Map();   // "wx,wy,wz" -> { timer }
+    this.frostedIce = new Map();    // "wx,wy,wz" -> { timer, stage }
+    this.redstoneTimers = new Map(); // "wx,wy,wz" -> { timer, kind, targetOn }
     this.fluidQueue = [];           // [wx, wy, wz] active flowing water cells
     this._fluidPending = new Set();
     this._fluidTimer = 0;
@@ -78,14 +89,23 @@ export class World {
     this._melonTimer = 0;
     this._cropTimer = 0;
     this._farmTickCursor = 0;
+    this._redstoneUpdateDepth = 0;
     this.discoveredStructures = new Set();
-    this.droppedItems = [];         // physical 3D collectable item drops (death drops & loot)
+    this.killedBossIds = new Set(); // non-respawning Elder Guardian IDs
+    this.droppedItems = [];         // physical 3D collectable item drops (all block breaks, loot & Q-tosses)
     this.xpOrbs = [];               // physical 3D collectable glowing XP orbs
-    this.projectiles = [];          // flying 3D arrows & thrown XP bottles
+    this.projectiles = [];          // flying 3D arrows, tridents & thrown XP bottles
+    this.primedTnt = [];            // live flashing TNT entities
+    this.lightningBolts = [];       // active visual lightning strikes
+    this.evokerFangs = [];          // active snapping Evoker Fang spells
+    this.weather = { state: 'clear', timer: 240 + Math.random() * 240, intensity: 0, flashTimer: 0 };
+    this.difficulty = 'normal';     // strict 2-option difficulty mirror (always defaults to 'normal')
     this.deathPoint = null;         // last player death coordinates { x, y, z }
     this.onChunkModified = null;
     this.onIgniteTNT = null;
     this.onFluidReaction = null;
+    this.onPlaySound = null;
+    this.onSpawnParticles = null;
   }
 
   getChunk(cx, cz) {
@@ -240,10 +260,29 @@ export class World {
     } else if (old === B.CHEST && id !== B.CHEST) {
       this.chests.delete(posKey);
     }
-    if ((id === B.FURNACE || id === B.FURNACE_LIT) && !this.furnaces.has(posKey)) {
-      this.furnaces.set(posKey, { input: null, fuel: null, output: null, burnTime: 0, burnMax: 1, progress: 0 });
-    } else if ((old === B.FURNACE || old === B.FURNACE_LIT) && id !== B.FURNACE && id !== B.FURNACE_LIT) {
+    if (isSmeltingStationBlock(id)) {
+      if (!this.furnaces.has(posKey)) {
+        this.furnaces.set(posKey, {
+          station: getSmeltStationType(id),
+          input: null,
+          fuel: null,
+          output: null,
+          burnTime: 0,
+          burnMax: 1,
+          progress: 0,
+          storedXp: 0,
+        });
+      } else {
+        const f = this.furnaces.get(posKey);
+        if (!f.station) f.station = getSmeltStationType(id);
+      }
+    } else if (isSmeltingStationBlock(old) && !isSmeltingStationBlock(id)) {
       this.furnaces.delete(posKey);
+    }
+    if (id === B.FROSTED_ICE) {
+      if (!this.frostedIce.has(posKey)) this.frostedIce.set(posKey, { timer: 2.5 + Math.random() * 2.5, stage: nv & 3 });
+    } else if (old === B.FROSTED_ICE) {
+      this.frostedIce.delete(posKey);
     }
     if (id === B.SAPLING || id === B.CHERRY_SAPLING) {
       this.saplings.set(posKey, { timer: 16 + Math.random() * 14, cherry: id === B.CHERRY_SAPLING });
@@ -281,6 +320,9 @@ export class World {
         this._uprootCropAt(wx, wy + 1, wz);
       }
     }
+    if (old !== id && (old === B.STONE_BUTTON || old === B.WOODEN_BUTTON || old === B.REDSTONE_REPEATER || old === B.REDSTONE_REPEATER_ON)) {
+      this.redstoneTimers.delete(posKey);
+    }
 
     // Flowing water & lava trigger whenever fluid is placed, removed, or an adjacent block is mined/opened!
     if (id === B.WATER) {
@@ -301,6 +343,181 @@ export class World {
 
     // Mark this chunk and adjacent boundary chunks dirty for light + mesh rebuild
     this._markDirtyAround(cx, cz, lx, lz, old !== id && (getBlockLight(old) > 0 || getBlockLight(id) > 0 || isOpaqueBlock(old) !== isOpaqueBlock(id)));
+
+    // Trigger deterministic Redstone network recalculation when redstone or adjacent blocks change
+    if (this._redstoneUpdateDepth === 0 && (old !== id || oldMeta !== nv)) {
+      let touchesRedstone = isRedstoneBlock(id) || isRedstoneBlock(old);
+      if (!touchesRedstone) {
+        for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+          if (isRedstoneBlock(this.getBlock(wx + dx, wy + dy, wz + dz))) {
+            touchesRedstone = true;
+            break;
+          }
+        }
+      }
+      if (touchesRedstone) this.updateRedstoneAround(wx, wy, wz);
+    }
+    return true;
+  }
+
+  // Unified linked 2-block Bed placement helper (shared by Player placement & Village/Structure logic)
+  placeLinkedBed(wx, wy, wz, facing, colorIdx = 0, recordMod = true) {
+    const f = facing & 3;
+    const [dx, dz] = BED_DIRS[f];
+    const hx = wx + dx;
+    const hz = wz + dz;
+    const curF = this.getBlock(wx, wy, wz);
+    const curH = this.getBlock(hx, wy, hz);
+    const canReplace = (b) => b === B.AIR || b === B.TALL_GRASS || b === B.PINK_PETALS || b === B.DEAD_BUSH;
+    if (!canReplace(curF) || !canReplace(curH)) return false;
+    const meta = packBedMeta(f, colorIdx);
+    const ok1 = this.setBlock(wx, wy, wz, B.BED_FOOT, recordMod, meta);
+    const ok2 = this.setBlock(hx, wy, hz, B.BED_HEAD, recordMod, meta);
+    return ok1 && ok2;
+  }
+
+  // Atomic 2-block Bed removal (guarantees breaking FOOT or HEAD removes BOTH halves and drops EXACTLY 1 matching bed!)
+  breakLinkedBed(wx, wy, wz) {
+    const id = this.getBlock(wx, wy, wz);
+    if (!isBedBlock(id)) return null;
+    const meta = this.getMeta(wx, wy, wz);
+    const facing = meta & 3;
+    const colorInfo = getBedColorByMeta(meta);
+    const [dx, dz] = BED_DIRS[facing];
+    const expectPartner = id === B.BED_FOOT ? B.BED_HEAD : B.BED_FOOT;
+    const px = id === B.BED_FOOT ? wx + dx : wx - dx;
+    const pz = id === B.BED_FOOT ? wz + dz : wz - dz;
+
+    let partnerFound = false;
+    let partnerPos = [px, wy, pz];
+    if (this.getBlock(px, wy, pz) === expectPartner) {
+      partnerFound = true;
+    } else {
+      // Defensive fallback scan for any adjacent opposite bed half (guards against legacy saves)
+      for (const [ox, oz] of BED_DIRS) {
+        if (this.getBlock(wx + ox, wy, wz + oz) === expectPartner) {
+          partnerFound = true;
+          partnerPos = [wx + ox, wy, wz + oz];
+          break;
+        }
+      }
+    }
+
+    // Clear BOTH halves atomically in the same tick
+    this.setBlock(wx, wy, wz, B.AIR, true, 0);
+    if (partnerFound) {
+      this.setBlock(partnerPos[0], partnerPos[1], partnerPos[2], B.AIR, true, 0);
+    }
+
+    return {
+      ok: true,
+      colorIdx: colorInfo.idx,
+      colorInfo,
+      dropItemId: colorInfo.itemId,
+      brokenPos: [wx, wy, wz],
+      partnerPos: partnerFound ? partnerPos : null,
+    };
+  }
+
+  // Spawn a real physical 3D dropped item entity (merges with nearby matching stacks; never silently teleports to inventory)
+  spawnDroppedItem(x, y, z, itemStack, opts = {}) {
+    if (!itemStack || !itemStack.id || (itemStack.count ?? 1) <= 0) return null;
+    const def = getDef(itemStack.id);
+    const maxStack = def?.stackSize || 64;
+    const count = Math.max(1, itemStack.count | 0);
+    const hasUniqueMeta = !!(itemStack.enchants && Object.keys(itemStack.enchants).length > 0) ||
+      itemStack.dur != null || itemStack.customName || itemStack.charged || itemStack.priorWorkCount;
+
+    // Attempt merge into an existing nearby matching physical drop (only for clean stackable items)
+    if (!hasUniqueMeta && maxStack > 1 && !opts.noMerge) {
+      for (let i = 0; i < this.droppedItems.length; i++) {
+        const d = this.droppedItems[i];
+        if (!d || !d.item || d.pulling) continue;
+        if (d.item.id !== itemStack.id) continue;
+        if (d.item.enchants || d.item.dur != null || d.item.customName || d.item.charged) continue;
+        if (d.item.count >= maxStack) continue;
+        const distSq = (d.x - x) ** 2 + (d.y - y) ** 2 + (d.z - z) ** 2;
+        if (distSq < 1.45 * 1.45) {
+          const take = Math.min(maxStack - d.item.count, count);
+          d.item.count += take;
+          d.age = Math.min(d.age, 10); // refresh despawn timer slightly on merge
+          if (count - take <= 0) return d;
+          return this.spawnDroppedItem(x, y, z, { ...itemStack, count: count - take }, { ...opts, noMerge: true });
+        }
+      }
+    }
+
+    // Cap total dropped items softly to protect FPS
+    if (this.droppedItems.length > 260) {
+      this.droppedItems.shift();
+    }
+
+    const ang = Math.random() * Math.PI * 2;
+    const spd = opts.spread != null ? opts.spread : (0.9 + Math.random() * 1.25);
+    const drop = {
+      x,
+      y,
+      z,
+      vx: opts.vx != null ? opts.vx : Math.cos(ang) * spd,
+      vy: opts.vy != null ? opts.vy : (3.0 + Math.random() * 1.1),
+      vz: opts.vz != null ? opts.vz : Math.sin(ang) * spd,
+      item: {
+        ...itemStack,
+        count,
+        enchants: itemStack.enchants ? { ...itemStack.enchants } : undefined,
+      },
+      age: 0,
+      maxAge: opts.maxAge ?? 300,
+      pickupDelay: opts.pickupDelay ?? 0.42,
+      pulling: false,
+      spinOffset: Math.random() * Math.PI * 2,
+    };
+    this.droppedItems.push(drop);
+    return drop;
+  }
+
+  // Dry Sponge water absorption: absorbs up to 65 connected water blocks within radius 6 and turns Sponge -> Wet Sponge!
+  absorbWaterWithSponge(wx, wy, wz) {
+    if (this.getBlock(wx, wy, wz) !== B.SPONGE) return 0;
+    const visited = new Set([`${wx},${wy},${wz}`]);
+    const queue = [[wx, wy, wz, 0]];
+    const waterCells = [];
+    let head = 0;
+    const MAX_RADIUS = 6;
+    const MAX_ABSORB = 65;
+
+    while (head < queue.length && waterCells.length < MAX_ABSORB) {
+      const [cx, cy, cz, dist] = queue[head++];
+      if (dist >= MAX_RADIUS) continue;
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = cx + dx, ny = cy + dy, nz = cz + dz;
+        const k = `${nx},${ny},${nz}`;
+        if (visited.has(k)) continue;
+        visited.add(k);
+        if (this.getBlock(nx, ny, nz) === B.WATER) {
+          waterCells.push([nx, ny, nz]);
+          if (waterCells.length >= MAX_ABSORB) break;
+          queue.push([nx, ny, nz, dist + 1]);
+        }
+      }
+    }
+
+    if (waterCells.length === 0) return 0;
+    for (const [ux, uy, uz] of waterCells) {
+      this.setBlock(ux, uy, uz, B.AIR, true, 0);
+    }
+    this.setBlock(wx, wy, wz, B.WET_SPONGE, true, 0);
+    if (this.onSpawnParticles) this.onSpawnParticles(wx + 0.5, wy + 0.6, wz + 0.5, B.WATER, 16);
+    if (this.onPlaySound) this.onPlaySound('splash');
+    return waterCells.length;
+  }
+
+  // Frost Walker helper: freeze still water into decaying Frosted Ice
+  placeFrostedIce(wx, wy, wz) {
+    if (this.getBlock(wx, wy, wz) !== B.WATER || this.getMeta(wx, wy, wz) !== 0) return false;
+    if (this.getBlock(wx, wy + 1, wz) !== B.AIR) return false;
+    this.setBlock(wx, wy, wz, B.FROSTED_ICE, true, 0);
+    this.frostedIce.set(`${wx},${wy},${wz}`, { timer: 2.2 + Math.random() * 2.8, stage: 0 });
     return true;
   }
 
@@ -1063,13 +1280,519 @@ export class World {
     }
   }
 
-  // Live world simulation tick: flowing water, flowing lava, water/lava reactions, fire spread, farmland hydration & gradual multi-stage crops!
+  // Live world simulation tick: flowing water, flowing lava, fire spread, crops, Frosted Ice decay, Redstone timers & Weather!
   tickWorld(dt) {
     this._tickFluids(dt);
     this._tickLava(dt);
     this._tickFire(dt);
     this._tickMelons(dt);
     this._tickCropsAndFarmland(dt);
+    this._tickFrostedIce(dt);
+    this._tickRedstoneTimers(dt);
+    this._tickWeather(dt);
+  }
+
+  // Compute horizontal flow vector for flowing water (drives downstream push on physical dropped items!)
+  getWaterFlowVector(wx, wy, wz) {
+    if (this.getBlock(wx, wy, wz) !== B.WATER) return { x: 0, z: 0 };
+    const m = this.getMeta(wx, wy, wz);
+    const curEff = m === 8 ? 0 : m;
+    let fx = 0, fz = 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nb = this.getBlock(wx + dx, wy, wz + dz);
+      if (nb === B.WATER) {
+        const nm = this.getMeta(wx + dx, wy, wz + dz);
+        const nbEff = nm === 8 ? 0 : nm;
+        if (nbEff > curEff) { fx += dx; fz += dz; }
+        else if (nbEff < curEff) { fx -= dx; fz -= dz; }
+      } else if (nb === B.AIR) {
+        // Flowing toward drop-off
+        if (this.getBlock(wx + dx, wy - 1, wz + dz) === B.WATER || this.getBlock(wx + dx, wy - 1, wz + dz) === B.AIR) {
+          fx += dx * 0.6;
+          fz += dz * 0.6;
+        }
+      }
+    }
+    const len = Math.hypot(fx, fz);
+    if (len > 0.001) return { x: fx / len, z: fz / len };
+    return { x: 0, z: 0 };
+  }
+
+  _tickFrostedIce(dt) {
+    if (this.frostedIce.size === 0) return;
+    for (const [k, st] of Array.from(this.frostedIce.entries())) {
+      const [wx, wy, wz] = k.split(',').map(Number);
+      if (this.getBlock(wx, wy, wz) !== B.FROSTED_ICE) {
+        this.frostedIce.delete(k);
+        continue;
+      }
+      st.timer -= dt;
+      if (st.timer <= 0) {
+        st.stage = (st.stage || 0) + 1;
+        if (st.stage >= 3) {
+          this.frostedIce.delete(k);
+          this.setBlock(wx, wy, wz, B.WATER, true, 0);
+        } else {
+          st.timer = 1.8 + Math.random() * 2.0;
+          this.setMeta(wx, wy, wz, st.stage & 3, true);
+        }
+      }
+    }
+  }
+
+  setWeather(state) {
+    if (state !== 'clear' && state !== 'rain' && state !== 'thunder') return;
+    this.weather.state = state;
+    this.weather.timer = state === 'clear' ? (300 + Math.random() * 240) : (120 + Math.random() * 140);
+    this.weather.intensity = state === 'clear' ? 0 : (state === 'thunder' ? 1.0 : 0.72);
+  }
+
+  _tickWeather(dt) {
+    const w = this.weather;
+    w.timer -= dt;
+    if (w.timer <= 0) {
+      if (w.state === 'clear') {
+        const next = Math.random() < 0.38 ? 'thunder' : 'rain';
+        w.state = next;
+        w.timer = 110 + Math.random() * 130;
+      } else {
+        w.state = 'clear';
+        w.timer = 280 + Math.random() * 260;
+      }
+    }
+    const target = w.state === 'clear' ? 0 : (w.state === 'thunder' ? 1.0 : 0.72);
+    w.intensity += (target - w.intensity) * Math.min(1, dt * 1.4);
+    if (w.flashTimer > 0) w.flashTimer = Math.max(0, w.flashTimer - dt);
+
+    // Decay active lightning bolts
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      this.lightningBolts[i].age += dt;
+      if (this.lightningBolts[i].age >= this.lightningBolts[i].duration) {
+        this.lightningBolts.splice(i, 1);
+      }
+    }
+  }
+
+  spawnLightningBolt(x, y, z) {
+    this.lightningBolts.push({ x, y, z, age: 0, duration: 0.45, seed: Math.random() * 1000 });
+    this.weather.flashTimer = 0.38;
+    // Briefly ignite ground fire under lightning strike if air above solid non-water block
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    if (this.getBlock(bx, by, bz) === B.AIR && isOpaqueBlock(this.getBlock(bx, by - 1, bz))) {
+      this.setBlock(bx, by, bz, B.FIRE, true, 0);
+    }
+    if (this.onPlaySound) this.onPlaySound('thunder');
+  }
+
+  // ===================== DETERMINISTIC BASIC REDSTONE CIRCUIT ENGINE =====================
+  toggleLever(wx, wy, wz) {
+    if (this.getBlock(wx, wy, wz) !== B.LEVER) return false;
+    const m = this.getMeta(wx, wy, wz);
+    const nextOn = (m & 8) === 0;
+    const nextMeta = nextOn ? (m | 8) : (m & ~8);
+    this.setMeta(wx, wy, wz, nextMeta, true);
+    this.updateRedstoneAround(wx, wy, wz);
+    if (this.onPlaySound) this.onPlaySound('redstoneClick', nextOn ? 1.1 : 0.85);
+    return nextOn;
+  }
+
+  pressButton(wx, wy, wz) {
+    const id = this.getBlock(wx, wy, wz);
+    if (id !== B.STONE_BUTTON && id !== B.WOODEN_BUTTON) return false;
+    const m = this.getMeta(wx, wy, wz);
+    if ((m & 8) !== 0) return false;
+    this.setMeta(wx, wy, wz, m | 8, true);
+    const dur = id === B.STONE_BUTTON ? 1.0 : 1.5;
+    this.redstoneTimers.set(`${wx},${wy},${wz}`, { timer: dur, kind: 'button' });
+    this.updateRedstoneAround(wx, wy, wz);
+    if (this.onPlaySound) this.onPlaySound('redstoneClick', 1.18);
+    return true;
+  }
+
+  cycleRepeater(wx, wy, wz) {
+    const id = this.getBlock(wx, wy, wz);
+    if (id !== B.REDSTONE_REPEATER && id !== B.REDSTONE_REPEATER_ON) return -1;
+    const m = this.getMeta(wx, wy, wz);
+    const facing = m & 3;
+    const nextDelay = (((m >> 2) & 3) + 1) & 3;
+    this.setMeta(wx, wy, wz, facing | (nextDelay << 2), true);
+    if (this.onPlaySound) this.onPlaySound('redstoneClick', 0.95 + nextDelay * 0.08);
+    return nextDelay;
+  }
+
+  setPressurePlateActive(wx, wy, wz, active) {
+    const id = this.getBlock(wx, wy, wz);
+    if (id !== B.PRESSURE_PLATE && id !== B.WOODEN_PRESSURE_PLATE) return false;
+    const m = this.getMeta(wx, wy, wz);
+    const wasOn = (m & 8) !== 0;
+    if (wasOn === active) return false;
+    this.setMeta(wx, wy, wz, active ? (m | 8) : (m & ~8), true);
+    this.updateRedstoneAround(wx, wy, wz);
+    if (this.onPlaySound) this.onPlaySound('redstoneClick', active ? 1.12 : 0.82);
+    return true;
+  }
+
+  _tickRedstoneTimers(dt) {
+    if (this.redstoneTimers.size === 0) return;
+    for (const [k, st] of Array.from(this.redstoneTimers.entries())) {
+      st.timer -= dt;
+      if (st.timer > 0) continue;
+      this.redstoneTimers.delete(k);
+      const [wx, wy, wz] = k.split(',').map(Number);
+      const id = this.getBlock(wx, wy, wz);
+      if (st.kind === 'button') {
+        if (id === B.STONE_BUTTON || id === B.WOODEN_BUTTON) {
+          const m = this.getMeta(wx, wy, wz);
+          if ((m & 8) !== 0) {
+            this.setMeta(wx, wy, wz, m & ~8, true);
+            this.updateRedstoneAround(wx, wy, wz);
+            if (this.onPlaySound) this.onPlaySound('redstoneClick', 0.82);
+          }
+        }
+      } else if (st.kind === 'repeater') {
+        if (id === B.REDSTONE_REPEATER || id === B.REDSTONE_REPEATER_ON) {
+          const m = this.getMeta(wx, wy, wz);
+          const wantId = st.targetOn ? B.REDSTONE_REPEATER_ON : B.REDSTONE_REPEATER;
+          if (id !== wantId) {
+            this._redstoneUpdateDepth++;
+            try {
+              this.setBlock(wx, wy, wz, wantId, true, m);
+            } finally {
+              this._redstoneUpdateDepth--;
+            }
+            this.updateRedstoneAround(wx, wy, wz);
+          }
+        }
+      }
+    }
+  }
+
+  _isDirectEmitter(id, meta) {
+    if (id === B.REDSTONE_BLOCK || id === B.REDSTONE_TORCH) return true;
+    if (id === B.LEVER || id === B.STONE_BUTTON || id === B.WOODEN_BUTTON ||
+      id === B.PRESSURE_PLATE || id === B.WOODEN_PRESSURE_PLATE) {
+      return (meta & 8) !== 0;
+    }
+    return false;
+  }
+
+  _isRepeaterPointingInto(rx, ry, rz, tx, ty, tz) {
+    if (ry !== ty) return false;
+    if (this.getBlock(rx, ry, rz) !== B.REDSTONE_REPEATER_ON) return false;
+    const f = this.getMeta(rx, ry, rz) & 3;
+    const [dx, dz] = FRONT_DIRS[f];
+    return (rx + dx === tx && rz + dz === tz);
+  }
+
+  // Power delivered directly into a solid opaque block:
+  // includeWeakWire=false -> STRONG power only (Levers, Buttons, Plates, Torches, Repeaters, Redstone Block) — feeds wires & components
+  // includeWeakWire=true  -> STRONG + WEAK wire power — feeds Lamps, NOT-gate Torches, Repeaters, Pistons, Doors, TNT (NEVER wires!)
+  _getSolidBlockStrongPower(wx, wy, wz, ignoreKey = null, includeWeakWire = false) {
+    const bid = this.getBlock(wx, wy, wz);
+    if (bid === B.REDSTONE_BLOCK) return 15;
+    if (!isOpaqueBlock(bid)) return 0;
+    let maxP = 0;
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const nx = wx + dx, ny = wy + dy, nz = wz + dz;
+      const nk = `${nx},${ny},${nz}`;
+      if (ignoreKey && nk === ignoreKey) continue;
+      const nid = this.getBlock(nx, ny, nz);
+      const nm = this.getMeta(nx, ny, nz);
+      if (nid === B.LEVER || nid === B.STONE_BUTTON || nid === B.WOODEN_BUTTON) {
+        if ((nm & 8) !== 0) return 15;
+      } else if ((nid === B.PRESSURE_PLATE || nid === B.WOODEN_PRESSURE_PLATE) && dy === 1) {
+        if ((nm & 8) !== 0) return 15;
+      } else if (nid === B.REDSTONE_TORCH && dy === -1) {
+        return 15;
+      } else if (nid === B.REDSTONE_REPEATER_ON && dy === 0 && this._isRepeaterPointingInto(nx, ny, nz, wx, wy, wz)) {
+        return 15;
+      } else if (includeWeakWire && nid === B.REDSTONE_WIRE && (dy === 1 || dy === 0)) {
+        if (nm > maxP) maxP = nm;
+      }
+    }
+    return maxP;
+  }
+
+  // Effective redstone power (0..15) received by a component block at (wx, wy, wz)
+  getRedstonePowerAt(wx, wy, wz, ignoreKey = null) {
+    let maxP = 0;
+    const selfId = this.getBlock(wx, wy, wz);
+    if (this._isDirectEmitter(selfId, this.getMeta(wx, wy, wz))) return 15;
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const nx = wx + dx, ny = wy + dy, nz = wz + dz;
+      const nk = `${nx},${ny},${nz}`;
+      if (ignoreKey && nk === ignoreKey) continue;
+      const nid = this.getBlock(nx, ny, nz);
+      const nm = this.getMeta(nx, ny, nz);
+      if (this._isDirectEmitter(nid, nm)) return 15;
+      if (nid === B.REDSTONE_WIRE && nm > maxP) maxP = nm;
+      else if (nid === B.REDSTONE_REPEATER_ON && dy === 0 && this._isRepeaterPointingInto(nx, ny, nz, wx, wy, wz)) return 15;
+      else if (isOpaqueBlock(nid)) {
+        const sp = this._getSolidBlockStrongPower(nx, ny, nz, ignoreKey, true);
+        if (sp > maxP) maxP = sp;
+      }
+    }
+    return maxP;
+  }
+
+  _isRedstoneReactive(id) {
+    return isRedstoneBlock(id) || id === B.TNT || id === B.DOOR_CLOSED || id === B.DOOR_OPEN;
+  }
+
+  _isMovableByPiston(bid) {
+    if (bid === B.AIR) return true;
+    if (bid === B.BEDROCK || bid === B.OBSIDIAN || bid === B.CHEST || bid === B.ENCHANT_TABLE ||
+      bid === B.SPAWNER || bid === B.PISTON_HEAD || isSmeltingStationBlock(bid) ||
+      isAnvilBlock(bid) || isBedBlock(bid) || bid === B.WATER || bid === B.LAVA) {
+      return false;
+    }
+    return true;
+  }
+
+  _tryOperatePiston(px, py, pz, wantExtended) {
+    const id = this.getBlock(px, py, pz);
+    if (id !== B.PISTON && id !== B.STICKY_PISTON) return false;
+    const sticky = id === B.STICKY_PISTON;
+    const m = this.getMeta(px, py, pz);
+    const facing = m & 3;
+    const isExtended = (m & 4) !== 0;
+    if (isExtended === wantExtended) return false;
+    const [dx, dz] = FRONT_DIRS[facing];
+    const hx = px + dx, hz = pz + dz;
+
+    if (wantExtended) {
+      // Gather push chain up to 12 movable blocks
+      const chain = [];
+      let cx = hx, cz = hz;
+      for (let i = 0; i < 12; i++) {
+        const bid = this.getBlock(cx, py, cz);
+        if (bid === B.AIR) break;
+        if (!this._isMovableByPiston(bid)) return false;
+        // Never push an already-extended piston
+        if ((bid === B.PISTON || bid === B.STICKY_PISTON) && (this.getMeta(cx, py, cz) & 4) !== 0) return false;
+        chain.push({ x: cx, z: cz, id: bid, meta: this.getMeta(cx, py, cz) });
+        cx += dx;
+        cz += dz;
+      }
+      if (this.getBlock(cx, py, cz) !== B.AIR) return false; // exceeded 12-block limit!
+
+      // Push blocks back-to-front cleanly
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const b = chain[i];
+        this.setBlock(b.x + dx, py, b.z + dz, b.id, true, b.meta);
+      }
+      this.setBlock(hx, py, hz, B.PISTON_HEAD, true, facing | (sticky ? 8 : 0));
+      this.setMeta(px, py, pz, facing | 4, true);
+      if (this.onPlaySound) this.onPlaySound('pistonMove', 1.0);
+      return true;
+    } else {
+      // Retract piston head
+      if (this.getBlock(hx, py, hz) === B.PISTON_HEAD) {
+        this.setBlock(hx, py, hz, B.AIR, true, 0);
+      }
+      this.setMeta(px, py, pz, facing, true);
+      // Sticky Piston pulls attached block 1 step back if movable!
+      if (sticky) {
+        const pullX = hx + dx, pullZ = hz + dz;
+        const pullId = this.getBlock(pullX, py, pullZ);
+        if (pullId !== B.AIR && this._isMovableByPiston(pullId)) {
+          if (!((pullId === B.PISTON || pullId === B.STICKY_PISTON) && (this.getMeta(pullX, py, pullZ) & 4) !== 0)) {
+            const pullMeta = this.getMeta(pullX, py, pullZ);
+            this.setBlock(hx, py, hz, pullId, true, pullMeta);
+            this.setBlock(pullX, py, pullZ, B.AIR, true, 0);
+          }
+        }
+      }
+      if (this.onPlaySound) this.onPlaySound('pistonMove', 0.82);
+      return true;
+    }
+  }
+
+  // Deterministic bounded BFS Redstone signal solver (signal 15 -> 0, loop-safe cap <= 512 nodes)
+  updateRedstoneAround(originX, originY, originZ) {
+    if (this._redstoneUpdateDepth > 0) return;
+    this._redstoneUpdateDepth++;
+    try {
+      const MAX_NODES = 512;
+      const wires = new Map();
+      const components = new Map();
+      const visited = new Set();
+      const queue = [];
+
+      // Seed local 5x5x5 neighborhood around changed block
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = originX + dx, ny = originY + dy, nz = originZ + dz;
+            const id = this.getBlock(nx, ny, nz);
+            if (this._isRedstoneReactive(id)) {
+              const k = `${nx},${ny},${nz}`;
+              if (!visited.has(k)) {
+                visited.add(k);
+                queue.push([nx, ny, nz]);
+              }
+            }
+          }
+        }
+      }
+
+      // BFS collect connected redstone wires and adjacent devices (capped at MAX_NODES)
+      let head = 0;
+      while (head < queue.length && visited.size < MAX_NODES) {
+        const [x, y, z] = queue[head++];
+        const id = this.getBlock(x, y, z);
+        const k = `${x},${y},${z}`;
+        if (id === B.REDSTONE_WIRE) {
+          wires.set(k, { x, y, z, power: 0 });
+        } else if (this._isRedstoneReactive(id)) {
+          components.set(k, { x, y, z, id });
+        }
+
+        // Expand along wires (including 1-block stair steps) and direct redstone neighbors
+        const stepDirs = id === B.REDSTONE_WIRE
+          ? [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0],
+             [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1]]
+          : [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+        for (const [dx, dy, dz] of stepDirs) {
+          const nx = x + dx, ny = y + dy, nz = z + dz;
+          const nk = `${nx},${ny},${nz}`;
+          if (visited.has(nk)) continue;
+          const nid = this.getBlock(nx, ny, nz);
+          if (this._isRedstoneReactive(nid)) {
+            visited.add(nk);
+            queue.push([nx, ny, nz]);
+          } else if (isOpaqueBlock(nid) && (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) === 1)) {
+            // Check 1 hop through solid opaque blocks so powered blocks drive torches/lamps/pistons/TNT/doors/wires on the far side!
+            for (const [sx, sy, sz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+              const bx = nx + sx, by = ny + sy, bz = nz + sz;
+              const bk = `${bx},${by},${bz}`;
+              if (visited.has(bk)) continue;
+              if (this._isRedstoneReactive(this.getBlock(bx, by, bz))) {
+                visited.add(bk);
+                queue.push([bx, by, bz]);
+              }
+            }
+          }
+        }
+      }
+
+      // Iterate up to 4 bounded passes so NOT-gate Redstone Torch inversions immediately settle downstream wires!
+      for (let pass = 0; pass < 4; pass++) {
+        // 1. Solve wire strengths (15 -> 0) via deterministic descending buckets (strong power ONLY — never self-latch!)
+        const buckets = Array.from({ length: 16 }, () => []);
+        for (const w of wires.values()) {
+          let p = 0;
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            const nx = w.x + dx, ny = w.y + dy, nz = w.z + dz;
+            const nid = this.getBlock(nx, ny, nz);
+            const nm = this.getMeta(nx, ny, nz);
+            if (this._isDirectEmitter(nid, nm)) { p = 15; break; }
+            if (nid === B.REDSTONE_REPEATER_ON && dy === 0 && this._isRepeaterPointingInto(nx, ny, nz, w.x, w.y, w.z)) { p = 15; break; }
+            if (isOpaqueBlock(nid)) {
+              const sp = this._getSolidBlockStrongPower(nx, ny, nz, null, false);
+              if (sp === 15) { p = 15; break; }
+            }
+          }
+          w.power = p;
+          if (p > 0) buckets[p].push(w);
+        }
+
+        for (let lvl = 15; lvl >= 2; lvl--) {
+          const list = buckets[lvl];
+          for (let i = 0; i < list.length; i++) {
+            const w = list[i];
+            if (w.power !== lvl) continue;
+            const nextP = lvl - 1;
+            const wireSteps = [
+              [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
+              [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1],
+              [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1],
+            ];
+            for (const [dx, dy, dz] of wireSteps) {
+              const nk = `${w.x + dx},${w.y + dy},${w.z + dz}`;
+              const nw = wires.get(nk);
+              if (nw && nextP > nw.power) {
+                nw.power = nextP;
+                buckets[nextP].push(nw);
+              }
+            }
+          }
+        }
+
+        // Write updated power meta to all wires
+        for (const w of wires.values()) {
+          if (this.getMeta(w.x, w.y, w.z) !== w.power) {
+            this.setMeta(w.x, w.y, w.z, w.power, true);
+          }
+        }
+
+        // 2. Evaluate NOT-gate Torches, Repeaters, Lamps, Doors, Pistons & TNT
+        let torchChanged = false;
+        for (const [k, comp] of components.entries()) {
+          const { x, y, z } = comp;
+          const id = this.getBlock(x, y, z);
+
+          if (id === B.REDSTONE_TORCH || id === B.REDSTONE_TORCH_OFF) {
+            // NOT gate: invert when supporting block below is powered (strong OR weak wire) by something other than this torch!
+            const belowPower = this._getSolidBlockStrongPower(x, y - 1, z, k, true);
+            const wantId = belowPower > 0 ? B.REDSTONE_TORCH_OFF : B.REDSTONE_TORCH;
+            if (id !== wantId) {
+              this.setBlock(x, y, z, wantId, true, 0);
+              torchChanged = true;
+            }
+          } else if (id === B.REDSTONE_REPEATER || id === B.REDSTONE_REPEATER_ON) {
+            const m = this.getMeta(x, y, z);
+            const f = m & 3;
+            const [dx, dz] = FRONT_DIRS[f];
+            const inX = x - dx, inZ = z - dz;
+            const inId = this.getBlock(inX, y, inZ);
+            const inMeta = this.getMeta(inX, y, inZ);
+            let inputPow = 0;
+            if (inId === B.REDSTONE_WIRE) inputPow = inMeta;
+            else if (this._isDirectEmitter(inId, inMeta)) inputPow = 15;
+            else if (inId === B.REDSTONE_REPEATER_ON && this._isRepeaterPointingInto(inX, y, inZ, x, y, z)) inputPow = 15;
+            else if (isOpaqueBlock(inId)) inputPow = this._getSolidBlockStrongPower(inX, y, inZ, null, true);
+
+            const wantOn = inputPow > 0;
+            const curOn = id === B.REDSTONE_REPEATER_ON;
+            if (wantOn !== curOn) {
+              const existing = this.redstoneTimers.get(k);
+              if (!existing || existing.targetOn !== wantOn) {
+                const delay = ([0.1, 0.2, 0.3, 0.4])[(m >> 2) & 3];
+                this.redstoneTimers.set(k, { timer: delay, kind: 'repeater', targetOn: wantOn });
+              }
+            }
+          } else if (id === B.REDSTONE_LAMP || id === B.REDSTONE_LAMP_LIT) {
+            const wantLit = this.getRedstonePowerAt(x, y, z) > 0;
+            const wantId = wantLit ? B.REDSTONE_LAMP_LIT : B.REDSTONE_LAMP;
+            if (id !== wantId) this.setBlock(x, y, z, wantId, true, 0);
+          } else if (id === B.TNT) {
+            if (this.getRedstonePowerAt(x, y, z) > 0 && this.onIgniteTNT) {
+              this.onIgniteTNT(x, y, z, 4.0);
+            }
+          } else if (id === B.DOOR_CLOSED || id === B.DOOR_OPEN) {
+            const powered = this.getRedstonePowerAt(x, y, z) > 0;
+            const wantBottom = powered ? B.DOOR_OPEN : B.DOOR_CLOSED;
+            const wantTop = powered ? B.DOOR_TOP_OPEN : B.DOOR_TOP_CLOSED;
+            if (id !== wantBottom) {
+              this.setBlock(x, y, z, wantBottom, true, 0);
+              const top = this.getBlock(x, y + 1, z);
+              if (top === B.DOOR_TOP_CLOSED || top === B.DOOR_TOP_OPEN) {
+                this.setBlock(x, y + 1, z, wantTop, true, 0);
+              }
+              if (this.onPlaySound) this.onPlaySound('redstoneClick', powered ? 1.05 : 0.85);
+            }
+          } else if (id === B.PISTON || id === B.STICKY_PISTON) {
+            const powered = this.getRedstonePowerAt(x, y, z) > 0;
+            this._tryOperatePiston(x, y, z, powered);
+          }
+        }
+
+        if (!torchChanged) break;
+      }
+    } finally {
+      this._redstoneUpdateDepth--;
+    }
   }
 
   // Authentic Minecraft 4-block water hydration radius check (same Y or 1 block higher)
@@ -1092,17 +1815,7 @@ export class World {
     this.setBlock(wx, wy, wz, B.AIR, true, 0);
     if (def && def.drop && def.drop !== B.AIR) {
       const cnt = (cid === B.MELON_STEM || stage < 7) ? 1 : (def.dropCount || 2);
-      this.droppedItems.push({
-        x: wx + 0.5,
-        y: wy + 0.35,
-        z: wz + 0.5,
-        vx: (Math.random() - 0.5) * 1.8,
-        vy: 3.1,
-        vz: (Math.random() - 0.5) * 1.8,
-        item: { id: def.drop, count: cnt },
-        age: 0,
-        pickupDelay: 0.2,
-      });
+      this.spawnDroppedItem(wx + 0.5, wy + 0.35, wz + 0.5, { id: def.drop, count: cnt }, { pickupDelay: 0.35 });
     }
     return true;
   }
@@ -2103,33 +2816,213 @@ export class World {
           }
 
           if (def.render === RENDER.BED) {
-            // Cozy 2-Block-Long Minecraft Bed (oak corner legs + timber frame + crimson quilt & pillow top)
+            // Authentic low-profile 9/16 (0.5625) Minecraft Bed: unified color source of truth, clean solid wool blanket,
+            // crisp folded white sheet strictly beside white pillow, and clean vertical oak-wood legs + side rails!
+            const lp = getL(wx, y + 1, wz);
+            const sky = Math.max((lp >> 4) / 15, (getL(wx, y, wz) >> 4) / 15);
+            const blk = Math.max((lp & 15) / 15, (getL(wx, y, wz) & 15) / 15);
+            const meta = ch.meta[bIdx(lx, y, lz)];
+            const facing = meta & 3; // 0=N(-Z), 1=E(+X), 2=S(+Z), 3=W(-X) from FOOT -> HEAD
+            const bedCol = getBedColorByMeta(meta);
+            const woolTint = bedCol.rgb;
+            const sheetTint = [0.97, 0.97, 0.96];
+            const pillowTint = [1.0, 1.0, 1.0];
+            const isHead = id === B.BED_HEAD;
+            const woodTex = TEX.BED_OAK_WOOD;
+            const blanketTex = TEX.BED_BLANKET_NEUTRAL;
+            const pillowTex = TEX.BED_PILLOW;
+
+            // Place 2 sturdy vertical oak legs strictly at the outer corners of this half (4 legs total per 2-block bed)
+            const legY0 = y, legY1 = y + 0.1875;
+            const isOuterLowZ = (isHead && facing === 0) || (!isHead && facing === 2);
+            const isOuterHighZ = (isHead && facing === 2) || (!isHead && facing === 0);
+            const isOuterLowX = (isHead && facing === 3) || (!isHead && facing === 1);
+            const isOuterHighX = (isHead && facing === 1) || (!isHead && facing === 3);
+            if (isOuterLowZ) {
+              pushBox(opaque, wx + 0.02, legY0, wz + 0.02, wx + 0.19, legY1, wz + 0.19, woodTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.81, legY0, wz + 0.02, wx + 0.98, legY1, wz + 0.19, woodTex, sky, blk, 0, white);
+            } else if (isOuterHighZ) {
+              pushBox(opaque, wx + 0.02, legY0, wz + 0.81, wx + 0.19, legY1, wz + 0.98, woodTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.81, legY0, wz + 0.81, wx + 0.98, legY1, wz + 0.98, woodTex, sky, blk, 0, white);
+            } else if (isOuterLowX) {
+              pushBox(opaque, wx + 0.02, legY0, wz + 0.02, wx + 0.19, legY1, wz + 0.19, woodTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.02, legY0, wz + 0.81, wx + 0.19, legY1, wz + 0.98, woodTex, sky, blk, 0, white);
+            } else if (isOuterHighX) {
+              pushBox(opaque, wx + 0.81, legY0, wz + 0.02, wx + 0.98, legY1, wz + 0.19, woodTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.81, legY0, wz + 0.81, wx + 0.98, legY1, wz + 0.98, woodTex, sky, blk, 0, white);
+            }
+
+            // Solid oak side-rail frame (0.1875..0.3125)
+            pushBox(opaque, wx, y + 0.1875, wz, wx + 1, y + 0.3125, wz + 1, woodTex, sky, blk, 0, white);
+
+            // Mattress / wool blanket layer (0.3125..0.5625 = exact 9/16 height)
+            const mY0 = y + 0.3125, mY1 = y + 0.5625;
+            if (!isHead) {
+              // Foot half: crisp uniform colored wool blanket across entire top & sides (zero white stripe artifact!)
+              pushBox(opaque, wx, mY0, wz, wx + 1, mY1, wz + 1, blanketTex, sky, blk, 0, woolTint);
+            } else {
+              // Head half: white pillow zone (50%) + crisp folded white sheet band (18%) + colored wool blanket meeting foot (32%)
+              if (facing === 0) {
+                // Head toward -Z (z = 0..0.50 white base + raised pillow, z = 0.50..0.68 folded white sheet, z = 0.68..1.00 colored blanket)
+                pushBox(opaque, wx, mY0, wz, wx + 1, mY1 - 0.02, wz + 0.50, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx + 0.10, mY1 - 0.04, wz + 0.06, wx + 0.90, mY1 + 0.02, wz + 0.46, pillowTex, sky, blk, 0, pillowTint);
+                pushBox(opaque, wx, mY0, wz + 0.50, wx + 1, mY1, wz + 0.68, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx, mY0, wz + 0.68, wx + 1, mY1, wz + 1.0, blanketTex, sky, blk, 0, woolTint);
+              } else if (facing === 2) {
+                // Head toward +Z
+                pushBox(opaque, wx, mY0, wz + 0.50, wx + 1, mY1 - 0.02, wz + 1.0, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx + 0.10, mY1 - 0.04, wz + 0.54, wx + 0.90, mY1 + 0.02, wz + 0.94, pillowTex, sky, blk, 0, pillowTint);
+                pushBox(opaque, wx, mY0, wz + 0.32, wx + 1, mY1, wz + 0.50, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx, mY0, wz, wx + 1, mY1, wz + 0.32, blanketTex, sky, blk, 0, woolTint);
+              } else if (facing === 1) {
+                // Head toward +X
+                pushBox(opaque, wx + 0.50, mY0, wz, wx + 1.0, mY1 - 0.02, wz + 1, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx + 0.54, mY1 - 0.04, wz + 0.10, wx + 0.94, mY1 + 0.02, wz + 0.90, pillowTex, sky, blk, 0, pillowTint);
+                pushBox(opaque, wx + 0.32, mY0, wz, wx + 0.50, mY1, wz + 1, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx, mY0, wz, wx + 0.32, mY1, wz + 1, blanketTex, sky, blk, 0, woolTint);
+              } else {
+                // Head toward -X
+                pushBox(opaque, wx, mY0, wz, wx + 0.50, mY1 - 0.02, wz + 1, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx + 0.06, mY1 - 0.04, wz + 0.10, wx + 0.46, mY1 + 0.02, wz + 0.90, pillowTex, sky, blk, 0, pillowTint);
+                pushBox(opaque, wx + 0.50, mY0, wz, wx + 0.68, mY1, wz + 1, pillowTex, sky, blk, 0, sheetTint);
+                pushBox(opaque, wx + 0.68, mY0, wz, wx + 1.0, mY1, wz + 1, blanketTex, sky, blk, 0, woolTint);
+              }
+            }
+            continue;
+          }
+
+          if (def.render === RENDER.ANVIL) {
+            // Sculpted 3D stepped iron Anvil (Intact / Chipped / Damaged), rotated cleanly by meta & 3!
             const lp = getL(wx, y + 1, wz);
             const sky = Math.max((lp >> 4) / 15, (getL(wx, y, wz) >> 4) / 15);
             const blk = Math.max((lp & 15) / 15, (getL(wx, y, wz) & 15) / 15);
             const facing = ch.meta[bIdx(lx, y, lz)] & 3;
-            // 4 oak bed legs (0..0.18)
-            const legTex = BLOCKS[B.OAK_PLANKS].texSide;
-            pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.18, y + 0.18, wz + 0.18, legTex, sky, blk, 0, white);
-            pushBox(opaque, wx + 0.82, y, wz + 0.02, wx + 0.98, y + 0.18, wz + 0.18, legTex, sky, blk, 0, white);
-            pushBox(opaque, wx + 0.02, y, wz + 0.82, wx + 0.18, y + 0.18, wz + 0.98, legTex, sky, blk, 0, white);
-            pushBox(opaque, wx + 0.82, y, wz + 0.82, wx + 0.98, y + 0.18, wz + 0.98, legTex, sky, blk, 0, white);
-            // Mattress & quilt body (y+0.18..y+0.56) with rotated top quilt/pillow UV!
+            const alongX = (facing === 0 || facing === 2);
+            const baseTex = TEX.ANVIL_SIDE;
+            const topTex = def.texTop;
+            if (alongX) {
+              pushBox(opaque, wx + 0.125, y, wz + 0.125, wx + 0.875, y + 0.25, wz + 0.875, baseTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.25, y + 0.25, wz + 0.1875, wx + 0.75, y + 0.375, wz + 0.8125, baseTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.3125, y + 0.375, wz + 0.25, wx + 0.6875, y + 0.625, wz + 0.75, baseTex, sky, blk, 0, white);
+              pushBox(opaque, wx, y + 0.625, wz + 0.1875, wx + 1.0, y + 1.0, wz + 0.8125, topTex, sky, blk, 0, white);
+            } else {
+              pushBox(opaque, wx + 0.125, y, wz + 0.125, wx + 0.875, y + 0.25, wz + 0.875, baseTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.1875, y + 0.25, wz + 0.25, wx + 0.8125, y + 0.375, wz + 0.75, baseTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.25, y + 0.375, wz + 0.3125, wx + 0.75, y + 0.625, wz + 0.6875, baseTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.1875, y + 0.625, wz, wx + 0.8125, y + 1.0, wz + 1.0, topTex, sky, blk, 0, white);
+            }
+            continue;
+          }
+
+          if (def.render === RENDER.REDSTONE_WIRE) {
+            // Auto-connecting flat glowing Redstone Dust trace (dark crimson at 0 -> bright emissive red at 15)
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const pow = ch.meta[bIdx(lx, y, lz)] & 15;
+            const blk = pow > 0 ? Math.max((lp & 15) / 15, 0.35 + (pow / 15) * 0.65) : (lp & 15) / 15;
+            const pNorm = pow / 15;
+            const rTint = [0.36 + 0.64 * pNorm, 0.04 + 0.14 * pNorm * pNorm, 0.04 + 0.06 * pNorm];
+            const fl = pow > 0 ? 2.0 : 0.0;
+            const wy0 = y + 0.025;
+            const conn = (nx, ny, nz) => {
+              const b0 = getB(nx, ny, nz);
+              if (isRedstoneBlock(b0)) return true;
+              if (getB(nx, ny + 1, nz) === B.REDSTONE_WIRE) return true;
+              if (getB(nx, ny - 1, nz) === B.REDSTONE_WIRE) return true;
+              return false;
+            };
+            const cN = conn(wx, y, wz - 1);
+            const cS = conn(wx, y, wz + 1);
+            const cE = conn(wx + 1, y, wz);
+            const cW = conn(wx - 1, y, wz);
+            const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [1, 1, 1, 1], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
-            const rotUVs = [
-              [[0, 0], [0, 1], [1, 1], [1, 0]], // 0: North (-Z head)
-              [[0, 1], [1, 1], [1, 0], [0, 0]], // 1: East (+X head)
-              [[1, 1], [1, 0], [0, 0], [0, 1]], // 2: South (+Z head)
-              [[1, 0], [0, 0], [0, 1], [1, 1]], // 3: West (-X head)
-            ][facing];
-            const y0 = y + 0.18, y1 = y + 0.56;
-            pushQuad(opaque, [wx, y1, wz], [wx, y1, wz + 1], [wx + 1, y1, wz + 1], [wx + 1, y1, wz], [0, 1, 0], rotUVs, def.texTop, ones, sk, bl, 0, white);
-            pushQuad(opaque, [wx, y0, wz + 1], [wx, y0, wz], [wx + 1, y0, wz], [wx + 1, y0, wz + 1], [0, -1, 0], [[0, 0], [0, 1], [1, 1], [1, 0]], def.texBottom, ones, sk, bl, 0, white);
-            const sUV = [[0, 0], [0, 0.72], [1, 0.72], [1, 0]];
-            pushQuad(opaque, [wx + 1, y1, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, y0, wz], [wx + 1, y1, wz], [1, 0, 0], sUV, def.texSide, ones, sk, bl, 0, white);
-            pushQuad(opaque, [wx, y1, wz], [wx, y0, wz], [wx, y0, wz + 1], [wx, y1, wz + 1], [-1, 0, 0], sUV, def.texSide, ones, sk, bl, 0, white);
-            pushQuad(opaque, [wx, y1, wz + 1], [wx, y0, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, y1, wz + 1], [0, 0, 1], sUV, def.texSide, ones, sk, bl, 0, white);
-            pushQuad(opaque, [wx + 1, y1, wz], [wx + 1, y0, wz], [wx, y0, wz], [wx, y1, wz], [0, 0, -1], sUV, def.texSide, ones, sk, bl, 0, white);
+            // Central hub
+            pushQuad(opaque, [wx + 0.36, wy0, wz + 0.36], [wx + 0.36, wy0, wz + 0.64], [wx + 0.64, wy0, wz + 0.64], [wx + 0.64, wy0, wz + 0.36], [0, 1, 0], uvs, TEX.REDSTONE_WIRE_DOT, ones, sk, bl, fl, rTint);
+            if (cN) pushQuad(opaque, [wx + 0.40, wy0, wz], [wx + 0.40, wy0, wz + 0.42], [wx + 0.60, wy0, wz + 0.42], [wx + 0.60, wy0, wz], [0, 1, 0], uvs, TEX.REDSTONE_WIRE_LINE, ones, sk, bl, fl, rTint);
+            if (cS) pushQuad(opaque, [wx + 0.40, wy0, wz + 0.58], [wx + 0.40, wy0, wz + 1.0], [wx + 0.60, wy0, wz + 1.0], [wx + 0.60, wy0, wz + 0.58], [0, 1, 0], uvs, TEX.REDSTONE_WIRE_LINE, ones, sk, bl, fl, rTint);
+            if (cE) pushQuad(opaque, [wx + 0.58, wy0, wz + 0.40], [wx + 0.58, wy0, wz + 0.60], [wx + 1.0, wy0, wz + 0.60], [wx + 1.0, wy0, wz + 0.40], [0, 1, 0], uvs, TEX.REDSTONE_WIRE_LINE, ones, sk, bl, fl, rTint);
+            if (cW) pushQuad(opaque, [wx, wy0, wz + 0.40], [wx, wy0, wz + 0.60], [wx + 0.42, wy0, wz + 0.60], [wx + 0.42, wy0, wz + 0.40], [0, 1, 0], uvs, TEX.REDSTONE_WIRE_LINE, ones, sk, bl, fl, rTint);
+            continue;
+          }
+
+          if (def.render === RENDER.LEVER) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const isOn = (ch.meta[bIdx(lx, y, lz)] & 8) !== 0;
+            pushBox(opaque, wx + 0.30, y, wz + 0.25, wx + 0.70, y + 0.16, wz + 0.75, BLOCKS[B.COBBLESTONE].texSide, sky, blk, 0, white);
+            pushTiltedTorch(opaque, wx + 0.5, y + 0.12, wz + 0.5, 0, isOn ? 0.26 : -0.26, BLOCKS[B.OAK_PLANKS].texSide, sky, isOn ? 0.85 : blk, isOn ? 2.0 : 0.0, isOn ? [1.0, 0.72, 0.58] : white);
+            continue;
+          }
+
+          if (def.render === RENDER.BUTTON) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const pressed = (ch.meta[bIdx(lx, y, lz)] & 8) !== 0;
+            const hBtn = pressed ? 0.05 : 0.14;
+            pushBox(opaque, wx + 0.31, y, wz + 0.37, wx + 0.69, y + hBtn, wz + 0.63, def.texSide, sky, blk, 0, white);
+            continue;
+          }
+
+          if (def.render === RENDER.REPEATER) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const isOn = id === B.REDSTONE_REPEATER_ON;
+            const blk = isOn ? 0.9 : (lp & 15) / 15;
+            const m = ch.meta[bIdx(lx, y, lz)];
+            const facing = m & 3;
+            const delayIdx = (m >> 2) & 3;
+            pushBox(opaque, wx, y, wz, wx + 1, y + 0.13, wz + 1, def.texTop, sky, blk, 0, white);
+            const [dx, dz] = FRONT_DIRS[facing];
+            const torchTex = isOn ? TEX.REDSTONE_TORCH : TEX.REDSTONE_TORCH_OFF;
+            const fl = isOn ? 2.0 : 0.0;
+            // Fixed output torch near front edge
+            const fx = wx + 0.5 + dx * 0.28, fz = wz + 0.5 + dz * 0.28;
+            pushBox(opaque, fx - 0.06, y + 0.13, fz - 0.06, fx + 0.06, y + 0.44, fz + 0.06, torchTex, sky, isOn ? 1.0 : blk, fl, white);
+            // Delay-sliding input torch shifted rearward by notch 0..3
+            const backOff = 0.04 + delayIdx * 0.10;
+            const bx = wx + 0.5 - dx * backOff, bz = wz + 0.5 - dz * backOff;
+            pushBox(opaque, bx - 0.06, y + 0.13, bz - 0.06, bx + 0.06, y + 0.44, bz + 0.06, torchTex, sky, isOn ? 1.0 : blk, fl, white);
+            continue;
+          }
+
+          if (def.render === RENDER.PISTON_HEAD) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const m = ch.meta[bIdx(lx, y, lz)];
+            const facing = m & 3;
+            const sticky = (m & 8) !== 0;
+            const plateTex = sticky ? TEX.PISTON_TOP_STICKY : TEX.PISTON_TOP;
+            const shaftTex = BLOCKS[B.OAK_PLANKS].texSide;
+            if (facing === 0) { // +Z
+              pushBox(opaque, wx, y, wz + 0.75, wx + 1, y + 1, wz + 1.0, plateTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.375, y + 0.375, wz, wx + 0.625, y + 0.625, wz + 0.75, shaftTex, sky, blk, 0, white);
+            } else if (facing === 1) { // -X
+              pushBox(opaque, wx, y, wz, wx + 0.25, y + 1, wz + 1, plateTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.25, y + 0.375, wz + 0.375, wx + 1, y + 0.625, wz + 0.625, shaftTex, sky, blk, 0, white);
+            } else if (facing === 2) { // -Z
+              pushBox(opaque, wx, y, wz, wx + 1, y + 1, wz + 0.25, plateTex, sky, blk, 0, white);
+              pushBox(opaque, wx + 0.375, y + 0.375, wz + 0.25, wx + 0.625, y + 0.625, wz + 1, shaftTex, sky, blk, 0, white);
+            } else { // +X
+              pushBox(opaque, wx + 0.75, y, wz, wx + 1, y + 1, wz + 1, plateTex, sky, blk, 0, white);
+              pushBox(opaque, wx, y + 0.375, wz + 0.375, wx + 0.75, y + 0.625, wz + 0.625, shaftTex, sky, blk, 0, white);
+            }
+            continue;
+          }
+
+          if (def.render === RENDER.LECTERN) {
+            const lp = getL(wx, y, wz);
+            const sky = (lp >> 4) / 15;
+            const blk = (lp & 15) / 15;
+            const woodT = BLOCKS[B.OAK_PLANKS].texSide;
+            pushBox(opaque, wx + 0.08, y, wz + 0.08, wx + 0.92, y + 0.14, wz + 0.92, woodT, sky, blk, 0, white);
+            pushBox(opaque, wx + 0.30, y + 0.14, wz + 0.30, wx + 0.70, y + 0.74, wz + 0.70, def.texSide, sky, blk, 0, white);
+            pushBox(opaque, wx + 0.06, y + 0.74, wz + 0.08, wx + 0.94, y + 0.90, wz + 0.92, def.texTop, sky, blk, 0, white);
+            // Open scholarly parchment book resting atop the lectern
+            pushBox(opaque, wx + 0.18, y + 0.90, wz + 0.22, wx + 0.82, y + 0.98, wz + 0.78, TEX.BED_PILLOW, sky, blk, 0, [0.98, 0.94, 0.82]);
             continue;
           }
 
@@ -2170,14 +3063,16 @@ export class World {
           }
 
           if (def.render === RENDER.PAD) {
-            // Flat pad: Lily Pad floats slightly above water surface; Pressure Plate / Carpet / Pink Petals sit cleanly on floor!
+            // Flat pad: Lily Pad floats slightly above water; Pressure Plates depress when active; Carpets & Pink Petals sit cleanly on floor!
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
-            const py = id === B.LILY_PAD ? (y - 0.08) : (y + 0.05);
-            const inset = id === B.PRESSURE_PLATE ? 0.12 : (id === B.CARPET_RED ? 0.0 : 0.06);
+            const isPlate = id === B.PRESSURE_PLATE || id === B.WOODEN_PRESSURE_PLATE;
+            const pressed = isPlate && ((ch.meta[bIdx(lx, y, lz)] & 8) !== 0);
+            const py = id === B.LILY_PAD ? (y - 0.08) : (isPlate ? (pressed ? y + 0.02 : y + 0.07) : (y + 0.05));
+            const inset = isPlate ? 0.08 : ((id === B.CARPET_RED || id === B.CARPET_WHITE) ? 0.0 : 0.06);
             const p0 = [wx + inset, py, wz + inset], p1 = [wx + inset, py, wz + 1 - inset];
             const p2 = [wx + 1 - inset, py, wz + 1 - inset], p3 = [wx + 1 - inset, py, wz + inset];
             pushQuad(cutout, p0, p1, p2, p3, [0, 1, 0], uvs, def.texSide, ones, sk, bl, 0, tint);
@@ -2187,21 +3082,24 @@ export class World {
           if (def.render === RENDER.TORCH) {
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
+            const isUnlitRs = id === B.REDSTONE_TORCH_OFF;
+            const tBlk = isUnlitRs ? (lp & 15) / 15 : 1.0;
+            const tFl = isUnlitRs ? 0.0 : 2.0;
             if (def.wallSide === 'n') {
               // Mounted on -Z wall, tilting outward toward +Z
-              pushTiltedTorch(opaque, wx + 0.5, y + 0.20, wz + 0.08, 0, 0.28, def.texSide, sky, 1.0, 2.0, white);
+              pushTiltedTorch(opaque, wx + 0.5, y + 0.20, wz + 0.08, 0, 0.28, def.texSide, sky, tBlk, tFl, white);
             } else if (def.wallSide === 's') {
               // Mounted on +Z wall, tilting outward toward -Z
-              pushTiltedTorch(opaque, wx + 0.5, y + 0.20, wz + 0.92, 0, -0.28, def.texSide, sky, 1.0, 2.0, white);
+              pushTiltedTorch(opaque, wx + 0.5, y + 0.20, wz + 0.92, 0, -0.28, def.texSide, sky, tBlk, tFl, white);
             } else if (def.wallSide === 'w') {
               // Mounted on -X wall, tilting outward toward +X
-              pushTiltedTorch(opaque, wx + 0.08, y + 0.20, wz + 0.5, 0.28, 0, def.texSide, sky, 1.0, 2.0, white);
+              pushTiltedTorch(opaque, wx + 0.08, y + 0.20, wz + 0.5, 0.28, 0, def.texSide, sky, tBlk, tFl, white);
             } else if (def.wallSide === 'e') {
               // Mounted on +X wall, tilting outward toward -X
-              pushTiltedTorch(opaque, wx + 0.92, y + 0.20, wz + 0.5, -0.28, 0, def.texSide, sky, 1.0, 2.0, white);
+              pushTiltedTorch(opaque, wx + 0.92, y + 0.20, wz + 0.5, -0.28, 0, def.texSide, sky, tBlk, tFl, white);
             } else {
               // Upright floor torch centered cleanly on ground
-              pushBox(opaque, wx + 0.41, y, wz + 0.41, wx + 0.59, y + 0.68, wz + 0.59, def.texSide, sky, 1.0, 2.0, white);
+              pushBox(opaque, wx + 0.41, y, wz + 0.41, wx + 0.59, y + 0.68, wz + 0.59, def.texSide, sky, tBlk, tFl, white);
             }
             continue;
           }
@@ -2230,19 +3128,22 @@ export class World {
           }
 
           if (def.render === RENDER.CAULDRON) {
-            // 3D Witch's Cast-Iron Cauldron filled with bubbling mystic emerald potion!
+            // 3D Cast-Iron Cauldron (water-filled for Blacksmith/Tannery, mystic emerald brew in Swamps!)
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = Math.max(0.65, (lp & 15) / 15);
             const wallTex = def.texSide;
-            // Base & 4 iron walls
+            const isWaterCauldron = (ch.meta[bIdx(lx, y, lz)] & 1) !== 0;
             pushBox(opaque, wx + 0.08, y, wz + 0.08, wx + 0.92, y + 0.22, wz + 0.92, wallTex, sky, blk, 0.0, white);
             pushBox(opaque, wx + 0.06, y + 0.20, wz + 0.06, wx + 0.94, y + 0.96, wz + 0.20, wallTex, sky, blk, 0.0, white);
             pushBox(opaque, wx + 0.06, y + 0.20, wz + 0.80, wx + 0.94, y + 0.96, wz + 0.94, wallTex, sky, blk, 0.0, white);
             pushBox(opaque, wx + 0.06, y + 0.20, wz + 0.20, wx + 0.20, y + 0.96, wz + 0.80, wallTex, sky, blk, 0.0, white);
             pushBox(opaque, wx + 0.80, y + 0.20, wz + 0.20, wx + 0.94, y + 0.96, wz + 0.80, wallTex, sky, blk, 0.0, white);
-            // Glowing emerald alchemy brew inside cauldron!
-            pushBox(opaque, wx + 0.20, y + 0.24, wz + 0.20, wx + 0.80, y + 0.82, wz + 0.80, def.texTop, sky, 1.0, 2.0, [0.55, 1.0, 0.72]);
+            if (isWaterCauldron) {
+              pushBox(opaque, wx + 0.20, y + 0.24, wz + 0.20, wx + 0.80, y + 0.82, wz + 0.80, TEX.WATER, sky, blk, 0.0, [0.22, 0.56, 0.84]);
+            } else {
+              pushBox(opaque, wx + 0.20, y + 0.24, wz + 0.20, wx + 0.80, y + 0.82, wz + 0.80, def.texTop, sky, 1.0, 2.0, [0.55, 1.0, 0.72]);
+            }
             continue;
           }
 
@@ -2280,14 +3181,12 @@ export class World {
             const xFlank = isOccluding(wx - 1, y, wz) || isOccluding(wx + 1, y, wz);
             const isEWWall = zFlank && !xFlank;
             if (isEWWall) {
-              // Door sits in an East/West wall (spans Z when closed, swings along X when open)
               if (isOpen) {
                 pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.98, y + 1.0, wz + 0.18, def.texSide, sky, blk, 0, white);
               } else {
                 pushBox(opaque, wx + 0.42, y, wz + 0.02, wx + 0.58, y + 1.0, wz + 0.98, def.texSide, sky, blk, 0, white);
               }
             } else {
-              // Door sits in a North/South wall (spans X when closed, swings along Z when open)
               if (isOpen) {
                 pushBox(opaque, wx + 0.02, y, wz + 0.02, wx + 0.18, y + 1.0, wz + 0.98, def.texSide, sky, blk, 0, white);
               } else {
@@ -2298,7 +3197,6 @@ export class World {
           }
 
           if (def.render === RENDER.CHAIN) {
-            // Vertical hanging iron chain (alternating perpendicular link segments from ceiling to bridge!)
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
@@ -2389,6 +3287,9 @@ export class World {
           else if (isLava) yTopOffset = lavaTopOffset(wx, y, wz);
           else if (isRecessed(id)) yTopOffset = -0.06;
 
+          const bMetaCube = ch.meta[bIdx(lx, y, lz)];
+          const dirFrontFi = def.directional ? FRONT_FACE_IDX[bMetaCube & 3] : 4;
+
           for (let fi = 0; fi < 6; fi++) {
             const F = FACES[fi];
             const nx = wx + F.dir[0];
@@ -2427,7 +3328,7 @@ export class World {
               if (def.tintGrass) vertTintArr = vGrass;
             } else if (F.faceKey === 'bottom') {
               layer = def.texBottom;
-            } else if (F.faceKey === 'front') {
+            } else if (fi === dirFrontFi) {
               layer = def.texFront ?? def.texSide;
             }
             if (def.tintFoliage) vertTintArr = vFoliage;
@@ -2487,8 +3388,12 @@ export class World {
 
             let faceTint = vertTintArr ? cornerTints : white;
             if (!vertTintArr && id === B.FARMLAND && F.faceKey === 'top') {
-              const isWetFarm = (ch.meta[bIdx(lx, y, lz)] & 1) !== 0;
+              const isWetFarm = (bMetaCube & 1) !== 0;
               faceTint = isWetFarm ? [0.64, 0.56, 0.48] : [1.16, 1.05, 0.90];
+            } else if (!vertTintArr && id === B.FROSTED_ICE) {
+              const stg = bMetaCube & 3;
+              const fade = 1.0 - stg * 0.08;
+              faceTint = [0.85 * fade, 0.94 * fade, 1.0];
             }
 
             pushQuad(targetArr, pts[0], pts[1], pts[2], pts[3], F.dir, F.uvs, layer, aos, skies, blks, flags, faceTint);
@@ -2508,7 +3413,7 @@ export class World {
     };
   }
 
-  // Serialize world deltas, metadata, containers, dropped items & death waypoint for saving
+  // Serialize world deltas, metadata, containers, dropped items, cleared bosses & death waypoint for saving
   serialize() {
     const mods = [];
     for (const [k, v] of this.modifications) mods.push([k, v]);
@@ -2534,6 +3439,7 @@ export class World {
       droppedItems,
       deathPoint: this.deathPoint,
       discovered: Array.from(this.discoveredStructures),
+      killedBossIds: Array.from(this.killedBossIds),
     };
   }
 
@@ -2558,10 +3464,13 @@ export class World {
     this.droppedItems = Array.isArray(data.droppedItems)
       ? data.droppedItems.map((d) => ({
           x: d.x, y: d.y, z: d.z, vx: 0, vy: 0, vz: 0,
-          item: d.item, age: d.age || 0, pickupDelay: 0.2,
+          item: d.item, age: d.age || 0, maxAge: 300, pickupDelay: 0.25, pulling: false, spinOffset: 0,
         }))
       : [];
     this.deathPoint = data.deathPoint || null;
     this.discoveredStructures = new Set(data.discovered || []);
+    this.killedBossIds = new Set(data.killedBossIds || []);
+    // Strict Difficulty Rule: ALWAYS reset difficulty to 'normal' on load/launch
+    this.difficulty = 'normal';
   }
 }
