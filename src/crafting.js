@@ -216,6 +216,7 @@ export const RECIPES = [
   { name: 'Green Bed',  category: 'essentials', gridSize: 3, pattern: [[B.WOOL_GREEN,  B.WOOL_GREEN,  B.WOOL_GREEN],  [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BED_GREEN,  count: 1 } },
   { name: 'Black Bed',  category: 'essentials', gridSize: 3, pattern: [[B.WOOL_BLACK,  B.WOOL_BLACK,  B.WOOL_BLACK],  [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BED_BLACK,  count: 1 } },
   { name: 'Wooden Boat', category: 'tools', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BOAT, count: 1 } },
+  { name: 'Boat with Chest', category: 'tools', gridSize: 2, pattern: [[B.CHEST], [ITEM.BOAT]], out: { id: ITEM.BOAT_CHEST, count: 1 } },
   { name: 'Timber Door (2-Block)', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
   { name: 'Oak Trapdoor', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.TRAPDOOR, count: 2 } },
   { name: 'Oak Stairs', category: 'building', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, null], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, null], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.OAK_STAIRS, count: 4 } },

@@ -380,6 +380,7 @@ export const ITEM = {
   IRON_NUGGET: 379,
   GOLD_NUGGET: 380,
   DRIED_KELP: 381,
+  BOAT_CHEST: 382,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -1232,6 +1233,9 @@ defItem(ITEM.SADDLE, 'Leather Saddle', {
 });
 defItem(ITEM.BOAT, 'Wooden Boat', {
   icon: 'boat', special: 'boat', stackSize: 1, color: '#b5844e', accent: '#7a5229', category: 'tools',
+});
+defItem(ITEM.BOAT_CHEST, 'Boat with Chest', {
+  icon: 'boat_chest', special: 'boat_chest', stackSize: 1, color: '#b5844e', accent: '#c9933b', category: 'tools',
 });
 // Unified Colored Bed Items (Red Bed is B.BED_FOOT = colorIdx 0; White/Pink/Blue/Yellow/Green/Black are 1..6)
 defItem(ITEM.BED_WHITE,  'White Bed',  { icon: 'bed', placeBlock: B.BED_FOOT, bedColorIdx: 1, stackSize: 1, color: '#e8ecf2', accent: '#f8fafc', category: 'utility' });
@@ -2239,6 +2243,7 @@ export function isFuel(id) {
   if (id === ITEM.LAVA_BUCKET) return 100;
   if (id === B.COAL_BLOCK) return 80;
   if (id === ITEM.COAL || id === ITEM.CHARCOAL) return 8;
+  if (id === ITEM.BOAT || id === ITEM.BOAT_CHEST) return 6;
   if (isLogBlock(id) || isPlankBlock(id) || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE ||
       id === B.BOOKSHELF || id === B.OAK_FENCE || id === B.TRAPDOOR || id === B.CHEST ||
       id === B.BARREL || id === B.LECTERN || id === B.COMPOSTER || id === B.FLETCHING_TABLE ||

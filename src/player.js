@@ -11,7 +11,7 @@ import {
   isLeafBlock, isOreBlock, isCropBlock, isSmeltingStationBlock, isAnvilBlock,
   rollWeightedEnchantBook,
 } from './constants.js';
-import { FRONT_DIRS } from './world.js';
+import { FRONT_DIRS, BED_DIRS } from './world.js';
 import { applyVillagerHitPenalty, applyVillagerKillPenalty } from './villagers.js';
 
 const EYE_HEIGHT = 1.62;
@@ -83,7 +83,9 @@ export class Player {
     this.crouching = false;
     this.crouchOffset = 0;
     this.ridingEntity = null;
-    this.boating = false;
+    this.sleeping = null;
+    this.cameraRoll = 0;
+    this._boatSplashTimer = 0;
     this._dismountCooldown = 0;
     this.cameraMode = 0; // 0 = 1st Person, 1 = 3rd Person (Back), 2 = 3rd Person (Front)
     this.thirdPerson = false;
@@ -94,7 +96,7 @@ export class Player {
     this.absorption = 0;
     this.hunger = 20;
     this.maxHunger = 20;
-    this.saturation = 5.0;
+    this.saturation = 3.0;
     this.exhaustion = 0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
@@ -208,42 +210,260 @@ export class Player {
   }
 
   getPlayerHeight() {
-    if (this.ridingEntity) return 2.25;
+    if (this.ridingEntity) return this.ridingEntity.kind === 'boat' ? 1.38 : 2.25;
     return this.crouching ? PLAYER_CROUCH_H : PLAYER_H;
   }
 
   getEyePos() {
+    if (this.sleeping) {
+      const s = this.sleeping;
+      const t = Math.min(1, s.timer / 0.45);
+      const ease = 1 - Math.pow(1 - t, 3);
+      return [
+        s.startEye[0] + (s.bedEye[0] - s.startEye[0]) * ease,
+        s.startEye[1] + (s.bedEye[1] - s.startEye[1]) * ease,
+        s.startEye[2] + (s.bedEye[2] - s.startEye[2]) * ease,
+      ];
+    }
     if (this.ridingEntity) {
+      if (this.ridingEntity.kind === 'boat') {
+        const b = this.ridingEntity;
+        return [b.x + Math.sin(b.yaw) * 0.14, b.y + 1.08, b.z + Math.cos(b.yaw) * 0.14];
+      }
       return [this.x, this.y + EYE_HEIGHT + 0.42, this.z];
     }
     return [this.x, this.y + EYE_HEIGHT - this.crouchOffset, this.z];
   }
 
+  startSleeping(bx, by, bz, onComplete) {
+    if (this.sleeping) return false;
+    if (this.ridingEntity) this.dismountHorse();
+    this.cancelEating();
+    this.bowDrawing = false;
+    this.crossbowDrawing = false;
+    this.tridentDrawing = false;
+    this.flying = false;
+    this.sprinting = false;
+    this.crouching = false;
+    this.crouchOffset = 0;
+    this.vx = this.vy = this.vz = 0;
+
+    // Locate linked BED_HEAD & BED_FOOT so camera rests on the pillow looking toward the foot!
+    const id = this.world.getBlock(bx, by, bz);
+    const meta = this.world.getMeta(bx, by, bz);
+    const facing = meta & 3;
+    const [dx, dz] = BED_DIRS[facing] || [0, -1];
+    let headX = bx, headZ = bz, footX = bx, footZ = bz;
+    if (id === B.BED_FOOT) {
+      footX = bx; footZ = bz;
+      headX = bx + dx; headZ = bz + dz;
+    } else {
+      headX = bx; headZ = bz;
+      footX = bx - dx; footZ = bz - dz;
+    }
+
+    // Look from pillow toward the foot of the bed with cozy wide-angle lying perspective!
+    const lookDx = footX - headX;
+    const lookDz = footZ - headZ;
+    const targetYaw = Math.atan2(lookDx, lookDz) + 0.14;
+    const startEye = this.getEyePos();
+    const bedEye = [headX + 0.5, by + 0.72, headZ + 0.5];
+
+    // Precompute a safe open standing tile adjacent to the bed for waking up cleanly
+    let wakePos = [this.x, this.y, this.z];
+    const candidates = [
+      [headX - dz, headZ + dx], [headX + dz, headZ - dx],
+      [footX - dz, footZ + dx], [footX + dz, footZ - dx],
+      [footX - dx, footZ - dz], [headX + dx, headZ + dz],
+    ];
+    for (const [cx, cz] of candidates) {
+      const floor = this.world.getBlock(cx, by - 1, cz);
+      if (isSolidBlock(floor) && !this._collidesAt(cx + 0.5, by + 0.02, cz + 0.5, PLAYER_H)) {
+        wakePos = [cx + 0.5, by + 0.02, cz + 0.5];
+        break;
+      }
+    }
+
+    this.sleeping = {
+      bx, by, bz,
+      headX, headZ, footX, footZ,
+      timer: 0,
+      duration: 2.75,
+      startEye,
+      bedEye,
+      startYaw: this.yaw,
+      startPitch: this.pitch,
+      targetYaw,
+      targetPitch: 0.14,
+      wakePos,
+      onComplete,
+    };
+    return true;
+  }
+
+  wakeUp(completed = false, onToast = null) {
+    if (!this.sleeping) return false;
+    const s = this.sleeping;
+    this.sleeping = null;
+    this.cameraRoll = 0;
+    this.fovOffset = 0;
+    this.x = s.wakePos[0];
+    this.y = s.wakePos[1];
+    this.z = s.wakePos[2];
+    this.vx = this.vy = this.vz = 0;
+    this.fallStartY = this.y;
+    this.pitch = 0;
+    this._dismountCooldown = 0.25;
+    if (completed) {
+      this.health = Math.min(this.maxHealth, this.health + 4);
+      if (onToast) onToast('Good morning! Respawn point set.');
+    } else if (onToast) {
+      onToast('Left bed.');
+    }
+    return true;
+  }
+
+  placeBoat(hasChest = false, onToast = null) {
+    if (!this.renderer) return false;
+    const fHit = this.raycast(this.getBlockReach(), true);
+    if (!fHit) {
+      if (onToast) onToast('Aim at Water, Ice, or ground to place your Boat!');
+      return false;
+    }
+    let sx, sy, sz;
+    if (fHit.id === B.WATER) {
+      let waterTop = fHit.y;
+      while (waterTop < CHUNK_HEIGHT - 2 && this.world.getBlock(fHit.x, waterTop + 1, fHit.z) === B.WATER) waterTop++;
+      sx = fHit.x + 0.5;
+      sy = waterTop + 0.84;
+      sz = fHit.z + 0.5;
+    } else {
+      sx = fHit.x + fHit.nx + 0.5;
+      sy = fHit.y + fHit.ny + 0.04;
+      sz = fHit.z + fHit.nz + 0.5;
+      if (isSolidBlock(this.world.getBlock(Math.floor(sx), Math.floor(sy), Math.floor(sz)))) {
+        if (onToast) onToast('Not enough space to place Boat here!');
+        return false;
+      }
+    }
+
+    let chestKey = null;
+    if (hasChest) {
+      chestKey = `boat_chest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      this.world.chests.set(chestKey, new Array(27).fill(null));
+    }
+    const boat = this.renderer._makeMob('boat', sx, sy, sz, {
+      yaw: this.yaw,
+      hasChest,
+      chestKey,
+    });
+    this.renderer.entities.push(boat);
+    if (!this.creative) this.inv.consumeHeld(1);
+    this.triggerSwing();
+    this.audio?.playPlace?.(fHit.id === B.WATER ? MAT.WATER : MAT.WOOD);
+    if (fHit.id === B.WATER) {
+      this.renderer.spawnHitParticles(sx, sy + 0.05, sz, [0.55, 0.84, 1.0], 10);
+    }
+    if (this.onInventoryChanged) this.onInventoryChanged();
+    if (onToast) onToast(`Placed ${hasChest ? 'Boat with Chest' : 'Wooden Boat'}! Right-click to board.`);
+    return boat;
+  }
+
+  boardBoat(boat, onToast = null) {
+    if (!boat || boat.kind !== 'boat' || boat.hp <= 0 || this.ridingEntity) return false;
+    this.ridingEntity = boat;
+    boat.rider = this;
+    this.x = boat.x;
+    this.y = boat.y;
+    this.z = boat.z;
+    this.vx = boat.vx || 0;
+    this.vz = boat.vz || 0;
+    this.vy = 0;
+    this.flying = false;
+    this.sprinting = false;
+    this.crouching = false;
+    this.crouchOffset = 0;
+    this.fallStartY = boat.y;
+    this._dismountCooldown = 0.35;
+    this.audio?.playPlace?.(MAT.WOOD);
+    if (onToast) onToast(`Boarded ${boat.hasChest ? 'Boat with Chest' : 'Wooden Boat'}! W/A/S/D to row · Shift to dismount`);
+    return true;
+  }
+
   dismountHorse(onToast = null) {
     if (!this.ridingEntity) return false;
-    const horse = this.ridingEntity;
-    horse.rider = null;
+    const mount = this.ridingEntity;
+    const isBoat = mount.kind === 'boat';
+    mount.rider = null;
     this.ridingEntity = null;
     this._dismountCooldown = 0.35;
-    // Try placing player slightly to the side of the horse so they don't overlap
-    const sideOffsets = [
-      [Math.cos(this.yaw) * 1.15, -Math.sin(this.yaw) * 1.15],
-      [-Math.cos(this.yaw) * 1.15, Math.sin(this.yaw) * 1.15],
-      [0, 0],
-    ];
-    for (const [ox, oz] of sideOffsets) {
-      if (!this._collidesAt(horse.x + ox, horse.y + 0.05, horse.z + oz, PLAYER_H)) {
-        this.x = horse.x + ox;
-        this.y = horse.y + 0.05;
-        this.z = horse.z + oz;
-        break;
+
+    if (isBoat) {
+      // Smart dry-shore dismount: prefer nearest dry solid shore tile within ~2.4m before stepping beside boat!
+      let placed = false;
+      const bx0 = Math.floor(mount.x), by0 = Math.floor(mount.y), bz0 = Math.floor(mount.z);
+      let bestDist = Infinity;
+      let bestPos = null;
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (dx === 0 && dz === 0) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const tx = bx0 + dx, ty = by0 + dy, tz = bz0 + dz;
+            const floor = this.world.getBlock(tx, ty - 1, tz);
+            if (!isSolidBlock(floor)) continue;
+            if (this.world.getBlock(tx, ty, tz) === B.WATER) continue;
+            if (!this._collidesAt(tx + 0.5, ty + 0.04, tz + 0.5, PLAYER_H)) {
+              const d = Math.hypot((tx + 0.5) - mount.x, (tz + 0.5) - mount.z);
+              if (d < bestDist) {
+                bestDist = d;
+                bestPos = [tx + 0.5, ty + 0.04, tz + 0.5];
+              }
+            }
+          }
+        }
+      }
+      if (bestPos) {
+        this.x = bestPos[0];
+        this.y = bestPos[1];
+        this.z = bestPos[2];
+        placed = true;
+      }
+      if (!placed) {
+        const sideOffsets = [
+          [Math.cos(mount.yaw) * 1.15, -Math.sin(mount.yaw) * 1.15],
+          [-Math.cos(mount.yaw) * 1.15, Math.sin(mount.yaw) * 1.15],
+          [0, 0],
+        ];
+        for (const [ox, oz] of sideOffsets) {
+          if (!this._collidesAt(mount.x + ox, mount.y + 0.45, mount.z + oz, PLAYER_H)) {
+            this.x = mount.x + ox;
+            this.y = mount.y + 0.45;
+            this.z = mount.z + oz;
+            break;
+          }
+        }
+      }
+    } else {
+      // Try placing player slightly to the side of the horse so they don't overlap
+      const sideOffsets = [
+        [Math.cos(this.yaw) * 1.15, -Math.sin(this.yaw) * 1.15],
+        [-Math.cos(this.yaw) * 1.15, Math.sin(this.yaw) * 1.15],
+        [0, 0],
+      ];
+      for (const [ox, oz] of sideOffsets) {
+        if (!this._collidesAt(mount.x + ox, mount.y + 0.05, mount.z + oz, PLAYER_H)) {
+          this.x = mount.x + ox;
+          this.y = mount.y + 0.05;
+          this.z = mount.z + oz;
+          break;
+        }
       }
     }
     this.vx = 0;
     this.vz = 0;
     this.vy = 0;
     this.fallStartY = this.y;
-    if (onToast) onToast('Dismounted Horse');
+    if (onToast) onToast(isBoat ? 'Dismounted Boat' : 'Dismounted Horse');
     return true;
   }
 
@@ -1002,6 +1222,42 @@ export class Player {
     const dmgScale = Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0);
     let dmg = tool ? getItemEffectiveDamage(tool) : (2 * dmgScale);
 
+    // Physical Wooden Boat breaking: 1 hit from tool/weapon (>4 DMG) or ~3-4 bare-hand hits -> drops 1× Boat + chest contents!
+    if (entity.kind === 'boat') {
+      const boatDmg = this.creative ? entity.hp : (dmg >= 4 ? entity.hp : Math.max(3.5, dmg));
+      entity.hp = Math.max(0, entity.hp - boatDmg);
+      entity.hurtTimer = 0.22;
+      entity.wobbleTimer = 0.28;
+      this.audio?.playHit?.(MAT.WOOD);
+      this.renderer?.spawnHitParticles?.(entity.x, entity.y + 0.35, entity.z, [0.66, 0.46, 0.24], 10);
+      if (entity.hp <= 0) {
+        if (this.ridingEntity === entity) this.dismountHorse();
+        if (entity.passenger) {
+          entity.passenger.inBoat = null;
+          entity.passenger = null;
+        }
+        const dropId = entity.hasChest ? ITEM.BOAT_CHEST : ITEM.BOAT;
+        if (!this.creative) {
+          this.world.spawnDroppedItem(entity.x, entity.y + 0.38, entity.z, { id: dropId, count: 1 }, { pickupDelay: 0.35 });
+        }
+        if (entity.hasChest && entity.chestKey) {
+          const slots = this.world.chests.get(entity.chestKey);
+          if (slots) {
+            for (const st of slots) {
+              if (st && st.count > 0) {
+                this.world.spawnDroppedItem(entity.x, entity.y + 0.45, entity.z, { ...st }, { pickupDelay: 0.38 });
+              }
+            }
+            this.world.chests.delete(entity.chestKey);
+          }
+        }
+        this.audio?.playBreak?.(MAT.WOOD);
+        const idx = this.renderer?.entities?.indexOf(entity);
+        if (idx >= 0) this.renderer.entities.splice(idx, 1);
+      }
+      return true;
+    }
+
     // Weapon-specific damage enchantments
     if (tool && (tool.toolType === 'sword' || tool.toolType === 'axe')) {
       const sharpLvl = getEnchantLevel(held, 'sharpness');
@@ -1031,6 +1287,7 @@ export class Player {
     const slowSec = (baneLvl > 0 && ARTHROPOD_KINDS.has(entity.kind)) ? (1.0 + Math.random() * (0.5 * baneLvl)) : 0;
 
     this.audio?.playAttack?.();
+    if (!this.creative) this.exhaustion += 0.10;
     this._damageMob(entity, dmg, isCrit, entity.x - this.x, entity.z - this.z, lootingLvl, {
       knockBonus: knockLvl * 3.0,
       fireSeconds: fireAspectLvl > 0 ? fireAspectLvl * 4.0 : 0,
@@ -1401,6 +1658,7 @@ export class Player {
       if (ent.kind === 'sheep' && heldDef?.toolType === 'shears') return true;
       if (ent.kind === 'cow' && heldDef?.special === 'bucket') return true;
       if (ent.kind === 'horse' && ent !== this.ridingEntity) return true;
+      if (ent.kind === 'boat' && ent !== this.ridingEntity) return true;
     }
     const hit = this.targetHit;
     if (hit && !this.crouching) {
@@ -2591,11 +2849,45 @@ export class Player {
     const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight || input.shiftHeld);
     const wantCrouchRaw = !uiOpen && Boolean(holdShift || input.keys.KeyC || input.touchCrouch);
 
+    // Authentic Bed Sleeping Sequence: lowered pillow perspective, wide-angle FOV (+12°), cozy roll & smooth fade-to-dawn!
+    if (this.sleeping) {
+      const s = this.sleeping;
+      s.timer += clampedDt;
+      const tEase = Math.min(1, s.timer / 0.50);
+      const smooth = 1 - Math.pow(1 - tEase, 3);
+      // Shortest-angle yaw interpolation toward foot of bed
+      let dyaw = ((s.targetYaw - s.startYaw + Math.PI) % (Math.PI * 2));
+      if (dyaw < 0) dyaw += Math.PI * 2;
+      dyaw -= Math.PI;
+      this.yaw = s.startYaw + dyaw * smooth;
+      this.pitch = s.startPitch + (s.targetPitch - s.startPitch) * smooth;
+      this.cameraRoll += (0.11 - this.cameraRoll) * Math.min(1, clampedDt * 8);
+      this.fovOffset += (12.0 - this.fovOffset) * Math.min(1, clampedDt * 6);
+      this.vx = this.vy = this.vz = 0;
+      this.breakProgress = 0;
+      this.targetHit = null;
+      this.targetEntity = null;
+      if (wantCrouchRaw && s.timer > 0.25) {
+        this.wakeUp(false, this.onToast);
+        return;
+      }
+      if (s.timer >= s.duration) {
+        if (s.onComplete) s.onComplete();
+        this.wakeUp(true, this.onToast);
+      }
+      return;
+    }
+    if (Math.abs(this.cameraRoll) > 0.001) {
+      this.cameraRoll *= Math.exp(-12 * clampedDt);
+      if (Math.abs(this.cameraRoll) < 0.001) this.cameraRoll = 0;
+    }
+
     if (this.ridingEntity && wantCrouchRaw && this._dismountCooldown <= 0) {
       this.dismountHorse(this.onToast);
     }
 
     const mounted = Boolean(this.ridingEntity);
+    const inBoat = Boolean(this.ridingEntity && this.ridingEntity.kind === 'boat');
     let wantCrouch = !mounted && wantCrouchRaw;
     if (!mounted && !wantCrouch && this.crouching && !this.flying && this._collidesAt(this.x, this.y, this.z, PLAYER_H)) {
       wantCrouch = true;
@@ -2623,11 +2915,156 @@ export class Player {
     const speedPotionBoost = this.hasEffect('speed') ? 1.42 : 1.0;
     const bowZoomFov = this.bowDrawing ? (-9.0 * Math.pow(Math.max(0, Math.min(1, this.bowCharge)), 0.85))
       : (this.crossbowDrawing ? (-4.5 * this.crossbowCharge) : 0.0);
-    const targetFovOff = (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0
-      : (this.riptideTimer > 0 ? 11.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0)))))
+    const boatSpeedMag = inBoat ? Math.hypot(this.vx, this.vz) : 0;
+    const targetFovOff = (inBoat ? Math.min(10.0, boatSpeedMag * 0.65)
+      : (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0
+      : (this.riptideTimer > 0 ? 11.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0))))))
       + (this.hasEffect('speed') ? 5.5 : 0.0) + bowZoomFov;
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
 
+    let attemptedCactusHit = null;
+    if (inBoat) {
+      // Authentic Minecraft Wooden Boat Rowing Physics:
+      // Keyboard W/S rows forward/backward, A/D steers boat yaw independently of free mouse look!
+      // Water = 8.0 b/s buoyant + current drift + wake particles; Ice/Frosted Ice = ~40 b/s; Land = ~2.0 b/s!
+      const boat = this.ridingEntity;
+      const turnRate = 2.35;
+      if (Math.abs(moveR) > 0.05) {
+        boat.yaw -= moveR * turnRate * clampedDt;
+      }
+      // Animate dual 3D oars smoothly matching real rowing strokes!
+      const rowRate = 7.5 * clampedDt;
+      if (moveF > 0.1) {
+        boat.oarPhaseL = (boat.oarPhaseL || 0) + rowRate;
+        boat.oarPhaseR = (boat.oarPhaseR || 0) + rowRate;
+      } else if (moveF < -0.1) {
+        boat.oarPhaseL = (boat.oarPhaseL || 0) - rowRate * 0.75;
+        boat.oarPhaseR = (boat.oarPhaseR || 0) - rowRate * 0.75;
+      } else if (moveR < -0.1) {
+        boat.oarPhaseR = (boat.oarPhaseR || 0) + rowRate; // Turning left strokes right oar
+      } else if (moveR > 0.1) {
+        boat.oarPhaseL = (boat.oarPhaseL || 0) + rowRate; // Turning right strokes left oar
+      }
+
+      const bfx = Math.sin(boat.yaw);
+      const bfz = Math.cos(boat.yaw);
+      const bx = Math.floor(boat.x);
+      const bz = Math.floor(boat.z);
+      const bAt = this.world.getBlock(bx, Math.floor(boat.y), bz);
+      const bBelow = this.world.getBlock(bx, Math.floor(boat.y - 0.14), bz);
+      const onWater = bAt === B.WATER || bBelow === B.WATER;
+      const onIce = !onWater && (bBelow === B.ICE || bBelow === B.FROSTED_ICE);
+
+      let maxSpd = onWater ? 8.0 : (onIce ? 40.0 : 2.0);
+      let accel = onWater ? 4.8 : (onIce ? 1.85 : 6.0);
+      let drag = onWater ? 2.4 : (onIce ? 0.42 : 7.5);
+      const thrust = moveF > 0.05 ? moveF : (moveF < -0.05 ? moveF * 0.45 : 0);
+
+      if (Math.abs(thrust) > 0.01) {
+        const targetVx = bfx * thrust * maxSpd;
+        const targetVz = bfz * thrust * maxSpd;
+        const a = Math.min(1, accel * clampedDt);
+        this.vx += (targetVx - this.vx) * a;
+        this.vz += (targetVz - this.vz) * a;
+      } else {
+        const damp = Math.exp(-drag * clampedDt);
+        this.vx *= damp;
+        this.vz *= damp;
+      }
+
+      if (onWater) {
+        let waterTop = Math.floor(boat.y);
+        if (bAt !== B.WATER) waterTop = Math.floor(boat.y - 0.14);
+        while (waterTop < CHUNK_HEIGHT - 2 && this.world.getBlock(bx, waterTop + 1, bz) === B.WATER) waterTop++;
+        const targetY = waterTop + 0.84;
+        boat.y += (targetY - boat.y) * Math.min(1, clampedDt * 14);
+        this.vy = 0;
+        this.onGround = false;
+        // Flowing water current push
+        if (typeof this.world.getWaterFlowVector === 'function') {
+          const fv = this.world.getWaterFlowVector(bx, waterTop, bz);
+          if (fv && (fv.x || fv.z)) {
+            this.vx += (fv.x || 0) * 1.4 * clampedDt;
+            this.vz += (fv.z || 0) * 1.4 * clampedDt;
+          }
+        }
+        // Wake foam spray & subtle rowing splash audio
+        const bSpd = Math.hypot(this.vx, this.vz);
+        if (bSpd > 0.8) {
+          this._boatSplashTimer -= clampedDt;
+          if (this._boatSplashTimer <= 0) {
+            this._boatSplashTimer = Math.max(0.18, 0.46 - bSpd * 0.03);
+            this.audio?.playStep?.(MAT.WATER);
+          }
+          if (Math.random() < clampedDt * 16) {
+            const brx = Math.cos(boat.yaw), brz = -Math.sin(boat.yaw);
+            const side = Math.random() < 0.5 ? -0.72 : 0.72;
+            this.renderer?.spawnHitParticles?.(
+              boat.x + brx * side - bfx * 0.55,
+              boat.y + 0.10,
+              boat.z + brz * side - bfz * 0.55,
+              [0.72, 0.90, 1.0],
+              2
+            );
+          }
+        }
+      } else {
+        // Gravity + smooth ground/ice landing with ZERO fall damage inside a boat!
+        this.vy = Math.max(-24, this.vy - 24 * clampedDt);
+        const nextY = boat.y + this.vy * clampedDt;
+        const underNext = this.world.getBlock(bx, Math.floor(nextY - 0.02), bz);
+        if (isSolidBlock(underNext)) {
+          boat.y = Math.floor(nextY - 0.02) + 1.0;
+          this.vy = 0;
+          this.onGround = true;
+        } else {
+          boat.y = nextY;
+          this.onGround = false;
+        }
+      }
+
+      // Horizontal boat collision with solid shore/walls (radius ~0.62)
+      const boatCanEnter = (tx, ty, tz) => {
+        const checkY = Math.floor(ty + 0.28);
+        for (const ox of [-0.55, 0.55]) {
+          for (const oz of [-0.55, 0.55]) {
+            const bId = this.world.getBlock(Math.floor(tx + ox), checkY, Math.floor(tz + oz));
+            if (isSolidBlock(bId)) return false;
+          }
+        }
+        return true;
+      };
+      const nbx = boat.x + this.vx * clampedDt;
+      if (boatCanEnter(nbx, boat.y, boat.z)) boat.x = nbx;
+      else this.vx = 0;
+      const nbz = boat.z + this.vz * clampedDt;
+      if (boatCanEnter(boat.x, boat.y, nbz)) boat.z = nbz;
+      else this.vz = 0;
+
+      // Break lily pads on boat contact (authentic Minecraft!)
+      const lpX = Math.floor(boat.x + bfx * 0.75);
+      const lpY = Math.floor(boat.y + 0.20);
+      const lpZ = Math.floor(boat.z + bfz * 0.75);
+      if (B.LILY_PAD && this.world.getBlock(lpX, lpY, lpZ) === B.LILY_PAD) {
+        this.world.setBlock(lpX, lpY, lpZ, B.AIR, true);
+        this.world.spawnDroppedItem(lpX + 0.5, lpY + 0.25, lpZ + 0.5, { id: B.LILY_PAD, count: 1 }, { pickupDelay: 0.35 });
+      }
+
+      // Sync player & boat state (ZERO fall damage!)
+      boat.vx = this.vx;
+      boat.vz = this.vz;
+      boat.renderX = boat.x;
+      boat.renderY = boat.y;
+      boat.renderZ = boat.z;
+      boat.renderYaw = boat.yaw;
+      boat.visualY = boat.y;
+      this.x = boat.x;
+      this.y = boat.y;
+      this.z = boat.z;
+      this.fallStartY = this.y;
+      this.inWater = false;
+      this.headUnderwater = false;
+    } else {
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
     let wishX = moveF * sinY - moveR * cosY;
@@ -2658,7 +3095,7 @@ export class Player {
     const depthStriderLvl = this.inv.getMaxArmorEnchantLevel('depth_strider');
     const waterSpeedMult = depthStriderLvl > 0 ? Math.min(1.0, 0.62 + (0.38 * depthStriderLvl / 3)) : 0.62;
     const baseSpeed = (mounted ? 10.8 : (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9)))) * speedPotionBoost;
-    let speed = this.inWater && !this.flying ? (this.boating ? 9.4 * speedPotionBoost : baseSpeed * waterSpeedMult) : baseSpeed;
+    let speed = this.inWater && !this.flying ? baseSpeed * waterSpeedMult : baseSpeed;
     if (!this.flying && inCobweb) speed *= 0.25;
     else if (!this.flying && onSoulSand) speed *= 0.66;
     if (!this.flying && this.descendingStairs) speed *= 0.56;
@@ -2695,7 +3132,7 @@ export class Player {
       if (wantJump && this.onGround) {
         this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (!this.creative && !mounted) this.exhaustion += this.sprinting ? 0.20 : 0.05;
+        if (!this.creative && !mounted) this.exhaustion += this.sprinting ? 0.20 : 0.06;
       }
     }
 
@@ -2716,9 +3153,6 @@ export class Player {
     if (this.cactusCooldown > 0) this.cactusCooldown = Math.max(0, this.cactusCooldown - clampedDt);
     if (this.campfireDmgTimer > 0) this.campfireDmgTimer = Math.max(0, this.campfireDmgTimer - clampedDt);
     if (this._plateCooldown > 0) this._plateCooldown = Math.max(0, this._plateCooldown - clampedDt);
-    if (this.boating && !this.inWater && this.onGround) this.boating = false;
-
-    let attemptedCactusHit = null;
 
     // Horizontal motion + safe-edge crouch + auto-step-up (Stairs, 0.5625 Beds & 0.4375 Campfires!)
     const nx = this.x + this.vx * clampedDt;
@@ -2885,7 +3319,7 @@ export class Player {
       this.renderer?.spawnHitParticles?.(this.x, this.y + 0.08, this.z, [1.0, 0.22, 0.18], 2);
     }
 
-    if (this.ridingEntity) {
+    if (this.ridingEntity && this.ridingEntity.kind !== 'boat') {
       const h = this.ridingEntity;
       h.x = this.x; h.y = this.y; h.z = this.z;
       h.visualY = this.y;
@@ -2897,6 +3331,7 @@ export class Player {
       h.moving = gSpeed > 0.25;
       if (gSpeed > 0.2) h.phase += clampedDt * Math.min(18, gSpeed * 1.45);
     }
+    } // end else (!inBoat)
 
     if (this.y < 1.1) { this.y = 2.0; this.vy = 0; this.onGround = true; }
 
@@ -2955,7 +3390,7 @@ export class Player {
     this._activePlates = nextPlates;
 
     const horizSpeed = Math.hypot(this.vx, this.vz);
-    if ((this.onGround || this.inWater) && horizSpeed > 0.4) {
+    if (!inBoat && (this.onGround || this.inWater) && horizSpeed > 0.4) {
       this.walkBob += clampedDt * (this.sprinting ? 11.5 : 8.2) * (this.hasEffect('speed') ? 1.25 : 1.0);
       this.stepDist += horizSpeed * clampedDt;
       if (this.stepDist > (this.sprinting ? 2.5 : 2.1)) {
@@ -3032,9 +3467,12 @@ export class Player {
       }
 
       // Authentic Hidden Saturation -> Hunger Drain -> Natural Regeneration (>= 18) -> Starvation (== 0)
-      const moveEx = this.sprinting && horizSpeed > 2.5 ? (horizSpeed * 0.10 * clampedDt)
-        : (this.inWater && horizSpeed > 0.4 ? (horizSpeed * 0.03 * clampedDt)
-        : (horizSpeed > 0.4 ? (horizSpeed * 0.014 * clampedDt) : (0.004 * clampedDt)));
+      // Rowing a Boat or riding a Horse consumes ZERO hunger/exhaustion!
+      const inVehicle = Boolean(this.ridingEntity);
+      const moveEx = inVehicle ? 0
+        : (this.sprinting && horizSpeed > 2.5 ? (horizSpeed * 0.09 * clampedDt)
+        : (this.inWater && horizSpeed > 0.4 ? (horizSpeed * 0.04 * clampedDt)
+        : (horizSpeed > 0.4 ? (horizSpeed * 0.018 * clampedDt) : (0.008 * clampedDt))));
       this.exhaustion += moveEx;
       if (this.exhaustion >= 4.0) {
         this.exhaustion -= 4.0;
@@ -3051,7 +3489,7 @@ export class Player {
         if (this.regenTimer >= 3.5) {
           this.regenTimer = 0;
           this.health = Math.min(this.maxHealth, this.health + 1);
-          this.exhaustion += 1.5;
+          this.exhaustion += 2.0;
         }
       } else {
         this.regenTimer = 0;
@@ -3286,7 +3724,7 @@ export class Player {
         const hasSilk = getEnchantLevel(held, 'silk_touch') > 0;
         const fortuneLvl = hasSilk ? 0 : getEnchantLevel(held, 'fortune');
         const isShears = tool && tool.toolType === 'shears';
-        this.exhaustion += 0.005;
+        this.exhaustion += 0.05;
 
         if (hit.id === B.GLASS) {
           if (hasSilk) spawnDrop(B.GLASS, 1);
@@ -3593,6 +4031,17 @@ export class Player {
         return;
       }
     }
+    // Physical 3D Wooden Boat Boarding (or Sneak+RMB to open Boat with Chest!)
+    if (entityTarget && entityTarget.kind === 'boat' && entityTarget !== this.ridingEntity) {
+      if (entityTarget.hasChest && this.crouching && entityTarget.chestKey && onOpenChest) {
+        onOpenChest(entityTarget.chestKey);
+        return;
+      }
+      if (!this.ridingEntity && this._dismountCooldown <= 0) {
+        this.boardBoat(entityTarget, onToast);
+        return;
+      }
+    }
 
     const hit = this.targetHit;
 
@@ -3624,15 +4073,16 @@ export class Player {
       }
       if (isBedBlock(hit.id)) {
         this.respawnPoint = { x: hit.x + 0.5, y: hit.y + 0.85, z: hit.z + 0.5 };
-        this.health = Math.min(this.maxHealth, this.health + 4);
         this.triggerSwing();
         this.audio?.playPlace?.(MAT.WOOD);
-        const slept = onSleepNight ? onSleepNight() : false;
-        if (onToast) {
-          onToast(slept
-            ? 'Slept soundly until dawn! Respawn point set.'
-            : 'Respawn point set at your Bed! (Sleep here at night to skip to dawn)');
+        const canSleep = onSleepNight ? onSleepNight('check') : false;
+        if (!canSleep) {
+          if (onToast) onToast('You can only sleep at night or during a thunderstorm (Respawn point set)');
+          return;
         }
+        this.startSleeping(hit.x, hit.y, hit.z, () => {
+          if (onSleepNight) onSleepNight('complete');
+        });
         return;
       }
       if (isDoorBlock(hit.id)) {
@@ -3857,12 +4307,9 @@ export class Player {
       }
     }
 
-    // 2a. Quick-Equip Held Armor Piece, Launch Boat, OR Equip Off-Hand Shield
-    if (heldDef && heldDef.special === 'boat') {
-      this.boating = !this.boating;
-      this.triggerSwing();
-      this.audio?.playPlace?.(MAT.WOOD);
-      if (onToast) onToast(this.boating ? 'Wooden Boat launched! Swift travel across water enabled.' : 'Stowed Wooden Boat.');
+    // 2a. Place Real 3D Wooden Boat / Boat with Chest, Quick-Equip Armor, OR Equip Off-Hand Shield
+    if (heldDef && (heldDef.special === 'boat' || heldDef.special === 'boat_chest')) {
+      this.placeBoat(heldDef.special === 'boat_chest', onToast);
       return;
     }
     if (heldDef && heldDef.armorSlot) {
@@ -4310,7 +4757,7 @@ export class Player {
       }
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
-      this.saturation = 5.0;
+      this.saturation = 3.0;
       this.exhaustion = 0;
       this.oxygen = this.maxOxygen;
 

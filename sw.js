@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aethercraft-v12-47c96f20';
+const CACHE_NAME = 'aethercraft-v12-2b3b385b';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

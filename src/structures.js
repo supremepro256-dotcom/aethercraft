@@ -120,103 +120,156 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     return slots;
   }
 
-  // Profession-Specific Village House Chest Loot (all 13 professions!)
+  // Profession-Specific Village House Chest Loot (all 13 professions + rich 8–13 stack Survival staples!)
   if (typeof type === 'string' && type.startsWith('village:')) {
     const prof = type.slice(8);
+    const addedIds = new Set();
+    const addUnique = (id, count) => {
+      if (!id || count <= 0 || addedIds.has(id)) return false;
+      addedIds.add(id);
+      addItem(id, count);
+      return true;
+    };
+    const countFilled = () => slots.reduce((n, s) => n + (s ? 1 : 0), 0);
+
     if (prof === 'weaponsmith') {
-      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, very low Diamond/Emerald (never free Emerald gear!)
-      addItem(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.COAL, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.BREAD, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.APPLE, 1 + ((rand() * 3) | 0));
-      if (rand() < 0.55) addItem(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
-      if (rand() < 0.30) addItem(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
-      if (rand() < 0.32) addItem(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
-      if (rand() < 0.14) addItem(ITEM.DIAMOND, 1);
-      if (rand() < 0.18) addItem(ITEM.EMERALD, 1);
+      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, low Diamond/Emerald (never free Emerald gear!)
+      addUnique(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.COAL, 5 + ((rand() * 7) | 0));
+      addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.APPLE, 2 + ((rand() * 3) | 0));
+      addUnique(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
+      if (rand() < 0.45) addUnique(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.45) addUnique(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
+      if (rand() < 0.16) addUnique(ITEM.DIAMOND, 1);
+      if (rand() < 0.35) addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
     } else if (prof === 'armorer') {
-      addItem(ITEM.COAL, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.IRON_INGOT, 2 + ((rand() * 4) | 0));
-      addItem(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
-      if (rand() < 0.35) addItem(ITEM.BREAD, 2);
-      if (rand() < 0.22) addItem(ITEM.EMERALD, 1);
+      addUnique(ITEM.COAL, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.IRON_INGOT, 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
+      addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.45) addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
     } else if (prof === 'librarian') {
-      addItem(ITEM.PAPER, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.BOOK, 2 + ((rand() * 4) | 0));
-      addItem(B.GLASS, 2 + ((rand() * 4) | 0));
-      if (rand() < 0.42) addWeightedBook();
-      if (rand() < 0.30) addItem(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
+      addUnique(ITEM.PAPER, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.BOOK, 2 + ((rand() * 4) | 0));
+      addUnique(B.GLASS, 3 + ((rand() * 5) | 0));
+      addUnique(B.LANTERN, 1 + ((rand() * 2) | 0));
+      if (rand() < 0.55) addWeightedBook();
+      if (rand() < 0.50) addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
     } else if (prof === 'toolsmith') {
-      addItem(ITEM.COAL, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.STICK, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.IRON_INGOT, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.FLINT, 2 + ((rand() * 4) | 0));
-      addItem(pick([ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.IRON_SHOVEL, ITEM.IRON_PICKAXE]), 1);
+      addUnique(ITEM.COAL, 4 + ((rand() * 5) | 0));
+      addUnique(ITEM.STICK, 5 + ((rand() * 7) | 0));
+      addUnique(ITEM.IRON_INGOT, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.FLINT, 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.IRON_SHOVEL, ITEM.IRON_PICKAXE]), 1);
+      addUnique(B.COBBLESTONE, 8 + ((rand() * 8) | 0));
     } else if (prof === 'cleric') {
-      addItem(ITEM.REDSTONE, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.LAPIS, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.GLOW_DUST, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.GLASS_BOTTLE, 3 + ((rand() * 3) | 0));
-      if (rand() < 0.35) addItem(ITEM.XP_BOTTLE, 1 + ((rand() * 2) | 0));
-      if (rand() < 0.28) addItem(ITEM.GOLD_INGOT, 1 + ((rand() * 2) | 0));
+      addUnique(ITEM.REDSTONE, 5 + ((rand() * 7) | 0));
+      addUnique(ITEM.LAPIS, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.GLOW_DUST, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.GLASS_BOTTLE, 3 + ((rand() * 4) | 0));
+      if (rand() < 0.48) addUnique(ITEM.XP_BOTTLE, 1 + ((rand() * 2) | 0));
+      if (rand() < 0.42) addUnique(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
     } else if (prof === 'farmer') {
-      addItem(ITEM.WHEAT, 5 + ((rand() * 6) | 0));
-      addItem(ITEM.BREAD, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.CARROT, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.POTATO, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.WOOD_HOE, 1);
+      addUnique(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
+      addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
+      addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.POTATO, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.WOOD_HOE, 1);
     } else if (prof === 'fletcher') {
-      addItem(ITEM.STICK, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.FLINT, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.FEATHER, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.ARROW, 6 + ((rand() * 10) | 0));
-      if (rand() < 0.38) addItem(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
+      addUnique(ITEM.STICK, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.FLINT, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.FEATHER, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.STRING, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.ARROW, 8 + ((rand() * 10) | 0));
+      if (rand() < 0.50) addUnique(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
     } else if (prof === 'butcher') {
-      addItem(ITEM.COAL, 4 + ((rand() * 5) | 0));
-      addItem(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.STEAK, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.LEATHER, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.COAL, 4 + ((rand() * 5) | 0));
+      addUnique(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.STEAK, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.COOKED_MUTTON, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0));
     } else if (prof === 'fisherman') {
-      addItem(ITEM.FISHING_ROD, 1);
-      addItem(ITEM.RAW_FISH, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.COOKED_FISH, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.COAL, 3 + ((rand() * 4) | 0));
-      addItem(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
-      if (rand() < 0.45) addItem(ITEM.BUCKET, 1);
+      addUnique(ITEM.FISHING_ROD, 1);
+      addUnique(ITEM.RAW_FISH, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.COOKED_FISH, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.STRING, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.COAL, 3 + ((rand() * 5) | 0));
+      addUnique(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+      if (rand() < 0.55) addUnique(ITEM.BUCKET, 1);
     } else if (prof === 'cartographer') {
-      addItem(ITEM.PAPER, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.COMPASS, 1);
-      addItem(B.GLASS, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.STICK, 4 + ((rand() * 5) | 0));
-      addItem(ITEM.BREAD, 2);
+      addUnique(ITEM.PAPER, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.COMPASS, 1);
+      addUnique(B.GLASS, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.STICK, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.FEATHER, 2 + ((rand() * 4) | 0));
     } else if (prof === 'leatherworker') {
-      addItem(ITEM.LEATHER, 4 + ((rand() * 5) | 0));
-      addItem(ITEM.STRING, 2 + ((rand() * 4) | 0));
-      addItem(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]), 1);
-      addItem(ITEM.WATER_BUCKET, 1);
+      addUnique(ITEM.LEATHER, 5 + ((rand() * 5) | 0));
+      addUnique(ITEM.STRING, 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]), 1);
+      addUnique(ITEM.WATER_BUCKET, 1);
+      addUnique(ITEM.APPLE, 2 + ((rand() * 3) | 0));
     } else if (prof === 'mason') {
-      addItem(B.COBBLESTONE, 12 + ((rand() * 12) | 0));
-      addItem(B.STONE_BRICKS, 8 + ((rand() * 8) | 0));
-      addItem(ITEM.CLAY_BALL, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.BRICK, 4 + ((rand() * 6) | 0));
-      addItem(B.TERRACOTTA, 6 + ((rand() * 6) | 0));
-      addItem(ITEM.COAL, 3 + ((rand() * 4) | 0));
+      addUnique(B.COBBLESTONE, 12 + ((rand() * 12) | 0));
+      addUnique(B.STONE_BRICKS, 8 + ((rand() * 8) | 0));
+      addUnique(ITEM.CLAY_BALL, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.BRICK, 4 + ((rand() * 6) | 0));
+      addUnique(B.TERRACOTTA, 6 + ((rand() * 6) | 0));
+      addUnique(ITEM.COAL, 4 + ((rand() * 4) | 0));
     } else if (prof === 'shepherd') {
-      addItem(B.WOOL_WHITE, 4 + ((rand() * 6) | 0));
-      addItem(pick([B.WOOL_RED, B.WOOL_PINK, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN]), 3 + ((rand() * 4) | 0));
-      addItem(ITEM.SHEARS, 1);
-      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
-      if (rand() < 0.38) addItem(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
+      addUnique(B.WOOL_WHITE, 5 + ((rand() * 6) | 0));
+      addUnique(pick([B.WOOL_RED, B.WOOL_PINK, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN]), 4 + ((rand() * 5) | 0));
+      addUnique(ITEM.SHEARS, 1);
+      addUnique(ITEM.STRING, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.WHEAT, 4 + ((rand() * 5) | 0));
+      if (rand() < 0.45) addUnique(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
     } else {
-      addItem(ITEM.BREAD, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.APPLE, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
-      addItem(B.TORCH, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
+      addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
+      addUnique(B.TORCH, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.COAL, 3 + ((rand() * 5) | 0));
+      addUnique(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+    }
+
+    // Curated Survival Village Staples: top up every village chest reliably to 9–12 varied stacks (strictly 8–13 range, balanced!)
+    const targetStacks = 9 + ((rand() * 4) | 0); // 9..12
+    const staplePool = [
+      () => addUnique(B.TORCH, 5 + ((rand() * 8) | 0)),
+      () => addUnique(ITEM.BREAD, 2 + ((rand() * 4) | 0)),
+      () => addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0)),
+      () => addUnique(pick([ITEM.STEAK, ITEM.COOKED_MUTTON, ITEM.COOKED_FISH, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0)),
+      () => addUnique(rand() < 0.5 ? ITEM.COAL : ITEM.CHARCOAL, 3 + ((rand() * 6) | 0)),
+      () => addUnique(B.OAK_PLANKS, 6 + ((rand() * 10) | 0)),
+      () => addUnique(ITEM.STICK, 4 + ((rand() * 8) | 0)),
+      () => addUnique(ITEM.IRON_INGOT, 1 + ((rand() * 3) | 0)),
+      () => addUnique(ITEM.ARROW, 4 + ((rand() * 8) | 0)),
+      () => addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0)),
+      () => addUnique(ITEM.PAPER, 3 + ((rand() * 6) | 0)),
+      () => addUnique(ITEM.EMERALD, 1 + ((rand() * 3) | 0)),
+      () => addUnique(ITEM.STRING, 2 + ((rand() * 4) | 0)),
+      () => addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0)),
+      () => addUnique(B.LANTERN, 1 + ((rand() * 2) | 0)),
+    ];
+    // Shuffle staple pool deterministically
+    for (let i = staplePool.length - 1; i > 0; i--) {
+      const j = (rand() * (i + 1)) | 0;
+      const t = staplePool[i]; staplePool[i] = staplePool[j]; staplePool[j] = t;
+    }
+    for (let i = 0; i < staplePool.length && countFilled() < targetStacks; i++) {
+      staplePool[i]();
+    }
+    // Occasional balanced bonus: 1 Iron piece OR weighted Enchanted Book (never free Diamond/Emerald full sets!)
+    if (countFilled() < 13 && rand() < 0.24) {
+      addUnique(pick([ITEM.IRON_HELMET, ITEM.IRON_BOOTS, ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.SHIELD]), 1);
+    }
+    if (countFilled() < 13 && rand() < 0.18) {
+      addWeightedBook();
     }
     return slots;
   }
@@ -1989,21 +2042,22 @@ export class StructureManager {
         setB(lx, ly + 4, lz, B.LANTERN);
       }
 
-      // SIGNATURE BUILDING — Ultra-Realistic Fireproof Blacksmith Forge Complex (Weaponsmith)
+      // SIGNATURE BUILDING — Warm Timber-Framed Realistic Fireproof Blacksmith Forge Complex (Weaponsmith)
       const buildBlacksmithComplex = (bld) => {
         const { hx, hz, halfW, halfD, floorY: hy } = bld;
-        // Full cobblestone foundation + clear air up to chimney top
+        // Full cobblestone plinth foundation + clear air up to chimney top
         for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
           for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
             fillFoundation(hx + dx, hy, hz + dz, B.COBBLESTONE);
-            // West side (dx <= 0): fireproof stone-brick forge hearth & open covered porch; East side (dx > 0): oak-planked interior workshop!
+            // West side (dx <= 0): fireproof stone forge hearth & covered porch; East side (dx > 0): warm oak-planked interior workshop!
             const inWorkshop = dx >= 1 && dx <= halfW - 1 && dz >= -halfD + 1 && dz <= halfD - 1;
             setB(hx + dx, hy, hz + dz, inWorkshop ? B.OAK_PLANKS : B.COBBLESTONE);
-            for (let y = 1; y <= 12; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+            for (let y = 1; y <= 14; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
           }
         }
 
-        // Stone-brick corner pillars + back & side cobblestone walls (strictly stone near lava hearth so NOTHING flammable can ignite!)
+        // Warm timber-framed Blacksmith walls: cobblestone ONLY as 1-block ground plinth & NW fireproof lava hearth;
+        // Spruce Log corner pillars + warm half-timber & oak-plank workshop walls!
         for (let y = 1; y <= 4; y++) {
           for (let dx = -halfW; dx <= halfW; dx++) {
             for (let dz = -halfD; dz <= halfD; dz++) {
@@ -2018,42 +2072,57 @@ export class StructureManager {
               if (!onBack && !onLeft && !onRight && !onFront) continue;
               // Interior workshop doorway on +Z wall at dx === 2
               if (onFront && dx === 2 && (y === 1 || y === 2)) continue;
-              // Iron-bar workshop windows (never wooden window frames near forge!)
+              // Fireproof stone zone strictly framing the NW recessed lava hearth (dx <= -2 && dz <= -2)
+              const nearLava = dx <= -2 && dz <= -2;
               const isBarWin = y === 2 && ((onRight && dz === 0) || (onFront && dx === 4) || (onBack && dx === 3));
               if (isBarWin) {
                 setB(hx + dx, hy + y, hz + dz, B.IRON_BARS);
+              } else if (nearLava) {
+                setB(hx + dx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.STONE_BRICKS);
               } else if (isCorner) {
-                setB(hx + dx, hy + y, hz + dz, B.STONE_BRICKS);
+                setB(hx + dx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.SPRUCE_LOG);
+              } else if (y === 1) {
+                setB(hx + dx, hy + y, hz + dz, B.COBBLESTONE);
               } else {
-                setB(hx + dx, hy + y, hz + dz, (dx <= 0 || y === 1) ? B.COBBLESTONE : B.STONE_BRICKS);
+                setB(hx + dx, hy + y, hz + dz, y === 4 ? B.SPRUCE_PLANKS : (dx >= 1 ? B.TIMBER_FRAME : B.OAK_PLANKS));
               }
             }
           }
         }
 
-        // Dividing wall between open porch (dx < 0) and enclosed workshop (dx >= 1) along dx = 0, with open archway!
+        // Warm timber dividing wall between open forge porch (dx < 0) and enclosed workshop (dx >= 1) along dx = 0, with open archway!
         for (let dz = -halfD + 1; dz <= halfD - 1; dz++) {
           for (let y = 1; y <= 4; y++) {
             if (dz >= 0 && dz <= 1 && y <= 2) continue; // open walk-through from porch into workshop
-            setB(hx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.STONE_BRICKS);
+            setB(hx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : (y === 4 ? B.SPRUCE_LOG : B.TIMBER_FRAME));
           }
         }
 
-        // Open-air forge porch pillars on the Southwest corner (-halfW, +halfD) using stone base + timber fence posts (safely 4+ blocks away from recessed lava!)
-        setB(hx - halfW, hy + 1, hz + halfD, B.STONE_BRICKS);
+        // Open-air timber forge porch pillars on Southwest edge (safely 4+ blocks away from recessed lava!)
+        setB(hx - halfW, hy + 1, hz + halfD, B.COBBLESTONE);
         setB(hx - halfW, hy + 2, hz + halfD, B.OAK_FENCE);
         setB(hx - halfW, hy + 3, hz + halfD, B.OAK_FENCE);
-        setB(hx - halfW, hy + 4, hz + halfD, B.STONE_BRICKS);
-        setB(hx - 2, hy + 1, hz + halfD, B.STONE_BRICKS);
+        setB(hx - halfW, hy + 4, hz + halfD, B.SPRUCE_LOG);
+        setB(hx - 2, hy + 1, hz + halfD, B.COBBLESTONE);
         setB(hx - 2, hy + 2, hz + halfD, B.OAK_FENCE);
         setB(hx - 2, hy + 3, hz + halfD, B.OAK_FENCE);
-        setB(hx - 2, hy + 4, hz + halfD, B.STONE_BRICKS);
+        setB(hx - 2, hy + 4, hz + halfD, B.SPRUCE_LOG);
 
-        // Flat stone-slab / stone-brick overhanging roof edged with cobblestone trim
-        for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
-          for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
-            const isRim = Math.abs(dx) === halfW + 1 || Math.abs(dz) === halfD + 1;
-            setB(hx + dx, hy + 5, hz + dz, isRim ? B.COBBLESTONE : B.STONE_BRICKS);
+        // Warm Pitched Dark-Slate Shingle Gable Roof with Oak Timber Eaves & Gables (blends naturally with village cottages!)
+        const bsRoofLayers = halfD + 1;
+        for (let r = 0; r <= bsRoofLayers; r++) {
+          const zOff = halfD + 1 - r;
+          for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+            const isEaveEdge = Math.abs(dx) === halfW + 1;
+            const roofBlk = isEaveEdge ? B.OAK_PLANKS : B.ROOF_SHINGLES;
+            setB(hx + dx, hy + 4 + r, hz - zOff, roofBlk);
+            setB(hx + dx, hy + 4 + r, hz + zOff, roofBlk);
+            // Warm half-timber gable ends on East & West peaks
+            if (Math.abs(dx) === halfW && r > 0 && r < bsRoofLayers) {
+              for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) {
+                setB(hx + dx, hy + 4 + r, hz + dz, r === 1 ? B.SPRUCE_PLANKS : B.TIMBER_FRAME);
+              }
+            }
           }
         }
 
@@ -2071,9 +2140,9 @@ export class StructureManager {
         setB(lx0 + 1, hy + 2, lz0 + 1, B.STONE_BRICKS);
         setB(lx0 + 2, hy + 1, lz0, B.COBBLESTONE);
         setB(lx0 + 2, hy + 2, lz0, B.STONE_BRICKS);
-        // Tall Stone Chimney rising through roof with safe Campfire smoke vent at top (y = hy + 9)
-        for (let cy = 3; cy <= 9; cy++) {
-          setB(lx0, hy + cy, lz0, cy === 9 ? B.CAMPFIRE : B.AIR);
+        // Tall Stone Chimney rising cleanly above the pitched roof with safe Campfire smoke vent at top (y = hy + 10)
+        for (let cy = 3; cy <= 10; cy++) {
+          setB(lx0, hy + cy, lz0, cy === 10 ? B.CAMPFIRE : B.AIR);
           setB(lx0 - 1, hy + cy, lz0, B.STONE_BRICKS);
           setB(lx0 + 1, hy + cy, lz0, B.STONE_BRICKS);
           setB(lx0, hy + cy, lz0 - 1, B.STONE_BRICKS);
@@ -2098,29 +2167,31 @@ export class StructureManager {
         // Aligned doorway & steps into the interior workshop on +Z at (hx + 2, hz + halfD)
         carveAndAlignDoorway(hx + 2, hy, hz + halfD, 0, 1, {
           doorWidth: 1, doorHeight: 2, placeDoor: true,
-          padBlock: pal.road, floorBlock: B.OAK_PLANKS, stairBlock: B.COBBLE_STAIRS,
+          padBlock: pal.road, floorBlock: B.OAK_PLANKS, stairBlock: B.OAK_STAIRS,
           foundBlock: B.COBBLESTONE, porchTorches: true, interiorDepth: 1, intHalfW: 0,
         });
       };
 
-      // DISTINCT ARCHITECTURAL BUILDER FOR ALL OTHER 12 PROFESSIONS + RESIDENTIAL COTTAGES
+      // WARM COHESIVE MEDIEVAL-VOXEL BUILDER FOR ALL OTHER 12 PROFESSIONS + RESIDENTIAL COTTAGES (ZERO all-gray flat boxes!)
       const buildProfessionHouse = (bld) => {
         const { hx, hz, halfW, halfD, wallH, doorFace, floorY: hy, doorX, doorZ, kind, prof, bedColorIdx } = bld;
         const fv = doorFaceVec(doorFace);
-        const roofPeak = pal.flatRoof ? (wallH + 3) : (wallH + halfD + 3);
+        const roofPeak = pal.flatRoof ? (wallH + 3) : (wallH + halfD + 4);
 
-        // Customize building silhouette/palette per profession so NO two professions look like clones!
-        const isStoneHeavy = kind === 'armorer_forge' || kind === 'mason_house' || kind === 'temple_tower';
-        const isDarkWood = kind === 'fisherman_dock' || kind === 'tannery' || kind === 'archery_shop';
-        const wallLowB = isStoneHeavy ? B.STONE_BRICKS : (isDarkWood ? B.SPRUCE_LOG : pal.wallLow);
-        const wallHiB = kind === 'mason_house' ? B.ANDESITE
-          : kind === 'armorer_forge' ? B.STONE_BRICKS
-          : kind === 'temple_tower' ? B.COBBLESTONE
+        // Warm cohesive timber-framed palette per profession: cobblestone/stone ONLY as a low 1-block plinth or chimney accent!
+        const isDarkWood = kind === 'fisherman_dock' || kind === 'tannery' || kind === 'archery_shop' || kind === 'armorer_forge';
+        const wallLowB = desert ? pal.wallLow : (kind === 'mason_house' || kind === 'temple_tower' ? B.STONE_BRICKS : pal.wallLow);
+        const wallHiB = desert ? pal.wallHi
           : kind === 'drafting_house' ? B.BIRCH_PLANKS
           : kind === 'fisherman_dock' ? B.SPRUCE_PLANKS
+          : kind === 'tannery' ? B.OAK_PLANKS
+          : kind === 'mason_house' ? B.TIMBER_FRAME
+          : kind === 'armorer_forge' ? B.TIMBER_FRAME
+          : kind === 'temple_tower' ? B.TIMBER_FRAME
           : pal.wallHi;
-        const cornerB = isStoneHeavy ? B.STONE_BRICKS : pal.corner;
-        const floorB = isStoneHeavy ? B.COBBLESTONE : pal.floor;
+        const cornerB = desert ? pal.corner
+          : (isDarkWood ? B.SPRUCE_LOG : (kind === 'drafting_house' ? B.BIRCH_LOG : pal.corner));
+        const floorB = desert ? pal.floor : (kind === 'armorer_forge' ? B.SPRUCE_PLANKS : pal.floor);
         const winBlock = kind === 'armorer_forge' ? B.IRON_BARS : B.GLASS;
 
         // STEP 1: Clear footprint & foundation
@@ -2129,11 +2200,11 @@ export class StructureManager {
             fillFoundation(hx + dx, hy, hz + dz, pal.found);
             const inside = Math.abs(dx) <= halfW && Math.abs(dz) <= halfD;
             setB(hx + dx, hy, hz + dz, inside ? floorB : wallLowB);
-            for (let y = 1; y <= roofPeak + 4; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+            for (let y = 1; y <= roofPeak + 5; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
           }
         }
 
-        // STEP 2: 4 closed walls, profession-matched windows
+        // STEP 2: 4 closed warm half-timbered walls with framed windows & wooden lintels
         const isDoorCol = (dx, dz) => (hx + dx === doorX && hz + dz === doorZ);
         for (let y = 1; y <= wallH; y++) {
           for (let dx = -halfW; dx <= halfW; dx++) {
@@ -2149,68 +2220,93 @@ export class StructureManager {
               if (isWinY && winSlot) {
                 setB(hx + dx, hy + y, hz + dz, winBlock);
               } else if (corner) {
-                setB(hx + dx, hy + y, hz + dz, cornerB);
+                setB(hx + dx, hy + y, hz + dz, (y === 1 && !desert) ? wallLowB : cornerB);
+              } else if (y === 1) {
+                setB(hx + dx, hy + y, hz + dz, wallLowB);
+              } else if (wallH >= 7 && y === 5) {
+                // Warm horizontal timber beam belt between ground & upper floor
+                setB(hx + dx, hy + y, hz + dz, desert ? pal.wallLow : pal.planks);
               } else {
-                setB(hx + dx, hy + y, hz + dz, (y === 1 || y === 5) ? wallLowB : wallHiB);
+                setB(hx + dx, hy + y, hz + dz, wallHiB);
               }
             }
           }
         }
 
-        // STEP 3: Distinct roof style per profession!
-        if (kind === 'temple_tower') {
-          // Cleric Temple Tower: stepped crenellated cobblestone roof & tall central spire!
-          for (let dx = -halfW; dx <= halfW; dx++) {
-            for (let dz = -halfD; dz <= halfD; dz++) {
-              const rim = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
-              if (rim && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 1, hz + dz, B.STONE_BRICKS);
-              else if (!rim) setB(hx + dx, hy + wallH, hz + dz, B.COBBLESTONE);
+        // STEP 3: Warm Pitched Stepped Roofs with Wooden Eaves (NEVER harsh monochrome gray boxes!)
+        if (kind === 'temple_tower' && !desert) {
+          // Warm Timber-Framed Chapel Spire: steep pitched red-brick/shingle pyramidal roof with oak eaves & golden finial!
+          const spireLayers = halfW + 2;
+          for (let r = 0; r <= spireLayers; r++) {
+            const span = Math.max(0, halfW + 1 - r);
+            for (let dx = -span; dx <= span; dx++) {
+              for (let dz = -span; dz <= span; dz++) {
+                const onEdge = Math.abs(dx) === span || Math.abs(dz) === span;
+                if (onEdge || span === 0) {
+                  const blk = (r === 0 && Math.abs(dx) === span && Math.abs(dz) === span) ? B.OAK_PLANKS : B.RED_BRICK_ROOF;
+                  setB(hx + dx, hy + wallH + r, hz + dz, blk);
+                }
+              }
             }
           }
-          setB(hx, hy + wallH + 1, hz, B.GOLD_BLOCK);
-          setB(hx, hy + wallH + 2, hz, B.LANTERN);
-        } else if (pal.flatRoof || kind === 'armorer_forge') {
+          setB(hx, hy + wallH + spireLayers + 1, hz, B.GOLD_BLOCK);
+          setB(hx, hy + wallH + spireLayers + 2, hz, B.LANTERN);
+        } else if (pal.flatRoof) {
+          // Authentic Sandstone Desert Village flat-terrace roof with warm terracotta crenellation
           for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
             for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
-              setB(hx + dx, hy + wallH + 1, hz + dz, kind === 'armorer_forge' ? B.STONE_BRICKS : pal.roof);
+              setB(hx + dx, hy + wallH + 1, hz + dz, pal.roof);
               const edge = Math.abs(dx) === halfW + 1 || Math.abs(dz) === halfD + 1;
-              if (edge && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 2, hz + dz, kind === 'armorer_forge' ? B.COBBLESTONE : pal.roofAccent);
+              if (edge && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 2, hz + dz, pal.roofAccent);
             }
           }
         } else {
+          // Warm Pitched Stepped Gable Roof with Wooden Eave Trim for every village house (including Armorer & Mason!)
           const roofLayers = halfD + 1;
-          const rMat = kind === 'library' ? B.RED_BRICK_ROOF
-            : kind === 'mason_house' ? B.STONE_BRICKS
-            : kind === 'butcher_shop' ? B.ROOF_SHINGLES
+          const rMat = (kind === 'library' || kind === 'mason_house') ? B.RED_BRICK_ROOF
+            : (kind === 'butcher_shop' || kind === 'armorer_forge' || kind === 'tool_workshop') ? B.ROOF_SHINGLES
             : kind === 'shepherd_cottage' ? B.OAK_PLANKS
+            : kind === 'fisherman_dock' ? B.SPRUCE_PLANKS
             : pal.roof;
+          const eaveMat = (rMat === B.OAK_PLANKS) ? B.SPRUCE_PLANKS : B.OAK_PLANKS;
           for (let r = 0; r <= roofLayers; r++) {
             const zOff = halfD + 1 - r;
             for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
-              setB(hx + dx, hy + wallH + r, hz - zOff, rMat);
-              setB(hx + dx, hy + wallH + r, hz + zOff, rMat);
+              const isEaveEdge = Math.abs(dx) === halfW + 1;
+              const roofBlk = isEaveEdge ? eaveMat : rMat;
+              setB(hx + dx, hy + wallH + r, hz - zOff, roofBlk);
+              setB(hx + dx, hy + wallH + r, hz + zOff, roofBlk);
               if (Math.abs(dx) === halfW && r > 0 && r < roofLayers) {
                 for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) {
-                  setB(hx + dx, hy + wallH + r, hz + dz, pal.planks);
+                  setB(hx + dx, hy + wallH + r, hz + dz, r === 1 ? pal.planks : wallHiB);
                 }
               }
             }
           }
         }
 
-        // Colorful wool awning for Shepherd, red/white awning for Butcher, wooden awning for Toolsmith/Tannery
-        if (kind === 'shepherd_cottage' || kind === 'butcher_shop' || kind === 'tool_workshop' || kind === 'tannery') {
+        // Charming exterior details: colorful wool/timber awnings + cozy front flower boxes on cottages!
+        if (kind === 'shepherd_cottage' || kind === 'butcher_shop' || kind === 'tool_workshop' || kind === 'tannery' || kind === 'armorer_forge') {
           const awY = hy + 3;
           const px = -fv.dz, pz = fv.dx;
           const woolColors = kind === 'shepherd_cottage'
             ? [B.WOOL_RED, B.WOOL_YELLOW, B.WOOL_BLUE, B.WOOL_PINK, B.WOOL_WHITE]
             : kind === 'butcher_shop'
               ? [B.WOOL_RED, B.WOOL_WHITE, B.WOOL_RED, B.WOOL_WHITE, B.WOOL_RED]
-              : [pal.planks, pal.planks, pal.planks, pal.planks, pal.planks];
+              : [B.OAK_PLANKS, B.SPRUCE_PLANKS, B.OAK_PLANKS, B.SPRUCE_PLANKS, B.OAK_PLANKS];
           for (let w = -2; w <= 2; w++) {
             const ax = doorX + fv.dx + px * w;
             const az = doorZ + fv.dz + pz * w;
             setB(ax, awY, az, woolColors[w + 2]);
+          }
+        } else if (!desert && (kind === 'farmer_cottage' || kind === 'small_house' || kind === 'drafting_house' || kind === 'library')) {
+          // Tasteful window flower box right outside front windows!
+          const px = -fv.dz, pz = fv.dx;
+          for (const side of [-2, 2]) {
+            const fx = doorX + fv.dx + px * side;
+            const fz = doorZ + fv.dz + pz * side;
+            setB(fx, hy + 1, fz, B.OAK_PLANKS);
+            setB(fx, hy + 2, fz, side < 0 ? B.FLOWER_RED : B.FLOWER_YELLOW);
           }
         }
 

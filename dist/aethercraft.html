@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b0e13" />
-  <meta name="aethercraft-build" content="47c96f20" />
+  <meta name="aethercraft-build" content="2b3b385b" />
   <title>AETHERCRAFT</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -2554,6 +2554,65 @@ html, body {
 .trade-item.ench-out {
   color: #f3e8ff;
 }
+.trade-list {
+  max-height: min(46vh, 380px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+/* Bed Sleeping Wide-Angle Fade-to-Dawn Overlay */
+#sleep-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 144px;
+  pointer-events: auto;
+  transition: opacity 0.25s ease;
+}
+#sleep-overlay.hidden {
+  display: none;
+  pointer-events: none;
+}
+.sleep-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(16, 14, 24, 0.35) 18%, rgba(6, 7, 14, 0.85) 100%);
+  transition: background 0.12s linear;
+}
+.sleep-leave-wrap {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.sleep-status-text {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 232, 185, 0.94);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+}
+#btn-leave-bed {
+  padding: 10px 22px;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-radius: 10px;
+  background: rgba(18, 22, 34, 0.86);
+  border: 1px solid rgba(255, 224, 158, 0.45);
+  color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+#btn-leave-bed:hover {
+  background: rgba(34, 42, 62, 0.94);
+  border-color: rgba(255, 224, 158, 0.8);
+}
 
 
 
@@ -2579,7 +2638,7 @@ html, body {
   <script>
 (() => {
 'use strict';
-window.__AETHERCRAFT_BUILD__ = '47c96f20';
+window.__AETHERCRAFT_BUILD__ = '2b3b385b';
 
 // ---------------- constants.js ----------------
 // ============================================================================
@@ -2962,6 +3021,7 @@ const ITEM = {
   IRON_NUGGET: 379,
   GOLD_NUGGET: 380,
   DRIED_KELP: 381,
+  BOAT_CHEST: 382,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -3808,6 +3868,9 @@ defItem(ITEM.SADDLE, 'Leather Saddle', {
 });
 defItem(ITEM.BOAT, 'Wooden Boat', {
   icon: 'boat', special: 'boat', stackSize: 1, color: '#b5844e', accent: '#7a5229', category: 'tools',
+});
+defItem(ITEM.BOAT_CHEST, 'Boat with Chest', {
+  icon: 'boat_chest', special: 'boat_chest', stackSize: 1, color: '#b5844e', accent: '#c9933b', category: 'tools',
 });
 // Unified Colored Bed Items (Red Bed is B.BED_FOOT = colorIdx 0; White/Pink/Blue/Yellow/Green/Black are 1..6)
 defItem(ITEM.BED_WHITE,  'White Bed',  { icon: 'bed', placeBlock: B.BED_FOOT, bedColorIdx: 1, stackSize: 1, color: '#e8ecf2', accent: '#f8fafc', category: 'utility' });
@@ -4779,6 +4842,7 @@ function isFuel(id) {
   if (id === ITEM.LAVA_BUCKET) return 100;
   if (id === B.COAL_BLOCK) return 80;
   if (id === ITEM.COAL || id === ITEM.CHARCOAL) return 8;
+  if (id === ITEM.BOAT || id === ITEM.BOAT_CHEST) return 6;
   if (isLogBlock(id) || isPlankBlock(id) || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE ||
       id === B.BOOKSHELF || id === B.OAK_FENCE || id === B.TRAPDOOR || id === B.CHEST ||
       id === B.BARREL || id === B.LECTERN || id === B.COMPOSTER || id === B.FLETCHING_TABLE ||
@@ -5136,69 +5200,103 @@ function buildSingleVillagerOffers(rand, professionId) {
   const woolIds = [B.WOOL_WHITE, B.WOOL_RED, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN, B.WOOL_BLACK, B.WOOL_PINK];
   const bedItemIds = BED_COLORS.map((c) => c.itemId);
 
+  // Curated supplementary everyday village goods helper (appends 1–2 randomized useful trades without duplicating give/get pairs)
+  const addSupplements = (offers, tier, pool, count) => {
+    const picked = pickUniqueSubset(rand, pool, count);
+    const seen = new Set(offers.map((o) => `${o.tier}:${o.giveId}->${o.getId}`));
+    for (const o of picked) {
+      const k = `${tier}:${o.giveId}->${o.getId}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        offers.push(o);
+      }
+    }
+    return offers;
+  };
+
   switch (professionId) {
     case 'librarian': {
       const t1 = [
-        mkOffer(1, ITEM.PAPER, randRange(rand, 20, 26), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.PAPER, randRange(rand, 18, 24), ITEM.EMERALD, 1, 16, 2),
         rollBookOffer(1),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 7, 11), B.BOOKSHELF, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 6, 9), B.BOOKSHELF, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.LANTERN, randRange(rand, 1, 2), 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 4, 6), 12, 2),
       ];
-      const t2 = pickUniqueSubset(rand, [
+      const t2 = [
         mkOffer(2, ITEM.BOOK, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
         rollBookOffer(2),
-        mkOffer(2, ITEM.EMERALD, 1, B.LANTERN, randRange(rand, 1, 2), 12, 5),
-      ], 2);
+        mkOffer(2, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 16), 16, 5),
+      ];
       const t3 = [
         rollBookOffer(3),
-        mkOffer(3, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 4, 6), 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.COMPASS, 1, 12, 10),
       ];
       const t4 = [
         rollBookOffer(4),
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.COMPASS, 1, 12, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 5), B.BOOKSHELF, 2, 12, 15),
       ];
       const t5 = [
         rollBookOffer(5),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 16, 24), ITEM.XP_BOTTLE, randRange(rand, 2, 4), 6, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 12, 18), ITEM.XP_BOTTLE, randRange(rand, 2, 4), 6, 30),
       ];
-      return [...pickUniqueSubset(rand, t1, 2), ...t2, ...t3, ...t4, ...t5];
+      return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'armorer': {
-      const t1 = pickUniqueSubset(rand, [
-        mkOffer(1, ITEM.COAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
+      const armorNovice = pickUniqueSubset(rand, [
         mkOffer(1, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.IRON_HELMET, 1, 12, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 5, 7), ITEM.IRON_BOOTS, 1, 12, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 7, 10), ITEM.IRON_CHESTPLATE, 1, 12, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 6, 8), ITEM.IRON_LEGGINGS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.IRON_BOOTS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 6, 9), ITEM.IRON_CHESTPLATE, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.IRON_LEGGINGS, 1, 12, 2),
       ], 2);
+      const t1 = [
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
+        ...armorNovice,
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.SHIELD, 1, 12, 2),
+      ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 2, ITEM.IRON_INGOT, randRange(rand, 2, 3), 12, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.IRON_INGOT, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.SHIELD, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.IRON_SHIELD, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.LANTERN, 2, 12, 5),
       ];
       const t3 = [
         mkOffer(3, ITEM.LAVA_BUCKET, 1, ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 9, 13), ITEM.IRON_CHESTPLATE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.IRON_CHESTPLATE, 2, 2) }),
       ];
-      const t4 = pickUniqueSubset(rand, [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 14, 22), ITEM.DIAMOND_LEGGINGS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_LEGGINGS, 2, 2) }),
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 11, 18), ITEM.DIAMOND_BOOTS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_BOOTS, 2, 2) }),
-      ], 2);
-      const t5 = pickUniqueSubset(rand, [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 18, 28), ITEM.DIAMOND_CHESTPLATE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_CHESTPLATE, 3, 2) }),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 13, 20), ITEM.DIAMOND_HELMET, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HELMET, 3, 2) }),
-      ], 2);
+      const t4 = [
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 14, 21), ITEM.DIAMOND_LEGGINGS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_LEGGINGS, 2, 2) }),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 11, 17), ITEM.DIAMOND_BOOTS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_BOOTS, 2, 2) }),
+      ];
+      const t5 = [
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 18, 26), ITEM.DIAMOND_CHESTPLATE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_CHESTPLATE, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 13, 19), ITEM.DIAMOND_HELMET, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HELMET, 3, 2) }),
+      ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'weaponsmith': {
       const t1 = [
-        mkOffer(1, ITEM.COAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.IRON_AXE, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.IRON_SWORD, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.ARROW, randRange(rand, 10, 14), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 3, 5), 16, 2),
+        mkOffer(1, ITEM.CHARCOAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.IRON_INGOT, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
         mkOffer(2, ITEM.EMERALD, randRange(rand, 7, 11), ITEM.IRON_SWORD, 1, 3, 5, { getStack: rollEnchantedGear(rand, ITEM.IRON_SWORD, 2, 2) }),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.SHIELD, 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.FLINT, randRange(rand, 20, 26), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(3, ITEM.FLINT, randRange(rand, 18, 24), ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 8, 12), ITEM.IRON_AXE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.IRON_AXE, 2, 2) }),
       ];
       const t4 = [
@@ -5206,23 +5304,32 @@ function buildSingleVillagerOffers(rand, professionId) {
         mkOffer(4, ITEM.EMERALD, randRange(rand, 12, 19), ITEM.DIAMOND_AXE, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_AXE, 3, 2) }),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 15, 25), ITEM.DIAMOND_SWORD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_SWORD, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 15, 24), ITEM.DIAMOND_SWORD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_SWORD, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 9), B.ANVIL, 1, 3, 25),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'toolsmith': {
-      const stoneTools = [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_HOE];
-      const ironTools = [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_HOE];
+      const stoneTools = pickUniqueSubset(rand, [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_HOE], 2);
+      const ironTools = pickUniqueSubset(rand, [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_HOE], 2);
       const t1 = [
-        mkOffer(1, ITEM.COAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, 1, stoneTools[(rand() * stoneTools.length) | 0], 1, 12, 2),
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, stoneTools[0], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, stoneTools[1], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.BUCKET, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.FLINT_STEEL, 1, 12, 2),
+        mkOffer(1, B.COBBLESTONE, randRange(rand, 24, 32), ITEM.EMERALD, 1, 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.IRON_INGOT, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 7), ironTools[(rand() * ironTools.length) | 0], 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ironTools[0], 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ironTools[1], 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.FLINT, randRange(rand, 24, 32), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(3, ITEM.FLINT, randRange(rand, 22, 28), ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 7, 11), ITEM.IRON_PICKAXE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.IRON_PICKAXE, 2, 2) }),
       ];
       const t4 = [
@@ -5230,53 +5337,67 @@ function buildSingleVillagerOffers(rand, professionId) {
         mkOffer(4, ITEM.EMERALD, randRange(rand, 11, 17), ITEM.DIAMOND_SHOVEL, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_SHOVEL, 2, 2) }),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 16, 26), ITEM.DIAMOND_PICKAXE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_PICKAXE, 3, 2) }),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 10, 16), ITEM.DIAMOND_HOE, 1, 3, 25, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HOE, 2, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 16, 25), ITEM.DIAMOND_PICKAXE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_PICKAXE, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 10, 15), ITEM.DIAMOND_HOE, 1, 3, 25, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HOE, 2, 2) }),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'cleric': {
       const t1 = [
-        mkOffer(1, ITEM.ROTTEN_FLESH, randRange(rand, 28, 34), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, 1, ITEM.REDSTONE, randRange(rand, 2, 3), 12, 2),
+        mkOffer(1, ITEM.ROTTEN_FLESH, randRange(rand, 24, 32), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.REDSTONE, randRange(rand, 3, 5), 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.LAPIS, randRange(rand, 2, 4), 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.GLASS_BOTTLE, randRange(rand, 4, 6), 12, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 2, B.LANTERN, 2, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.GOLD_INGOT, randRange(rand, 3, 4), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.LAPIS, randRange(rand, 2, 4), 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 2, 4), B.GLOWSTONE, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.XP_BOTTLE, 1, 12, 8),
       ];
       const t3 = [
         mkOffer(3, ITEM.SPIDER_EYE, randRange(rand, 6, 10), ITEM.EMERALD, 1, 12, 15),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), B.GLOWSTONE, 1, 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.POTION_HEAL, 1, 6, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.SWAMP_WART_ITEM, randRange(rand, 16, 24), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(4, ITEM.SWAMP_WART_ITEM, randRange(rand, 14, 20), ITEM.EMERALD, 1, 12, 20),
         mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.POTION_REGEN, 1, 6, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.XP_BOTTLE, 1, 12, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.XP_BOTTLE, 2, 12, 30),
         mkOffer(5, ITEM.EMERALD, randRange(rand, 5, 7), ITEM.POTION_NIGHT_VISION, 1, 6, 25),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'farmer': {
-      const t1 = pickUniqueSubset(rand, [
-        mkOffer(1, ITEM.WHEAT, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.POTATO, randRange(rand, 22, 26), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.CARROT, randRange(rand, 20, 24), ITEM.EMERALD, 1, 16, 2),
+      const cropsNovice = pickUniqueSubset(rand, [
+        mkOffer(1, ITEM.WHEAT, randRange(rand, 16, 20), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.POTATO, randRange(rand, 20, 24), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.CARROT, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.BEETROOT, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
       ], 2);
-      t1.push(mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 2));
+      const t1 = [
+        ...cropsNovice,
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.APPLE, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BAKED_POTATO, randRange(rand, 4, 6), 16, 2),
+      ];
       const t2 = [
         mkOffer(2, B.PUMPKIN, randRange(rand, 5, 7), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.APPLE, randRange(rand, 4, 5), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, ITEM.COOKIE, randRange(rand, 10, 14), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 14), 16, 5),
       ];
       const t3 = [
         mkOffer(3, B.MELON, randRange(rand, 4, 5), ITEM.EMERALD, 1, 12, 20),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.COOKIE, randRange(rand, 12, 18), 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.BEETROOT_SOUP, 2, 12, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BEETROOT_SOUP, 2, 12, 15),
         mkOffer(4, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.RICE_BOWL, 2, 12, 15),
+        mkOffer(4, ITEM.EMERALD, 2, ITEM.MILK_BUCKET, 1, 8, 15),
       ];
       const t5 = [
         mkOffer(5, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.GOLDEN_CARROT, 3, 12, 30),
@@ -5286,20 +5407,27 @@ function buildSingleVillagerOffers(rand, professionId) {
     }
     case 'fletcher': {
       const t1 = [
-        mkOffer(1, ITEM.STICK, randRange(rand, 28, 34), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, 1, ITEM.ARROW, randRange(rand, 14, 18), 12, 2),
+        mkOffer(1, ITEM.STICK, randRange(rand, 26, 32), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.ARROW, randRange(rand, 14, 18), 16, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BOW, 1, 12, 2),
+        mkOffer(1, ITEM.FLINT, randRange(rand, 18, 24), ITEM.EMERALD, 1, 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.OAK_PLANKS, randRange(rand, 12, 18), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.FEATHER, randRange(rand, 6, 10), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.FLINT, randRange(rand, 22, 28), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BOW, 1, 12, 5),
+        mkOffer(2, ITEM.STRING, randRange(rand, 12, 16), ITEM.EMERALD, 1, 16, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.CROSSBOW, 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.STRING, randRange(rand, 12, 16), ITEM.EMERALD, 1, 16, 20),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.CROSSBOW, 1, 12, 10),
+        mkOffer(3, ITEM.FEATHER, randRange(rand, 18, 24), ITEM.EMERALD, 1, 16, 20),
+        mkOffer(3, ITEM.EMERALD, 2, ITEM.ARROW, 32, 12, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.FEATHER, randRange(rand, 20, 26), ITEM.EMERALD, 1, 16, 30),
         mkOffer(4, ITEM.EMERALD, randRange(rand, 9, 15), ITEM.BOW, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.BOW, 2, 2) }),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.LEATHER, 6, 12, 15),
       ];
       const t5 = [
         mkOffer(5, ITEM.EMERALD, randRange(rand, 11, 18), ITEM.CROSSBOW, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.CROSSBOW, 2, 2) }),
@@ -5308,83 +5436,108 @@ function buildSingleVillagerOffers(rand, professionId) {
     }
     case 'butcher': {
       const t1 = [
-        mkOffer(1, ITEM.RAW_MEAT, randRange(rand, 8, 12), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.RAW_MUTTON, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.RAW_MEAT, randRange(rand, 7, 11), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.RAW_MUTTON, randRange(rand, 8, 12), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_MUTTON, randRange(rand, 5, 7), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.CHARCOAL, randRange(rand, 6, 10), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.LEATHER, randRange(rand, 3, 5), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.COAL, randRange(rand, 14, 17), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 4, 6), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 2, B.SMOKER, 1, 6, 10),
       ];
       const t3 = [
-        mkOffer(3, ITEM.EMERALD, 1, ITEM.COOKED_MUTTON, randRange(rand, 5, 7), 16, 10),
-        mkOffer(3, ITEM.EMERALD, 2, B.SMOKER, 1, 6, 10),
+        mkOffer(3, ITEM.DRIED_KELP, randRange(rand, 12, 18), ITEM.EMERALD, 1, 12, 15),
+        mkOffer(3, ITEM.EMERALD, 1, ITEM.BAKED_POTATO, randRange(rand, 6, 9), 16, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.DRIED_KELP, randRange(rand, 14, 20), ITEM.EMERALD, 1, 12, 20),
-        mkOffer(4, ITEM.EMERALD, 2, ITEM.BAKED_POTATO, randRange(rand, 8, 12), 16, 15),
+        mkOffer(4, ITEM.EMERALD, 2, ITEM.MILK_BUCKET, 1, 8, 15),
+        mkOffer(4, ITEM.EMERALD, 2, ITEM.STEAK, 12, 12, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 10), ITEM.GOLDEN_APPLE, 1, 6, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 9), ITEM.GOLDEN_APPLE, 1, 6, 30),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'fisherman': {
       const t1 = [
-        mkOffer(1, ITEM.STRING, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.STRING, randRange(rand, 16, 20), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.COAL, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_FISH, randRange(rand, 5, 7), 16, 2),
         mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), B.CAMPFIRE, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.FISHING_ROD, 1, 12, 2),
       ];
       const t2 = [
-        mkOffer(2, ITEM.RAW_FISH, randRange(rand, 12, 16), ITEM.EMERALD, 1, 16, 10),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.COOKED_FISH, randRange(rand, 5, 7), 16, 5),
+        mkOffer(2, ITEM.RAW_FISH, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BOAT, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.LANTERN, 2, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 7, 13), ITEM.FISHING_ROD, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 2, 2) }),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.BOAT, 1, 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 7, 12), ITEM.FISHING_ROD, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 2, 2) }),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.WATER_BUCKET, 1, 12, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.WATER_BUCKET, 1, 12, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.BOAT_CHEST, 1, 6, 15),
+        mkOffer(4, ITEM.EMERALD, 2, B.OAK_PLANKS, 24, 16, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 12, 20), ITEM.FISHING_ROD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 3, 2) }),
+        mkOffer(5, ITEM.BOAT, 1, ITEM.EMERALD, 1, 12, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 12, 19), ITEM.FISHING_ROD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 3, 2) }),
       ];
-      return [...pickUniqueSubset(rand, t1, 2), ...t2, ...t3, ...t4, ...t5];
+      return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'cartographer': {
       const t1 = [
-        mkOffer(1, ITEM.PAPER, randRange(rand, 22, 26), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.COMPASS, 1, 12, 2),
+        mkOffer(1, ITEM.PAPER, randRange(rand, 20, 26), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 4, 7), ITEM.COMPASS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 6, 10), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.LANTERN, 2, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, B.GLASS, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 10, 14), ITEM.ORE_SCANNER, 1, 3, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 9, 13), ITEM.ORE_SCANNER, 1, 3, 10),
       ];
       const t3 = [
         mkOffer(3, ITEM.COMPASS, 1, ITEM.EMERALD, 1, 12, 20),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), B.LANTERN, 4, 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 2, 4), B.LANTERN, 4, 12, 10),
       ];
       const t4 = [
         mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 5), woolIds[(rand() * woolIds.length) | 0], 4, 12, 15),
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 6, 9), B.CARTOGRAPHY_TABLE, 1, 6, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 5, 8), B.CARTOGRAPHY_TABLE, 1, 6, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 8, 12), ITEM.BOAT, 1, 6, 30),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 10, 14), ITEM.SADDLE, 1, 3, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.BOAT, 1, 6, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 9, 14), ITEM.SADDLE, 1, 3, 30),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'leatherworker': {
-      const lPieces = [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS];
+      const lPieces = pickUniqueSubset(rand, [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], 4);
       const t1 = [
         mkOffer(1, ITEM.LEATHER, randRange(rand, 5, 7), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[(rand() * 2) | 0], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), lPieces[0], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), lPieces[1], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STRING, randRange(rand, 6, 10), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 2, ITEM.BUCKET, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.APPLE, randRange(rand, 4, 6), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.FLINT, randRange(rand, 24, 30), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[2 + ((rand() * 2) | 0)], 1, 12, 5),
+        mkOffer(2, ITEM.FLINT, randRange(rand, 22, 28), ITEM.EMERALD, 1, 12, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[2], 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[3], 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.STRING, randRange(rand, 16, 22), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(3, ITEM.STRING, randRange(rand, 14, 20), ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.LEATHER_CHESTPLATE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.LEATHER_CHESTPLATE, 2, 2) }),
       ];
       const t4 = [
@@ -5398,16 +5551,22 @@ function buildSingleVillagerOffers(rand, professionId) {
     case 'mason': {
       const stoneSell = [B.GRANITE, B.DIORITE, B.ANDESITE];
       const t1 = [
-        mkOffer(1, ITEM.CLAY_BALL, randRange(rand, 9, 12), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.CLAY_BALL, randRange(rand, 8, 11), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.EMERALD, 1, B.BRICKS, randRange(rand, 8, 12), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.STONE_BRICKS, randRange(rand, 10, 14), 16, 2),
+        mkOffer(1, B.COBBLESTONE, randRange(rand, 24, 32), ITEM.EMERALD, 1, 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 6, 8), 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, B.STONE, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 10),
-        mkOffer(2, ITEM.EMERALD, 1, B.STONE_BRICKS, randRange(rand, 8, 12), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.SMOOTH_STONE, randRange(rand, 8, 12), 16, 5),
       ];
       const t3 = [
         mkOffer(3, stoneSell[(rand() * stoneSell.length) | 0], randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 20),
-        mkOffer(3, ITEM.EMERALD, 1, B.SMOOTH_STONE, randRange(rand, 6, 10), 16, 10),
+        mkOffer(3, ITEM.EMERALD, 1, B.TERRACOTTA, randRange(rand, 8, 12), 16, 10),
       ];
       const t4 = [
         mkOffer(4, ITEM.EMERALD, 1, B.ORANGE_TERRACOTTA, randRange(rand, 6, 10), 12, 15),
@@ -5420,26 +5579,33 @@ function buildSingleVillagerOffers(rand, professionId) {
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'shepherd': {
-      const wPick = pickUniqueSubset(rand, woolIds, 4);
-      const bPick = pickUniqueSubset(rand, bedItemIds, 2);
+      const wPick = pickUniqueSubset(rand, woolIds, 5);
+      const bPick = pickUniqueSubset(rand, bedItemIds, 3);
       const t1 = [
-        mkOffer(1, wPick[0], randRange(rand, 16, 20), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, wPick[0], randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.SHEARS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, wPick[1], randRange(rand, 3, 5), 16, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 4), bPick[0], 1, 12, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 14), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STRING, randRange(rand, 5, 8), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.EMERALD, 1, wPick[1], randRange(rand, 2, 4), 16, 5),
-        mkOffer(2, ITEM.EMERALD, 1, wPick[2], randRange(rand, 2, 4), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, wPick[2], randRange(rand, 3, 5), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.CARPET_RED, randRange(rand, 4, 6), 16, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 4), bPick[0], 1, 12, 10),
-        mkOffer(3, ITEM.EMERALD, 1, B.CARPET_RED, randRange(rand, 4, 6), 16, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 4), bPick[1], 1, 12, 10),
+        mkOffer(3, ITEM.EMERALD, 1, B.CARPET_WHITE, randRange(rand, 4, 6), 16, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 4), bPick[1], 1, 12, 15),
-        mkOffer(4, ITEM.EMERALD, 1, B.CARPET_WHITE, randRange(rand, 4, 6), 16, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 4), bPick[2], 1, 12, 15),
+        mkOffer(4, ITEM.EMERALD, 1, wPick[3], randRange(rand, 4, 6), 16, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 2, 3), wPick[3], randRange(rand, 4, 6), 16, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 2, 3), wPick[4], randRange(rand, 5, 8), 16, 30),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
@@ -10076,31 +10242,43 @@ class TextureAtlas {
         }
         break;
       }
-      case 'boat': {
+      case 'boat':
+      case 'boat_chest': {
         ctx.fillStyle = it.accent;
         ctx.beginPath();
-        ctx.moveTo(7, 24);
-        ctx.lineTo(41, 24);
-        ctx.lineTo(35, 36);
-        ctx.lineTo(13, 36);
+        ctx.moveTo(7, 25);
+        ctx.lineTo(41, 25);
+        ctx.lineTo(35, 37);
+        ctx.lineTo(13, 37);
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = it.color;
         ctx.beginPath();
-        ctx.moveTo(10, 22);
-        ctx.lineTo(38, 22);
-        ctx.lineTo(33, 32);
-        ctx.lineTo(15, 32);
+        ctx.moveTo(10, 23);
+        ctx.lineTo(38, 23);
+        ctx.lineTo(33, 33);
+        ctx.lineTo(15, 33);
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = '#5c3c1e';
-        ctx.fillRect(15, 25, 18, 4);
-        ctx.strokeStyle = '#e0b878';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(15, 22); ctx.lineTo(29, 11);
-        ctx.moveTo(33, 22); ctx.lineTo(19, 11);
-        ctx.stroke();
+        ctx.fillRect(15, 26, 18, 4);
+        if (it.icon === 'boat_chest') {
+          ctx.fillStyle = '#7c4c1f';
+          ctx.fillRect(16, 11, 16, 14);
+          ctx.fillStyle = '#b47738';
+          ctx.fillRect(18, 13, 12, 10);
+          ctx.fillStyle = '#2d231a';
+          ctx.fillRect(16, 17, 16, 2);
+          ctx.fillStyle = '#f5d259';
+          ctx.fillRect(22, 16, 4, 4);
+        } else {
+          ctx.strokeStyle = '#e0b878';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(15, 23); ctx.lineTo(29, 11);
+          ctx.moveTo(33, 23); ctx.lineTo(19, 11);
+          ctx.stroke();
+        }
         break;
       }
       default: {
@@ -10723,103 +10901,156 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
     return slots;
   }
 
-  // Profession-Specific Village House Chest Loot (all 13 professions!)
+  // Profession-Specific Village House Chest Loot (all 13 professions + rich 8–13 stack Survival staples!)
   if (typeof type === 'string' && type.startsWith('village:')) {
     const prof = type.slice(8);
+    const addedIds = new Set();
+    const addUnique = (id, count) => {
+      if (!id || count <= 0 || addedIds.has(id)) return false;
+      addedIds.add(id);
+      addItem(id, count);
+      return true;
+    };
+    const countFilled = () => slots.reduce((n, s) => n + (s ? 1 : 0), 0);
+
     if (prof === 'weaponsmith') {
-      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, very low Diamond/Emerald (never free Emerald gear!)
-      addItem(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.COAL, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.BREAD, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.APPLE, 1 + ((rand() * 3) | 0));
-      if (rand() < 0.55) addItem(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
-      if (rand() < 0.30) addItem(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
-      if (rand() < 0.32) addItem(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
-      if (rand() < 0.14) addItem(ITEM.DIAMOND, 1);
-      if (rand() < 0.18) addItem(ITEM.EMERALD, 1);
+      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, low Diamond/Emerald (never free Emerald gear!)
+      addUnique(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.COAL, 5 + ((rand() * 7) | 0));
+      addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.APPLE, 2 + ((rand() * 3) | 0));
+      addUnique(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
+      if (rand() < 0.45) addUnique(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.45) addUnique(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
+      if (rand() < 0.16) addUnique(ITEM.DIAMOND, 1);
+      if (rand() < 0.35) addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
     } else if (prof === 'armorer') {
-      addItem(ITEM.COAL, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.IRON_INGOT, 2 + ((rand() * 4) | 0));
-      addItem(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
-      if (rand() < 0.35) addItem(ITEM.BREAD, 2);
-      if (rand() < 0.22) addItem(ITEM.EMERALD, 1);
+      addUnique(ITEM.COAL, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.IRON_INGOT, 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
+      addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.45) addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
     } else if (prof === 'librarian') {
-      addItem(ITEM.PAPER, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.BOOK, 2 + ((rand() * 4) | 0));
-      addItem(B.GLASS, 2 + ((rand() * 4) | 0));
-      if (rand() < 0.42) addWeightedBook();
-      if (rand() < 0.30) addItem(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
+      addUnique(ITEM.PAPER, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.BOOK, 2 + ((rand() * 4) | 0));
+      addUnique(B.GLASS, 3 + ((rand() * 5) | 0));
+      addUnique(B.LANTERN, 1 + ((rand() * 2) | 0));
+      if (rand() < 0.55) addWeightedBook();
+      if (rand() < 0.50) addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
     } else if (prof === 'toolsmith') {
-      addItem(ITEM.COAL, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.STICK, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.IRON_INGOT, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.FLINT, 2 + ((rand() * 4) | 0));
-      addItem(pick([ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.IRON_SHOVEL, ITEM.IRON_PICKAXE]), 1);
+      addUnique(ITEM.COAL, 4 + ((rand() * 5) | 0));
+      addUnique(ITEM.STICK, 5 + ((rand() * 7) | 0));
+      addUnique(ITEM.IRON_INGOT, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.FLINT, 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.IRON_SHOVEL, ITEM.IRON_PICKAXE]), 1);
+      addUnique(B.COBBLESTONE, 8 + ((rand() * 8) | 0));
     } else if (prof === 'cleric') {
-      addItem(ITEM.REDSTONE, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.LAPIS, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.GLOW_DUST, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.GLASS_BOTTLE, 3 + ((rand() * 3) | 0));
-      if (rand() < 0.35) addItem(ITEM.XP_BOTTLE, 1 + ((rand() * 2) | 0));
-      if (rand() < 0.28) addItem(ITEM.GOLD_INGOT, 1 + ((rand() * 2) | 0));
+      addUnique(ITEM.REDSTONE, 5 + ((rand() * 7) | 0));
+      addUnique(ITEM.LAPIS, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.GLOW_DUST, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.GLASS_BOTTLE, 3 + ((rand() * 4) | 0));
+      if (rand() < 0.48) addUnique(ITEM.XP_BOTTLE, 1 + ((rand() * 2) | 0));
+      if (rand() < 0.42) addUnique(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
     } else if (prof === 'farmer') {
-      addItem(ITEM.WHEAT, 5 + ((rand() * 6) | 0));
-      addItem(ITEM.BREAD, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.CARROT, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.POTATO, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.WOOD_HOE, 1);
+      addUnique(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
+      addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
+      addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.POTATO, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.WOOD_HOE, 1);
     } else if (prof === 'fletcher') {
-      addItem(ITEM.STICK, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.FLINT, 3 + ((rand() * 5) | 0));
-      addItem(ITEM.FEATHER, 4 + ((rand() * 6) | 0));
-      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.ARROW, 6 + ((rand() * 10) | 0));
-      if (rand() < 0.38) addItem(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
+      addUnique(ITEM.STICK, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.FLINT, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.FEATHER, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.STRING, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.ARROW, 8 + ((rand() * 10) | 0));
+      if (rand() < 0.50) addUnique(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
     } else if (prof === 'butcher') {
-      addItem(ITEM.COAL, 4 + ((rand() * 5) | 0));
-      addItem(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
-      addItem(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.STEAK, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.LEATHER, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.COAL, 4 + ((rand() * 5) | 0));
+      addUnique(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.STEAK, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.COOKED_MUTTON, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0));
     } else if (prof === 'fisherman') {
-      addItem(ITEM.FISHING_ROD, 1);
-      addItem(ITEM.RAW_FISH, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.COOKED_FISH, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.COAL, 3 + ((rand() * 4) | 0));
-      addItem(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
-      if (rand() < 0.45) addItem(ITEM.BUCKET, 1);
+      addUnique(ITEM.FISHING_ROD, 1);
+      addUnique(ITEM.RAW_FISH, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.COOKED_FISH, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.STRING, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.COAL, 3 + ((rand() * 5) | 0));
+      addUnique(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+      if (rand() < 0.55) addUnique(ITEM.BUCKET, 1);
     } else if (prof === 'cartographer') {
-      addItem(ITEM.PAPER, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.COMPASS, 1);
-      addItem(B.GLASS, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.STICK, 4 + ((rand() * 5) | 0));
-      addItem(ITEM.BREAD, 2);
+      addUnique(ITEM.PAPER, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.COMPASS, 1);
+      addUnique(B.GLASS, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.STICK, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.FEATHER, 2 + ((rand() * 4) | 0));
     } else if (prof === 'leatherworker') {
-      addItem(ITEM.LEATHER, 4 + ((rand() * 5) | 0));
-      addItem(ITEM.STRING, 2 + ((rand() * 4) | 0));
-      addItem(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]), 1);
-      addItem(ITEM.WATER_BUCKET, 1);
+      addUnique(ITEM.LEATHER, 5 + ((rand() * 5) | 0));
+      addUnique(ITEM.STRING, 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS]), 1);
+      addUnique(ITEM.WATER_BUCKET, 1);
+      addUnique(ITEM.APPLE, 2 + ((rand() * 3) | 0));
     } else if (prof === 'mason') {
-      addItem(B.COBBLESTONE, 12 + ((rand() * 12) | 0));
-      addItem(B.STONE_BRICKS, 8 + ((rand() * 8) | 0));
-      addItem(ITEM.CLAY_BALL, 6 + ((rand() * 8) | 0));
-      addItem(ITEM.BRICK, 4 + ((rand() * 6) | 0));
-      addItem(B.TERRACOTTA, 6 + ((rand() * 6) | 0));
-      addItem(ITEM.COAL, 3 + ((rand() * 4) | 0));
+      addUnique(B.COBBLESTONE, 12 + ((rand() * 12) | 0));
+      addUnique(B.STONE_BRICKS, 8 + ((rand() * 8) | 0));
+      addUnique(ITEM.CLAY_BALL, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.BRICK, 4 + ((rand() * 6) | 0));
+      addUnique(B.TERRACOTTA, 6 + ((rand() * 6) | 0));
+      addUnique(ITEM.COAL, 4 + ((rand() * 4) | 0));
     } else if (prof === 'shepherd') {
-      addItem(B.WOOL_WHITE, 4 + ((rand() * 6) | 0));
-      addItem(pick([B.WOOL_RED, B.WOOL_PINK, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN]), 3 + ((rand() * 4) | 0));
-      addItem(ITEM.SHEARS, 1);
-      addItem(ITEM.STRING, 3 + ((rand() * 4) | 0));
-      if (rand() < 0.38) addItem(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
+      addUnique(B.WOOL_WHITE, 5 + ((rand() * 6) | 0));
+      addUnique(pick([B.WOOL_RED, B.WOOL_PINK, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN]), 4 + ((rand() * 5) | 0));
+      addUnique(ITEM.SHEARS, 1);
+      addUnique(ITEM.STRING, 3 + ((rand() * 5) | 0));
+      addUnique(ITEM.WHEAT, 4 + ((rand() * 5) | 0));
+      if (rand() < 0.45) addUnique(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
     } else {
-      addItem(ITEM.BREAD, 3 + ((rand() * 4) | 0));
-      addItem(ITEM.APPLE, 2 + ((rand() * 3) | 0));
-      addItem(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
-      addItem(B.TORCH, 4 + ((rand() * 6) | 0));
+      addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
+      addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
+      addUnique(B.TORCH, 6 + ((rand() * 8) | 0));
+      addUnique(ITEM.COAL, 3 + ((rand() * 5) | 0));
+      addUnique(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+    }
+
+    // Curated Survival Village Staples: top up every village chest reliably to 9–12 varied stacks (strictly 8–13 range, balanced!)
+    const targetStacks = 9 + ((rand() * 4) | 0); // 9..12
+    const staplePool = [
+      () => addUnique(B.TORCH, 5 + ((rand() * 8) | 0)),
+      () => addUnique(ITEM.BREAD, 2 + ((rand() * 4) | 0)),
+      () => addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0)),
+      () => addUnique(pick([ITEM.STEAK, ITEM.COOKED_MUTTON, ITEM.COOKED_FISH, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0)),
+      () => addUnique(rand() < 0.5 ? ITEM.COAL : ITEM.CHARCOAL, 3 + ((rand() * 6) | 0)),
+      () => addUnique(B.OAK_PLANKS, 6 + ((rand() * 10) | 0)),
+      () => addUnique(ITEM.STICK, 4 + ((rand() * 8) | 0)),
+      () => addUnique(ITEM.IRON_INGOT, 1 + ((rand() * 3) | 0)),
+      () => addUnique(ITEM.ARROW, 4 + ((rand() * 8) | 0)),
+      () => addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0)),
+      () => addUnique(ITEM.PAPER, 3 + ((rand() * 6) | 0)),
+      () => addUnique(ITEM.EMERALD, 1 + ((rand() * 3) | 0)),
+      () => addUnique(ITEM.STRING, 2 + ((rand() * 4) | 0)),
+      () => addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0)),
+      () => addUnique(B.LANTERN, 1 + ((rand() * 2) | 0)),
+    ];
+    // Shuffle staple pool deterministically
+    for (let i = staplePool.length - 1; i > 0; i--) {
+      const j = (rand() * (i + 1)) | 0;
+      const t = staplePool[i]; staplePool[i] = staplePool[j]; staplePool[j] = t;
+    }
+    for (let i = 0; i < staplePool.length && countFilled() < targetStacks; i++) {
+      staplePool[i]();
+    }
+    // Occasional balanced bonus: 1 Iron piece OR weighted Enchanted Book (never free Diamond/Emerald full sets!)
+    if (countFilled() < 13 && rand() < 0.24) {
+      addUnique(pick([ITEM.IRON_HELMET, ITEM.IRON_BOOTS, ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.SHIELD]), 1);
+    }
+    if (countFilled() < 13 && rand() < 0.18) {
+      addWeightedBook();
     }
     return slots;
   }
@@ -12591,21 +12822,22 @@ class StructureManager {
         setB(lx, ly + 4, lz, B.LANTERN);
       }
 
-      // SIGNATURE BUILDING — Ultra-Realistic Fireproof Blacksmith Forge Complex (Weaponsmith)
+      // SIGNATURE BUILDING — Warm Timber-Framed Realistic Fireproof Blacksmith Forge Complex (Weaponsmith)
       const buildBlacksmithComplex = (bld) => {
         const { hx, hz, halfW, halfD, floorY: hy } = bld;
-        // Full cobblestone foundation + clear air up to chimney top
+        // Full cobblestone plinth foundation + clear air up to chimney top
         for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
           for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
             fillFoundation(hx + dx, hy, hz + dz, B.COBBLESTONE);
-            // West side (dx <= 0): fireproof stone-brick forge hearth & open covered porch; East side (dx > 0): oak-planked interior workshop!
+            // West side (dx <= 0): fireproof stone forge hearth & covered porch; East side (dx > 0): warm oak-planked interior workshop!
             const inWorkshop = dx >= 1 && dx <= halfW - 1 && dz >= -halfD + 1 && dz <= halfD - 1;
             setB(hx + dx, hy, hz + dz, inWorkshop ? B.OAK_PLANKS : B.COBBLESTONE);
-            for (let y = 1; y <= 12; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+            for (let y = 1; y <= 14; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
           }
         }
 
-        // Stone-brick corner pillars + back & side cobblestone walls (strictly stone near lava hearth so NOTHING flammable can ignite!)
+        // Warm timber-framed Blacksmith walls: cobblestone ONLY as 1-block ground plinth & NW fireproof lava hearth;
+        // Spruce Log corner pillars + warm half-timber & oak-plank workshop walls!
         for (let y = 1; y <= 4; y++) {
           for (let dx = -halfW; dx <= halfW; dx++) {
             for (let dz = -halfD; dz <= halfD; dz++) {
@@ -12620,42 +12852,57 @@ class StructureManager {
               if (!onBack && !onLeft && !onRight && !onFront) continue;
               // Interior workshop doorway on +Z wall at dx === 2
               if (onFront && dx === 2 && (y === 1 || y === 2)) continue;
-              // Iron-bar workshop windows (never wooden window frames near forge!)
+              // Fireproof stone zone strictly framing the NW recessed lava hearth (dx <= -2 && dz <= -2)
+              const nearLava = dx <= -2 && dz <= -2;
               const isBarWin = y === 2 && ((onRight && dz === 0) || (onFront && dx === 4) || (onBack && dx === 3));
               if (isBarWin) {
                 setB(hx + dx, hy + y, hz + dz, B.IRON_BARS);
+              } else if (nearLava) {
+                setB(hx + dx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.STONE_BRICKS);
               } else if (isCorner) {
-                setB(hx + dx, hy + y, hz + dz, B.STONE_BRICKS);
+                setB(hx + dx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.SPRUCE_LOG);
+              } else if (y === 1) {
+                setB(hx + dx, hy + y, hz + dz, B.COBBLESTONE);
               } else {
-                setB(hx + dx, hy + y, hz + dz, (dx <= 0 || y === 1) ? B.COBBLESTONE : B.STONE_BRICKS);
+                setB(hx + dx, hy + y, hz + dz, y === 4 ? B.SPRUCE_PLANKS : (dx >= 1 ? B.TIMBER_FRAME : B.OAK_PLANKS));
               }
             }
           }
         }
 
-        // Dividing wall between open porch (dx < 0) and enclosed workshop (dx >= 1) along dx = 0, with open archway!
+        // Warm timber dividing wall between open forge porch (dx < 0) and enclosed workshop (dx >= 1) along dx = 0, with open archway!
         for (let dz = -halfD + 1; dz <= halfD - 1; dz++) {
           for (let y = 1; y <= 4; y++) {
             if (dz >= 0 && dz <= 1 && y <= 2) continue; // open walk-through from porch into workshop
-            setB(hx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : B.STONE_BRICKS);
+            setB(hx, hy + y, hz + dz, y === 1 ? B.COBBLESTONE : (y === 4 ? B.SPRUCE_LOG : B.TIMBER_FRAME));
           }
         }
 
-        // Open-air forge porch pillars on the Southwest corner (-halfW, +halfD) using stone base + timber fence posts (safely 4+ blocks away from recessed lava!)
-        setB(hx - halfW, hy + 1, hz + halfD, B.STONE_BRICKS);
+        // Open-air timber forge porch pillars on Southwest edge (safely 4+ blocks away from recessed lava!)
+        setB(hx - halfW, hy + 1, hz + halfD, B.COBBLESTONE);
         setB(hx - halfW, hy + 2, hz + halfD, B.OAK_FENCE);
         setB(hx - halfW, hy + 3, hz + halfD, B.OAK_FENCE);
-        setB(hx - halfW, hy + 4, hz + halfD, B.STONE_BRICKS);
-        setB(hx - 2, hy + 1, hz + halfD, B.STONE_BRICKS);
+        setB(hx - halfW, hy + 4, hz + halfD, B.SPRUCE_LOG);
+        setB(hx - 2, hy + 1, hz + halfD, B.COBBLESTONE);
         setB(hx - 2, hy + 2, hz + halfD, B.OAK_FENCE);
         setB(hx - 2, hy + 3, hz + halfD, B.OAK_FENCE);
-        setB(hx - 2, hy + 4, hz + halfD, B.STONE_BRICKS);
+        setB(hx - 2, hy + 4, hz + halfD, B.SPRUCE_LOG);
 
-        // Flat stone-slab / stone-brick overhanging roof edged with cobblestone trim
-        for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
-          for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
-            const isRim = Math.abs(dx) === halfW + 1 || Math.abs(dz) === halfD + 1;
-            setB(hx + dx, hy + 5, hz + dz, isRim ? B.COBBLESTONE : B.STONE_BRICKS);
+        // Warm Pitched Dark-Slate Shingle Gable Roof with Oak Timber Eaves & Gables (blends naturally with village cottages!)
+        const bsRoofLayers = halfD + 1;
+        for (let r = 0; r <= bsRoofLayers; r++) {
+          const zOff = halfD + 1 - r;
+          for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
+            const isEaveEdge = Math.abs(dx) === halfW + 1;
+            const roofBlk = isEaveEdge ? B.OAK_PLANKS : B.ROOF_SHINGLES;
+            setB(hx + dx, hy + 4 + r, hz - zOff, roofBlk);
+            setB(hx + dx, hy + 4 + r, hz + zOff, roofBlk);
+            // Warm half-timber gable ends on East & West peaks
+            if (Math.abs(dx) === halfW && r > 0 && r < bsRoofLayers) {
+              for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) {
+                setB(hx + dx, hy + 4 + r, hz + dz, r === 1 ? B.SPRUCE_PLANKS : B.TIMBER_FRAME);
+              }
+            }
           }
         }
 
@@ -12673,9 +12920,9 @@ class StructureManager {
         setB(lx0 + 1, hy + 2, lz0 + 1, B.STONE_BRICKS);
         setB(lx0 + 2, hy + 1, lz0, B.COBBLESTONE);
         setB(lx0 + 2, hy + 2, lz0, B.STONE_BRICKS);
-        // Tall Stone Chimney rising through roof with safe Campfire smoke vent at top (y = hy + 9)
-        for (let cy = 3; cy <= 9; cy++) {
-          setB(lx0, hy + cy, lz0, cy === 9 ? B.CAMPFIRE : B.AIR);
+        // Tall Stone Chimney rising cleanly above the pitched roof with safe Campfire smoke vent at top (y = hy + 10)
+        for (let cy = 3; cy <= 10; cy++) {
+          setB(lx0, hy + cy, lz0, cy === 10 ? B.CAMPFIRE : B.AIR);
           setB(lx0 - 1, hy + cy, lz0, B.STONE_BRICKS);
           setB(lx0 + 1, hy + cy, lz0, B.STONE_BRICKS);
           setB(lx0, hy + cy, lz0 - 1, B.STONE_BRICKS);
@@ -12700,29 +12947,31 @@ class StructureManager {
         // Aligned doorway & steps into the interior workshop on +Z at (hx + 2, hz + halfD)
         carveAndAlignDoorway(hx + 2, hy, hz + halfD, 0, 1, {
           doorWidth: 1, doorHeight: 2, placeDoor: true,
-          padBlock: pal.road, floorBlock: B.OAK_PLANKS, stairBlock: B.COBBLE_STAIRS,
+          padBlock: pal.road, floorBlock: B.OAK_PLANKS, stairBlock: B.OAK_STAIRS,
           foundBlock: B.COBBLESTONE, porchTorches: true, interiorDepth: 1, intHalfW: 0,
         });
       };
 
-      // DISTINCT ARCHITECTURAL BUILDER FOR ALL OTHER 12 PROFESSIONS + RESIDENTIAL COTTAGES
+      // WARM COHESIVE MEDIEVAL-VOXEL BUILDER FOR ALL OTHER 12 PROFESSIONS + RESIDENTIAL COTTAGES (ZERO all-gray flat boxes!)
       const buildProfessionHouse = (bld) => {
         const { hx, hz, halfW, halfD, wallH, doorFace, floorY: hy, doorX, doorZ, kind, prof, bedColorIdx } = bld;
         const fv = doorFaceVec(doorFace);
-        const roofPeak = pal.flatRoof ? (wallH + 3) : (wallH + halfD + 3);
+        const roofPeak = pal.flatRoof ? (wallH + 3) : (wallH + halfD + 4);
 
-        // Customize building silhouette/palette per profession so NO two professions look like clones!
-        const isStoneHeavy = kind === 'armorer_forge' || kind === 'mason_house' || kind === 'temple_tower';
-        const isDarkWood = kind === 'fisherman_dock' || kind === 'tannery' || kind === 'archery_shop';
-        const wallLowB = isStoneHeavy ? B.STONE_BRICKS : (isDarkWood ? B.SPRUCE_LOG : pal.wallLow);
-        const wallHiB = kind === 'mason_house' ? B.ANDESITE
-          : kind === 'armorer_forge' ? B.STONE_BRICKS
-          : kind === 'temple_tower' ? B.COBBLESTONE
+        // Warm cohesive timber-framed palette per profession: cobblestone/stone ONLY as a low 1-block plinth or chimney accent!
+        const isDarkWood = kind === 'fisherman_dock' || kind === 'tannery' || kind === 'archery_shop' || kind === 'armorer_forge';
+        const wallLowB = desert ? pal.wallLow : (kind === 'mason_house' || kind === 'temple_tower' ? B.STONE_BRICKS : pal.wallLow);
+        const wallHiB = desert ? pal.wallHi
           : kind === 'drafting_house' ? B.BIRCH_PLANKS
           : kind === 'fisherman_dock' ? B.SPRUCE_PLANKS
+          : kind === 'tannery' ? B.OAK_PLANKS
+          : kind === 'mason_house' ? B.TIMBER_FRAME
+          : kind === 'armorer_forge' ? B.TIMBER_FRAME
+          : kind === 'temple_tower' ? B.TIMBER_FRAME
           : pal.wallHi;
-        const cornerB = isStoneHeavy ? B.STONE_BRICKS : pal.corner;
-        const floorB = isStoneHeavy ? B.COBBLESTONE : pal.floor;
+        const cornerB = desert ? pal.corner
+          : (isDarkWood ? B.SPRUCE_LOG : (kind === 'drafting_house' ? B.BIRCH_LOG : pal.corner));
+        const floorB = desert ? pal.floor : (kind === 'armorer_forge' ? B.SPRUCE_PLANKS : pal.floor);
         const winBlock = kind === 'armorer_forge' ? B.IRON_BARS : B.GLASS;
 
         // STEP 1: Clear footprint & foundation
@@ -12731,11 +12980,11 @@ class StructureManager {
             fillFoundation(hx + dx, hy, hz + dz, pal.found);
             const inside = Math.abs(dx) <= halfW && Math.abs(dz) <= halfD;
             setB(hx + dx, hy, hz + dz, inside ? floorB : wallLowB);
-            for (let y = 1; y <= roofPeak + 4; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
+            for (let y = 1; y <= roofPeak + 5; y++) setB(hx + dx, hy + y, hz + dz, B.AIR);
           }
         }
 
-        // STEP 2: 4 closed walls, profession-matched windows
+        // STEP 2: 4 closed warm half-timbered walls with framed windows & wooden lintels
         const isDoorCol = (dx, dz) => (hx + dx === doorX && hz + dz === doorZ);
         for (let y = 1; y <= wallH; y++) {
           for (let dx = -halfW; dx <= halfW; dx++) {
@@ -12751,68 +13000,93 @@ class StructureManager {
               if (isWinY && winSlot) {
                 setB(hx + dx, hy + y, hz + dz, winBlock);
               } else if (corner) {
-                setB(hx + dx, hy + y, hz + dz, cornerB);
+                setB(hx + dx, hy + y, hz + dz, (y === 1 && !desert) ? wallLowB : cornerB);
+              } else if (y === 1) {
+                setB(hx + dx, hy + y, hz + dz, wallLowB);
+              } else if (wallH >= 7 && y === 5) {
+                // Warm horizontal timber beam belt between ground & upper floor
+                setB(hx + dx, hy + y, hz + dz, desert ? pal.wallLow : pal.planks);
               } else {
-                setB(hx + dx, hy + y, hz + dz, (y === 1 || y === 5) ? wallLowB : wallHiB);
+                setB(hx + dx, hy + y, hz + dz, wallHiB);
               }
             }
           }
         }
 
-        // STEP 3: Distinct roof style per profession!
-        if (kind === 'temple_tower') {
-          // Cleric Temple Tower: stepped crenellated cobblestone roof & tall central spire!
-          for (let dx = -halfW; dx <= halfW; dx++) {
-            for (let dz = -halfD; dz <= halfD; dz++) {
-              const rim = Math.abs(dx) === halfW || Math.abs(dz) === halfD;
-              if (rim && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 1, hz + dz, B.STONE_BRICKS);
-              else if (!rim) setB(hx + dx, hy + wallH, hz + dz, B.COBBLESTONE);
+        // STEP 3: Warm Pitched Stepped Roofs with Wooden Eaves (NEVER harsh monochrome gray boxes!)
+        if (kind === 'temple_tower' && !desert) {
+          // Warm Timber-Framed Chapel Spire: steep pitched red-brick/shingle pyramidal roof with oak eaves & golden finial!
+          const spireLayers = halfW + 2;
+          for (let r = 0; r <= spireLayers; r++) {
+            const span = Math.max(0, halfW + 1 - r);
+            for (let dx = -span; dx <= span; dx++) {
+              for (let dz = -span; dz <= span; dz++) {
+                const onEdge = Math.abs(dx) === span || Math.abs(dz) === span;
+                if (onEdge || span === 0) {
+                  const blk = (r === 0 && Math.abs(dx) === span && Math.abs(dz) === span) ? B.OAK_PLANKS : B.RED_BRICK_ROOF;
+                  setB(hx + dx, hy + wallH + r, hz + dz, blk);
+                }
+              }
             }
           }
-          setB(hx, hy + wallH + 1, hz, B.GOLD_BLOCK);
-          setB(hx, hy + wallH + 2, hz, B.LANTERN);
-        } else if (pal.flatRoof || kind === 'armorer_forge') {
+          setB(hx, hy + wallH + spireLayers + 1, hz, B.GOLD_BLOCK);
+          setB(hx, hy + wallH + spireLayers + 2, hz, B.LANTERN);
+        } else if (pal.flatRoof) {
+          // Authentic Sandstone Desert Village flat-terrace roof with warm terracotta crenellation
           for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
             for (let dz = -halfD - 1; dz <= halfD + 1; dz++) {
-              setB(hx + dx, hy + wallH + 1, hz + dz, kind === 'armorer_forge' ? B.STONE_BRICKS : pal.roof);
+              setB(hx + dx, hy + wallH + 1, hz + dz, pal.roof);
               const edge = Math.abs(dx) === halfW + 1 || Math.abs(dz) === halfD + 1;
-              if (edge && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 2, hz + dz, kind === 'armorer_forge' ? B.COBBLESTONE : pal.roofAccent);
+              if (edge && ((dx + dz) & 1) === 0) setB(hx + dx, hy + wallH + 2, hz + dz, pal.roofAccent);
             }
           }
         } else {
+          // Warm Pitched Stepped Gable Roof with Wooden Eave Trim for every village house (including Armorer & Mason!)
           const roofLayers = halfD + 1;
-          const rMat = kind === 'library' ? B.RED_BRICK_ROOF
-            : kind === 'mason_house' ? B.STONE_BRICKS
-            : kind === 'butcher_shop' ? B.ROOF_SHINGLES
+          const rMat = (kind === 'library' || kind === 'mason_house') ? B.RED_BRICK_ROOF
+            : (kind === 'butcher_shop' || kind === 'armorer_forge' || kind === 'tool_workshop') ? B.ROOF_SHINGLES
             : kind === 'shepherd_cottage' ? B.OAK_PLANKS
+            : kind === 'fisherman_dock' ? B.SPRUCE_PLANKS
             : pal.roof;
+          const eaveMat = (rMat === B.OAK_PLANKS) ? B.SPRUCE_PLANKS : B.OAK_PLANKS;
           for (let r = 0; r <= roofLayers; r++) {
             const zOff = halfD + 1 - r;
             for (let dx = -halfW - 1; dx <= halfW + 1; dx++) {
-              setB(hx + dx, hy + wallH + r, hz - zOff, rMat);
-              setB(hx + dx, hy + wallH + r, hz + zOff, rMat);
+              const isEaveEdge = Math.abs(dx) === halfW + 1;
+              const roofBlk = isEaveEdge ? eaveMat : rMat;
+              setB(hx + dx, hy + wallH + r, hz - zOff, roofBlk);
+              setB(hx + dx, hy + wallH + r, hz + zOff, roofBlk);
               if (Math.abs(dx) === halfW && r > 0 && r < roofLayers) {
                 for (let dz = -(zOff - 1); dz <= zOff - 1; dz++) {
-                  setB(hx + dx, hy + wallH + r, hz + dz, pal.planks);
+                  setB(hx + dx, hy + wallH + r, hz + dz, r === 1 ? pal.planks : wallHiB);
                 }
               }
             }
           }
         }
 
-        // Colorful wool awning for Shepherd, red/white awning for Butcher, wooden awning for Toolsmith/Tannery
-        if (kind === 'shepherd_cottage' || kind === 'butcher_shop' || kind === 'tool_workshop' || kind === 'tannery') {
+        // Charming exterior details: colorful wool/timber awnings + cozy front flower boxes on cottages!
+        if (kind === 'shepherd_cottage' || kind === 'butcher_shop' || kind === 'tool_workshop' || kind === 'tannery' || kind === 'armorer_forge') {
           const awY = hy + 3;
           const px = -fv.dz, pz = fv.dx;
           const woolColors = kind === 'shepherd_cottage'
             ? [B.WOOL_RED, B.WOOL_YELLOW, B.WOOL_BLUE, B.WOOL_PINK, B.WOOL_WHITE]
             : kind === 'butcher_shop'
               ? [B.WOOL_RED, B.WOOL_WHITE, B.WOOL_RED, B.WOOL_WHITE, B.WOOL_RED]
-              : [pal.planks, pal.planks, pal.planks, pal.planks, pal.planks];
+              : [B.OAK_PLANKS, B.SPRUCE_PLANKS, B.OAK_PLANKS, B.SPRUCE_PLANKS, B.OAK_PLANKS];
           for (let w = -2; w <= 2; w++) {
             const ax = doorX + fv.dx + px * w;
             const az = doorZ + fv.dz + pz * w;
             setB(ax, awY, az, woolColors[w + 2]);
+          }
+        } else if (!desert && (kind === 'farmer_cottage' || kind === 'small_house' || kind === 'drafting_house' || kind === 'library')) {
+          // Tasteful window flower box right outside front windows!
+          const px = -fv.dz, pz = fv.dx;
+          for (const side of [-2, 2]) {
+            const fx = doorX + fv.dx + px * side;
+            const fz = doorZ + fv.dz + pz * side;
+            setB(fx, hy + 1, fz, B.OAK_PLANKS);
+            setB(fx, hy + 2, fz, side < 0 ? B.FLOWER_RED : B.FLOWER_YELLOW);
           }
         }
 
@@ -19368,7 +19642,7 @@ function getViewmodelSpec(itemId) {
     def.special === 'scanner' || def.special === 'excavator' || def.special === 'flint_steel' ||
     def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket' ||
     def.special === 'milk_bucket' || def.special === 'shears' ||
-    def.special === 'saddle' || def.special === 'boat'
+    def.special === 'saddle' || def.special === 'boat' || def.special === 'boat_chest'
   ) {
     return {
       category: 'TOOL',
@@ -19949,6 +20223,21 @@ class Renderer {
     this.getViewmodelSpec = getViewmodelSpec;
     this._lastViewmodelDebug = { right: null, left: null };
 
+    // Dedicated textured miniature 3D dropped-block VAO/VBO (pos3 + norm3 + uvLayer3)
+    this.dropVao = gl.createVertexArray();
+    gl.bindVertexArray(this.dropVao);
+    this.dropVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dropVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+    this._dropMeshCache = new Map();
+    this._texColorCache = new Map();
+
     // 10-stage progressive mining crack cube VAO (pos3 + uv2)
     this.crackVao = gl.createVertexArray();
     gl.bindVertexArray(this.crackVao);
@@ -20262,7 +20551,31 @@ class Renderer {
       [B.LEVER]: [0.52, 0.46, 0.38], [B.TRAPDOOR]: [0.58, 0.42, 0.24],
       [B.CARPET_RED]: [0.78, 0.18, 0.20], [B.BEE_NEST]: [0.86, 0.66, 0.24], [B.PINK_PETALS]: [0.98, 0.72, 0.84],
     };
-    return map[id] || [0.62, 0.62, 0.66];
+    if (map[id]) return map[id];
+    if (this._texColorCache?.has(id)) return this._texColorCache.get(id);
+    const def = BLOCKS[id];
+    const layer = def ? (def.texFront ?? def.texSide ?? def.texTop) : null;
+    if (layer != null && this.atlas?.albedoLayers) {
+      const stride = 16 * 16 * 4;
+      const base = layer * stride;
+      let r = 0, g = 0, b = 0, cnt = 0;
+      for (let i = 0; i < 256; i++) {
+        const a = this.atlas.albedoLayers[base + i * 4 + 3];
+        if (a > 100) {
+          r += this.atlas.albedoLayers[base + i * 4];
+          g += this.atlas.albedoLayers[base + i * 4 + 1];
+          b += this.atlas.albedoLayers[base + i * 4 + 2];
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        const tint = (def.tintGrass || def.tintFoliage) ? [0.48, 0.76, 0.34] : [1, 1, 1];
+        const col = [(r / (cnt * 255)) * tint[0], (g / (cnt * 255)) * tint[1], (b / (cnt * 255)) * tint[2]];
+        this._texColorCache?.set(id, col);
+        return col;
+      }
+    }
+    return [0.62, 0.62, 0.66];
   }
 
   _rollNaturalZombieKind() {
@@ -20298,9 +20611,20 @@ class Renderer {
       vex:             { name: 'Vex',                hp: 14, hostile: true,  radius: 0.22, height: 0.80, color: [0.64, 0.74, 0.86] },
       guardian:        { name: 'Guardian',           hp: 30, hostile: true,  radius: 0.58, height: 0.95, color: [0.34, 0.62, 0.56] },
       elder_guardian:  { name: 'Elder Guardian',     hp: 80, hostile: true,  radius: 1.15, height: 1.95, color: [0.84, 0.82, 0.78] },
+      boat:            { name: extra.hasChest ? 'Boat with Chest' : 'Wooden Boat', hp: 12, hostile: false, radius: 0.76, height: 0.62, color: [0.64, 0.44, 0.24] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
+    const boatDefaults = kind === 'boat' ? {
+      hasChest: Boolean(extra.hasChest),
+      chestKey: extra.chestKey || null,
+      oarPhaseL: 0,
+      oarPhaseR: 0,
+      wobbleTimer: 0,
+      passenger: null,
+      vx: 0,
+      vz: 0,
+    } : {};
     const sheepDefaults = kind === 'sheep' ? (() => {
       const woolColor = extra.woolColor || (Math.random() < 0.14 ? 'pink' : 'white');
       return {
@@ -20420,6 +20744,7 @@ class Renderer {
       burnTickTimer: 0,
       slowTimer: 0,
       color: sp.color,
+      ...boatDefaults,
       ...sheepDefaults,
       ...horseDefaults,
       ...villagerDefaults,
@@ -20960,12 +21285,17 @@ class Renderer {
       for (let i = this.entities.length - 1; i >= 0; i--) {
         const e = this.entities[i];
         const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
-        const despawnDist = e.saddled ? 260 : ((e.nonRespawning || e.bossId || e.spawnId) ? 140 : 88);
-        if ((!e.rider && distPlayer > despawnDist) || e.hp <= 0) {
+        const despawnDist = (e.saddled || e.kind === 'boat') ? 260 : ((e.nonRespawning || e.bossId || e.spawnId) ? 140 : 88);
+        if ((!e.rider && !e.inBoat && distPlayer > despawnDist) || e.hp <= 0) {
+          if (e.kind === 'boat' && e.passenger) {
+            e.passenger.inBoat = null;
+            e.passenger = null;
+          }
           this.entities.splice(i, 1);
           continue;
         }
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+        if (e.wobbleTimer > 0) e.wobbleTimer = Math.max(0, e.wobbleTimer - mdt);
         if (e.cactusCooldown > 0) e.cactusCooldown = Math.max(0, e.cactusCooldown - mdt);
         if (e.campfireCooldown > 0) e.campfireCooldown = Math.max(0, e.campfireCooldown - mdt);
         if (e.refuseTimer > 0) e.refuseTimer = Math.max(0, e.refuseTimer - mdt);
@@ -20976,6 +21306,104 @@ class Renderer {
           }
         }
         if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - mdt);
+
+        // Passenger mob seated inside a Wooden Boat's rear seat
+        if (e.inBoat) {
+          const b = e.inBoat;
+          if (!b || b.hp <= 0 || this.entities.indexOf(b) < 0) {
+            e.inBoat = null;
+          } else {
+            const bfx = Math.sin(b.yaw), bfz = Math.cos(b.yaw);
+            e.x = b.x - bfx * 0.42;
+            e.y = b.y + 0.14;
+            e.z = b.z - bfz * 0.42;
+            e.yaw = b.yaw;
+            e.renderX = e.x;
+            e.renderY = e.y;
+            e.renderZ = e.z;
+            e.renderYaw = e.yaw;
+            e.visualY = e.y;
+            e.speedSmooth = 0;
+            continue;
+          }
+        }
+
+        // Physical 3D Wooden Boat entity (buoyancy, water current drift, optional 2nd rider mob)
+        if (e.kind === 'boat') {
+          if (e.passenger && (e.passenger.hp <= 0 || this.entities.indexOf(e.passenger) < 0)) {
+            e.passenger = null;
+          }
+          // Seat 1 nearby non-boss land mob/villager into rear seat of standard (non-chest) boat!
+          if (!e.hasChest && !e.passenger && stepIdx === 0) {
+            for (const cand of this.entities) {
+              if (cand === e || cand.kind === 'boat' || cand.kind === 'horse' || cand.kind === 'bird' || cand.kind === 'fish' || cand.kind === 'elder_guardian' || cand.kind === 'guardian' || cand.kind === 'vex' || cand.inBoat || cand.rider || cand.hp <= 0) continue;
+              if (Math.hypot(cand.x - e.x, cand.z - e.z) < 0.92 && Math.abs(cand.y - e.y) < 1.2) {
+                e.passenger = cand;
+                cand.inBoat = e;
+                break;
+              }
+            }
+          }
+          if (e.rider) {
+            e.renderX = e.x;
+            e.renderY = e.y;
+            e.renderZ = e.z;
+            e.renderYaw = e.yaw;
+            e.visualY = e.y;
+            continue;
+          }
+          // Unmounted boat buoyancy, water-current drift, friction & ground settling
+          const bx = Math.floor(e.x), bz = Math.floor(e.z);
+          const bAt = world.getBlock(bx, Math.floor(e.y), bz);
+          const bBelow = world.getBlock(bx, Math.floor(e.y - 0.12), bz);
+          const onWater = bAt === B.WATER || bBelow === B.WATER;
+          if (onWater) {
+            let waterTop = Math.floor(e.y);
+            if (bAt !== B.WATER) waterTop = Math.floor(e.y - 0.12);
+            while (waterTop < CHUNK_HEIGHT - 2 && world.getBlock(bx, waterTop + 1, bz) === B.WATER) waterTop++;
+            const targetY = waterTop + 0.84;
+            e.y += (targetY - e.y) * Math.min(1, mdt * 12);
+            e.vy = 0;
+            // Gentle drift with flowing water currents
+            if (typeof world.getWaterFlowVector === 'function') {
+              const fv = world.getWaterFlowVector(bx, waterTop, bz);
+              if (fv && (fv.x || fv.z)) {
+                e.vx = (e.vx || 0) + (fv.x || 0) * 1.4 * mdt;
+                e.vz = (e.vz || 0) + (fv.z || 0) * 1.4 * mdt;
+              }
+            }
+            const damp = Math.exp(-3.2 * mdt);
+            e.vx = (e.vx || 0) * damp;
+            e.vz = (e.vz || 0) * damp;
+          } else {
+            e.vy = Math.max(-18, (e.vy || 0) - 22 * mdt);
+            const ny = e.y + e.vy * mdt;
+            const under = world.getBlock(bx, Math.floor(ny - 0.02), bz);
+            if (BLOCKS[under]?.solid) {
+              e.y = Math.floor(ny - 0.02) + 1.0;
+              e.vy = 0;
+              const isIce = under === B.ICE || under === B.FROSTED_ICE;
+              const damp = Math.exp(-(isIce ? 0.5 : 8.0) * mdt);
+              e.vx = (e.vx || 0) * damp;
+              e.vz = (e.vz || 0) * damp;
+            } else {
+              e.y = ny;
+            }
+          }
+          const nx = e.x + (e.vx || 0) * mdt;
+          const nz = e.z + (e.vz || 0) * mdt;
+          if (!BLOCKS[world.getBlock(Math.floor(nx), Math.floor(e.y + 0.25), Math.floor(e.z))]?.solid) e.x = nx;
+          else e.vx = 0;
+          if (!BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.25), Math.floor(nz))]?.solid) e.z = nz;
+          else e.vz = 0;
+          e.renderX = e.x;
+          e.renderY = e.y;
+          e.renderZ = e.z;
+          e.renderYaw = e.yaw;
+          e.visualY = e.y;
+          continue;
+        }
+
         if (e.rider) continue;
         if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
         if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
@@ -22102,7 +22530,7 @@ class Renderer {
       weather = null, lightningBolts = null,
       swingProg, walkBob, targetHit, breakProgress, thirdPerson, cameraMode, hideHand,
       armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
-      crouchOffset = 0, crouching = false, ridingHorse = null,
+      crouchOffset = 0, crouching = false, ridingHorse = null, cameraRoll = 0,
     } = state;
     const camMode = cameraMode != null ? cameraMode : (thirdPerson ? 1 : 0);
     const isThirdPerson = camMode !== 0;
@@ -22147,7 +22575,14 @@ class Renderer {
 
     const aspect = this.width / this.height;
     const proj = M4.perspective(this._mProj, (fov * Math.PI) / 180, aspect, 0.1, 360.0);
-    const view = M4.lookAt(this._mView, camPos, lookTarget, [0, 1, 0]);
+    let camUp = [0, 1, 0];
+    if (Math.abs(cameraRoll) > 0.001) {
+      const rx = -forward[2], rz = forward[0];
+      const rlen = Math.hypot(rx, rz) || 1;
+      const cr = Math.cos(cameraRoll), sr = Math.sin(cameraRoll);
+      camUp = [(rx / rlen) * sr, cr, (rz / rlen) * sr];
+    }
+    const view = M4.lookAt(this._mView, camPos, lookTarget, camUp);
     const viewProj = M4.multiply(this._mViewProj, proj, view);
     const invViewProj = M4.invert(this._mInvVP, viewProj);
     this.lastInvViewProj = invViewProj;
@@ -22348,13 +22783,18 @@ class Renderer {
       shearsSnipTimer,
     };
 
-    // 2C. Living Wildlife, Villagers, Illagers, Guardians, Drowned, Projectiles, Bobber, TNT, Lightning, XP Orbs, 3D Avatar & Particles
+    // 2C. Living Wildlife, Villagers, Illagers, Guardians, Drowned, Boats, Projectiles, Bobber, TNT, Lightning, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
       viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
       world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible,
       offhandItem, shieldBlocking, crossbowLoaded, crouchOffset, crouching, ridingHorse,
       bowDrawing, bowCharge, bowHand, extraFx
     );
+
+    // 2C-2. Real Textured 3D Dropped Blocks & Sculpted 3D Dropped Items (ZERO blank white cubes!)
+    if (world?.droppedItems?.length) {
+      this._renderDroppedItems(world, this._mProj, this._mView, viewProj, sky, time, camPos, fogStart, fogEnd);
+    }
 
     // 2D. 3D Volumetric-Look Drifting Clouds
     gl.enable(gl.BLEND);
@@ -22704,38 +23144,11 @@ class Renderer {
       }
     }
 
-    // Physical 3D Collectable Dropped Items (Spinning, bobbing miniature 3D models matching exact color & metadata!) + Soft Death Beacon
-    if (world?.droppedItems?.length) {
-      for (let di = 0; di < world.droppedItems.length; di++) {
-        const d = world.droppedItems[di];
-        if (!d?.item) continue;
-        const def = getDef(d.item.id);
-        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.085;
-        const spin = time * 1.9 + di * 0.7;
-        const isEnch = isItemEnchanted(d.item) || d.item.id === ITEM.ENCHANTED_BOOK;
-        const isRare = Boolean(isEnch || (def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8 || def.special === 'totem')));
-        if (isBedItem(d.item.id) || isBedBlock(d.item.id)) {
-          // Miniature 3D colored bed drop matching exact BED_COLORS source of truth!
-          const bc = getBedColorByItemId(d.item.id);
-          pushBox(verts, d.x, d.y + 0.18 + bob, d.z, 0.24, 0.07, 0.40, spin, [0.56, 0.38, 0.20]);
-          pushBox(verts, d.x, d.y + 0.23 + bob, d.z, 0.23, 0.07, 0.28, spin, bc.rgb);
-          pushBox(verts, d.x, d.y + 0.25 + bob, d.z, 0.18, 0.06, 0.10, spin, [0.96, 0.96, 0.95]);
-        } else {
-          const col = def?.isBlock ? this._blockApproxColor(d.item.id) : hexToRgb(def?.color || '#ffd954');
-          const sy = def?.isBlock ? 0.26 : 0.20;
-          const sz = def?.isBlock ? 0.26 : 0.09;
-          pushBox(verts, d.x, d.y + 0.24 + bob, d.z, 0.26, sy, sz, spin, col);
-          if (isRare) {
-            const gCol = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : [1.0, 0.88, 0.42];
-            pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, 0.15, 0.15, 0.12, -spin, gCol);
-          }
-        }
-      }
-      if (world.deathPoint) {
-        const dp = world.deathPoint;
-        const pulse = 0.07 + 0.03 * Math.sin(time * 4.0);
-        pushBox(emVerts, dp.x + 0.5, dp.y + 8.0, dp.z + 0.5, pulse, 16.0, pulse, time * 0.8, [1.0, 0.36, 0.28]);
-      }
+    // Soft Death Recovery Beacon (Real per-face textured 3D blocks & sculpted 3D items are drawn in _renderDroppedItems right after!)
+    if (world?.droppedItems?.length && world.deathPoint) {
+      const dp = world.deathPoint;
+      const pulse = 0.07 + 0.03 * Math.sin(time * 4.0);
+      pushBox(emVerts, dp.x + 0.5, dp.y + 8.0, dp.z + 0.5, pulse, 16.0, pulse, time * 0.8, [1.0, 0.36, 0.28]);
     }
 
     // Living Wildlife, 13-Profession Villagers, Illagers, Guardians, Drowned & Hostile Mobs!
@@ -23503,6 +23916,70 @@ class Renderer {
           part(verts, 0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
           part(verts, -0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
         }
+      } else if (e.kind === 'boat') {
+        // Sculpted 3D Wooden Boat with planked hull, prow/stern gunwales, benches, optional Chest & dual animated oars!
+        const bob = Math.sin(time * 2.4 + ex * 0.5 + ez * 0.5) * 0.024;
+        const wob = (e.wobbleTimer || 0) > 0 ? Math.sin(e.wobbleTimer * 44) * 0.12 : 0;
+        const plankLight = tint([0.74, 0.54, 0.30]);
+        const plankMid = tint([0.62, 0.43, 0.22]);
+        const plankDark = tint([0.46, 0.30, 0.14]);
+        const trimWood = tint([0.36, 0.23, 0.10]);
+        const ironLock = tint([0.32, 0.35, 0.40]);
+        const goldLatch = tint([0.92, 0.76, 0.24]);
+        const bPart = (right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
+          part(verts, right, up + bob, fwd, sx, sy, sz, col, yawOff + wob);
+        };
+        // Planked flat bottom hull + subtle keel strips
+        bPart(0, 0.05, 0, 1.12, 0.10, 1.56, plankMid);
+        bPart(0, 0.105, 0, 0.94, 0.03, 1.40, plankDark);
+        // Port & Starboard sloped side walls + upper gunwale rail
+        bPart(-0.58, 0.26, 0, 0.11, 0.40, 1.58, plankMid);
+        bPart(0.58, 0.26, 0, 0.11, 0.40, 1.58, plankMid);
+        bPart(-0.60, 0.48, 0, 0.14, 0.06, 1.62, trimWood);
+        bPart(0.60, 0.48, 0, 0.14, 0.06, 1.62, trimWood);
+        // Stern (back) & tapered Prow (front) boards
+        bPart(0, 0.26, -0.78, 1.16, 0.40, 0.12, plankDark);
+        bPart(0, 0.48, -0.79, 1.22, 0.06, 0.14, trimWood);
+        bPart(0, 0.26, 0.78, 1.04, 0.40, 0.14, plankDark);
+        bPart(0, 0.30, 0.90, 0.68, 0.34, 0.14, plankMid);
+        bPart(0, 0.48, 0.84, 0.92, 0.06, 0.16, trimWood);
+        // Interior rowing thwarts / wooden benches (front & rear)
+        bPart(0, 0.24, 0.18, 1.06, 0.06, 0.26, plankLight);
+        bPart(0, 0.24, -0.40, 1.06, 0.06, 0.26, plankLight);
+        // Iron oarlocks on port & starboard gunwales
+        bPart(-0.62, 0.52, 0.06, 0.07, 0.07, 0.08, ironLock);
+        bPart(0.62, 0.52, 0.06, 0.07, 0.07, 0.08, ironLock);
+        // Dual Sculpted 3D Wooden Oars (seamlessly anchored at iron oarlocks & sweeping smoothly as player rows!)
+        const oarSwL = Math.sin(e.oarPhaseL || 0);
+        const oarSwR = Math.sin(e.oarPhaseR || 0);
+        const oarDipL = Math.cos(e.oarPhaseL || 0) * 0.08;
+        const oarDipR = Math.cos(e.oarPhaseR || 0) * 0.08;
+        const drawOar = (side, sw, dip) => {
+          // Oarlock pivot on port (-1) or starboard (+1) gunwale
+          const pivR = side * 0.60, pivF = 0.06, pivU = 0.50;
+          const ang = side * (-0.38 - sw * 0.42);
+          // In pushBox local frame: yawOff = ang rotates local +X (right) to (cos(ang), -sin(ang)) in (right, fwd)!
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const placeAlong = (dist, uOff, sx, sy, sz, col) => {
+            const rr = pivR + side * dist * ca;
+            const ff = pivF - side * dist * sa;
+            bPart(rr, pivU + uOff, ff, sx, sy, sz, col, ang);
+          };
+          // Inner handle grip, main shaft, and seamless broad paddle blade connected directly at shaft end!
+          placeAlong(-0.14, 0.02, 0.28, 0.055, 0.055, trimWood);
+          placeAlong(0.32, -0.05 - dip * 0.4, 0.72, 0.06, 0.06, plankLight);
+          placeAlong(0.76, -0.11 - dip, 0.36, 0.045, 0.19, plankDark);
+        };
+        drawOar(-1, oarSwL, oarDipL);
+        drawOar(1, oarSwR, oarDipR);
+        // Optional 3D Storage Chest mounted in rear seat (Boat with Chest!)
+        if (e.hasChest) {
+          const chWood = tint([0.68, 0.46, 0.18]);
+          const chTrim = tint([0.38, 0.24, 0.09]);
+          bPart(0, 0.46, -0.42, 0.66, 0.52, 0.54, chWood);
+          bPart(0, 0.58, -0.42, 0.68, 0.05, 0.56, chTrim);
+          bPart(0, 0.54, -0.14, 0.12, 0.14, 0.06, goldLatch);
+        }
       } else {
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -23551,12 +24028,15 @@ class Renderer {
     }
 
     // Authentic Minecraft Third-Person Character Model (Back & Front modes!)
-    // Articulated walking limbs, true crouch/sneak shrink & lean, saddled horse riding pose, 3D Armor & Held Items!
+    // Articulated walking limbs, true crouch/sneak shrink & lean, saddled horse/boat riding pose, 3D Armor & Held Items!
     if (thirdPerson) {
       const isRiding = Boolean(ridingHorse);
+      const isBoat = ridingHorse?.kind === 'boat';
       const crouchFrac = isRiding ? 0 : Math.min(1, crouchOffset / 0.35);
       // Keep boots firmly planted on the ground while crouching (compensating for lowered eye height)!
-      const fy = isRiding ? (playerPos[1] - 1.62 - 0.42) : (playerPos[1] - (1.62 - crouchOffset));
+      const fy = isBoat
+        ? (playerPos[1] - 1.28)
+        : (isRiding ? (playerPos[1] - 1.62 - 0.42) : (playerPos[1] - (1.62 - crouchOffset)));
       const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
       const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
       const stride = isRiding ? 0 : Math.min(1.0, moveSpeed / 4.2);
@@ -24514,13 +24994,20 @@ class Renderer {
       parts.push({ pos: [0, -0.06, 0], scale: [0.31, 0.045, 0.08], col: [0.88, 0.72, 0.26], mat: MAT_GOLD });
       parts.push({ pos: [-0.15, -0.11, 0], scale: [0.032, 0.12, 0.048], col: [0.64, 0.68, 0.74], mat: MAT_IRON });
       parts.push({ pos: [0.15, -0.11, 0], scale: [0.032, 0.12, 0.048], col: [0.64, 0.68, 0.74], mat: MAT_IRON });
-    } else if (mt === 'boat') {
+    } else if (mt === 'boat' || mt === 'boat_chest') {
       parts.push({ pos: [0, -0.06, 0], scale: [0.28, 0.07, 0.44], col: [0.62, 0.42, 0.22], mat: MAT_WOOD });
       parts.push({ pos: [-0.14, 0.02, 0], scale: [0.05, 0.12, 0.44], col: [0.52, 0.34, 0.17], mat: MAT_WOOD });
       parts.push({ pos: [0.14, 0.02, 0], scale: [0.05, 0.12, 0.44], col: [0.52, 0.34, 0.17], mat: MAT_WOOD });
       parts.push({ pos: [0, 0.02, -0.20], scale: [0.26, 0.12, 0.06], col: [0.48, 0.31, 0.15], mat: MAT_WOOD });
       parts.push({ pos: [0, 0.02, 0.20], scale: [0.26, 0.12, 0.06], col: [0.48, 0.31, 0.15], mat: MAT_WOOD });
-      parts.push({ pos: [0, 0.01, 0.0], scale: [0.24, 0.03, 0.08], col: [0.58, 0.38, 0.20], mat: MAT_WOOD });
+      parts.push({ pos: [0, 0.01, 0.06], scale: [0.24, 0.03, 0.08], col: [0.58, 0.38, 0.20], mat: MAT_WOOD });
+      // Mini oars resting along sides
+      parts.push({ pos: [-0.18, 0.08, 0.02], scale: [0.03, 0.03, 0.32], col: [0.74, 0.54, 0.30], mat: MAT_WOOD });
+      parts.push({ pos: [0.18, 0.08, 0.02], scale: [0.03, 0.03, 0.32], col: [0.74, 0.54, 0.30], mat: MAT_WOOD });
+      if (mt === 'boat_chest') {
+        parts.push({ pos: [0, 0.08, -0.09], scale: [0.18, 0.15, 0.15], col: [0.68, 0.46, 0.18], mat: MAT_WOOD });
+        parts.push({ pos: [0, 0.10, -0.01], scale: [0.04, 0.04, 0.02], col: [0.92, 0.76, 0.24], mat: MAT_GOLD });
+      }
     } else if (mt === 'potion' && def) {
       // Sculpted Glass Bottle with Rich Glowing Colored Potion Liquid Core, Glass Neck, Lip Ring & Cork Stopper!
       const liq = hexToRgb(def.color);
@@ -24693,6 +25180,218 @@ class Renderer {
       parts.push({ pos: [0.02, 0.05, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45], mat: [0.0, 0.85, 0, 0.65] });
     }
     return { parts, glows };
+  }
+
+  _getDropBlockMesh(def) {
+    if (!def || !def.isBlock) return null;
+    if (this._dropMeshCache?.has(def.id)) return this._dropMeshCache.get(def.id);
+
+    const verts = [];
+    const addBox = (cx, cy, cz, hx, hy, hz, tTop, tBot, tSide, tFront) => {
+      const addFace = (pts, n, layer) => {
+        const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          verts.push(pts[k][0], pts[k][1], pts[k][2], n[0], n[1], n[2], uvs[k][0], uvs[k][1], layer);
+        }
+      };
+      const x0 = cx - hx, x1 = cx + hx;
+      const y0 = cy - hy, y1 = cy + hy;
+      const z0 = cz - hz, z1 = cz + hz;
+      addFace([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [0, 1, 0], tTop);
+      addFace([[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]], [0, -1, 0], tBot);
+      addFace([[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]], [1, 0, 0], tSide);
+      addFace([[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]], [-1, 0, 0], tSide);
+      addFace([[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]], [0, 0, 1], tFront);
+      addFace([[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]], [0, 0, -1], tSide);
+    };
+
+    const tTop = def.texTop ?? def.texSide ?? 0;
+    const tBot = def.texBottom ?? def.texTop ?? def.texSide ?? 0;
+    const tSide = def.texSide ?? def.texTop ?? 0;
+    const tFront = def.texFront ?? tSide;
+    const r = def.render;
+
+    if (r === RENDER.FENCE) {
+      // Miniature textured 3D Fence: 2 vertical posts + 2 horizontal bars (never a white cube!)
+      addBox(-0.11, 0.0, 0.0, 0.045, 0.16, 0.045, tTop, tBot, tSide, tSide);
+      addBox(0.11, 0.0, 0.0, 0.045, 0.16, 0.045, tTop, tBot, tSide, tSide);
+      addBox(0.0, 0.075, 0.0, 0.17, 0.032, 0.028, tTop, tBot, tSide, tSide);
+      addBox(0.0, -0.055, 0.0, 0.17, 0.032, 0.028, tTop, tBot, tSide, tSide);
+    } else if (r === RENDER.STAIR) {
+      // Miniature textured stepped 3D Staircase
+      addBox(0.0, -0.075, 0.0, 0.15, 0.075, 0.15, tTop, tBot, tSide, tSide);
+      addBox(0.0, 0.075, -0.075, 0.15, 0.075, 0.075, tTop, tBot, tSide, tSide);
+    } else if (r === RENDER.DOOR) {
+      // Miniature 2-panel textured Timber Door
+      addBox(0.0, 0.095, 0.0, 0.11, 0.095, 0.026, tSide, tSide, tSide, TEX.DOOR_TOP ?? tFront);
+      addBox(0.0, -0.095, 0.0, 0.11, 0.095, 0.026, tSide, tSide, tSide, TEX.DOOR ?? tSide);
+    } else if (r === RENDER.PAD || r === RENDER.RAIL || r === RENDER.REPEATER) {
+      addBox(0.0, -0.06, 0.0, 0.16, 0.032, 0.16, tTop, tBot, tSide, tFront);
+    } else if (r === RENDER.BUTTON) {
+      addBox(0.0, 0.0, 0.0, 0.11, 0.06, 0.08, tTop, tBot, tSide, tFront);
+    } else if (r === RENDER.ENCHANT_TABLE) {
+      addBox(0.0, -0.03, 0.0, 0.15, 0.115, 0.15, tTop, tBot, tSide, tFront);
+    } else if (r === RENDER.CROSS || r === RENDER.LADDER || r === RENDER.CHAIN || r === RENDER.REDSTONE_WIRE) {
+      // Double-sided textured upright voxel card (zero blank cube, alpha cutout preserved!)
+      const h = 0.16;
+      addBox(0.0, 0.0, 0.0, h, h, 0.016, tSide, tSide, tSide, tSide);
+    } else {
+      // Crisp per-face textured 3D miniature block (exact top, bottom, sides, front from albedoTex!)
+      const h = 0.148;
+      addBox(0.0, 0.0, 0.0, h, h, h, tTop, tBot, tSide, tFront);
+    }
+
+    const data = new Float32Array(verts);
+    const entry = { data, count: verts.length / 9 };
+    this._dropMeshCache?.set(def.id, entry);
+    return entry;
+  }
+
+  _renderDroppedItems(world, proj, view, viewProj, sky, time, camPos, fogStart, fogEnd) {
+    const drops = world?.droppedItems;
+    if (!drops || !drops.length) return;
+    const gl = this.gl;
+
+    const texturedDrops = [];
+    const sculptedDrops = [];
+
+    for (let di = 0; di < drops.length; di++) {
+      const d = drops[di];
+      if (!d?.item) continue;
+      // Cull distant drops cleanly
+      const distSq = (d.x - camPos[0]) ** 2 + (d.y - camPos[1]) ** 2 + (d.z - camPos[2]) ** 2;
+      if (distSq > 72 * 72) continue;
+
+      const def = getDef(d.item.id);
+      if (!def) continue;
+      const spec = getViewmodelSpec(d.item.id);
+      const useTexturedBlock = Boolean(
+        def.isBlock &&
+        spec.meshType === 'block' &&
+        !isBedBlock(d.item.id) &&
+        !isAnvilBlock(d.item.id) &&
+        !isTorchBlock(d.item.id) &&
+        d.item.id !== B.LANTERN &&
+        d.item.id !== B.REDSTONE_TORCH &&
+        d.item.id !== B.REDSTONE_TORCH_OFF
+      );
+      if (useTexturedBlock) texturedDrops.push({ d, def, di });
+      else sculptedDrops.push({ d, def, spec, di });
+    }
+
+    const amb = 0.38 + 0.44 * sky.dayFactor;
+
+    // Pass A: Real Per-Face Textured 3D Dropped Blocks (Birch Log, Oak Fence, Planks, Ores, Cobble, etc.)
+    if (texturedDrops.length > 0) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.albedoTex);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pbrTex);
+
+      gl.useProgram(this.progViewmodel.program);
+      const vu = this.progViewmodel.u;
+      gl.uniformMatrix4fv(vu.uProj, false, proj);
+      gl.uniform1i(vu.uAlbedoTex, 0);
+      gl.uniform1i(vu.uPbrTex, 2);
+      // Transform world sun direction into camera view space so shading matches terrain sunlight!
+      const lx = view[0] * sky.sunDir[0] + view[4] * sky.sunDir[1] + view[8] * sky.sunDir[2];
+      const ly = view[1] * sky.sunDir[0] + view[5] * sky.sunDir[1] + view[9] * sky.sunDir[2];
+      const lz = view[2] * sky.sunDir[0] + view[6] * sky.sunDir[1] + view[10] * sky.sunDir[2];
+      if (vu.uLightDir) gl.uniform3fv(vu.uLightDir, [lx, ly, lz]);
+      gl.uniform3fv(vu.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
+      gl.uniform3fv(vu.uAmbient, [amb, amb, amb * 1.05]);
+
+      gl.bindVertexArray(this.dropVao);
+      let lastUploadedId = -1;
+      for (let i = 0; i < texturedDrops.length; i++) {
+        const { d, def, di } = texturedDrops[i];
+        const mesh = this._getDropBlockMesh(def);
+        if (!mesh || mesh.count <= 0) continue;
+        if (lastUploadedId !== def.id) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.dropVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, mesh.data, gl.DYNAMIC_DRAW);
+          lastUploadedId = def.id;
+        }
+        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.08;
+        const spin = time * 1.9 + di * 0.7;
+        let wm = M4.identity(M4.create());
+        wm = M4.translate(wm, wm, d.x, d.y + 0.25 + bob, d.z);
+        wm = M4.rotateY(wm, wm, spin);
+        const mv = M4.multiply(M4.create(), view, wm);
+        gl.uniformMatrix4fv(vu.uModel, false, mv);
+        gl.uniform3fv(vu.uTint, (def.tintGrass || def.tintFoliage) ? [0.48, 0.76, 0.34] : [1.0, 1.0, 1.0]);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+      gl.bindVertexArray(null);
+      gl.enable(gl.CULL_FACE);
+    }
+
+    // Pass B: Sculpted Multi-Part 3D Dropped Items (Swords, Tools, Ingots, Coal, Food, Iron Shears, Boat, Totem, Beds, Anvil, Torches!)
+    if (sculptedDrops.length > 0) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.useProgram(this.progSolid.program);
+      const su = this.progSolid.u;
+      gl.uniformMatrix4fv(su.uViewProj, false, viewProj);
+      gl.uniform3fv(su.uSunDir, sky.sunDir);
+      const sScale = Math.min(0.85, 0.34 + sky.sunIntensity * 0.38);
+      gl.uniform3fv(su.uSunColor, [sky.sunColor[0] * sScale, sky.sunColor[1] * sScale, sky.sunColor[2] * sScale]);
+      gl.uniform3fv(su.uAmbient, [amb * 0.72, amb * 0.72, amb * 0.76]);
+      gl.uniform3fv(su.uSkyHorizon, sky.skyHorizon);
+      gl.uniform3fv(su.uCamPos, camPos);
+      gl.uniform1f(su.uFogStart, fogStart);
+      gl.uniform1f(su.uFogEnd, fogEnd);
+      gl.uniform1f(su.uRimPower, 0.14);
+      gl.uniform1f(su.uAlpha, 1.0);
+      if (su.uNightVision) gl.uniform1f(su.uNightVision, 0.0);
+      if (su.uTime) gl.uniform1f(su.uTime, time);
+      gl.bindVertexArray(this.cubeVao);
+
+      for (let i = 0; i < sculptedDrops.length; i++) {
+        const { d, def, spec, di } = sculptedDrops[i];
+        const built = this._buildViewmodelParts(d.item, spec, { time, crossbowLoaded: Boolean(d.item.charged) });
+        if (!built?.parts?.length) continue;
+
+        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.08;
+        const spin = time * 1.9 + di * 0.7;
+        const isEnch = isItemEnchanted(d.item) || d.item.id === ITEM.ENCHANTED_BOOK;
+        const glintRgb = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : [0.75, 0.52, 0.99];
+        if (su.uGlintColor) gl.uniform3fv(su.uGlintColor, glintRgb);
+        if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, isEnch ? 0.85 : 0.0);
+
+        const dropScale = (spec.meshType === 'bed' || spec.meshType === 'anvil' || spec.meshType === 'boat') ? 0.62
+          : (spec.category === 'TOOL' || spec.category === 'SHIELD') ? 0.52 : 0.78;
+        let baseMat = M4.identity(M4.create());
+        baseMat = M4.translate(baseMat, baseMat, d.x, d.y + 0.27 + bob, d.z);
+        baseMat = M4.rotateY(baseMat, baseMat, spin);
+        baseMat = M4.scale(baseMat, baseMat, dropScale, dropScale, dropScale);
+
+        for (let pi = 0; pi < built.parts.length; pi++) {
+          const part = built.parts[pi];
+          let m = M4.translate(M4.create(), baseMat, part.pos[0], part.pos[1], part.pos[2]);
+          if (part.rotZ) m = M4.rotateZ(m, m, part.rotZ);
+          if (part.rotY) m = M4.rotateY(m, m, part.rotY);
+          if (part.rotX) m = M4.rotateX(m, m, part.rotX);
+          m = M4.scale(m, m, Math.abs(part.scale[0]), Math.abs(part.scale[1]), Math.abs(part.scale[2]));
+          gl.uniformMatrix4fv(su.uModel, false, m);
+          gl.uniform1f(su.uEmissive, part.em || 0.0);
+          if (su.uBaseColor) gl.uniform3fv(su.uBaseColor, part.col);
+          if (su.uMatParams) gl.uniform4fv(su.uMatParams, part.mat || [0.15, 0.65, 0, 0.85]);
+          gl.drawArrays(gl.TRIANGLES, 0, 36);
+        }
+      }
+
+      if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, 0.0);
+      if (su.uBaseColor) gl.uniform3fv(su.uBaseColor, [1.0, 1.0, 1.0]);
+      if (su.uMatParams) gl.uniform4fv(su.uMatParams, [0.0, 0.85, 0.0, 0.0]);
+      gl.bindVertexArray(null);
+    }
   }
 
   _renderViewmodel(
@@ -25115,6 +25814,7 @@ const RECIPES = [
   { name: 'Green Bed',  category: 'essentials', gridSize: 3, pattern: [[B.WOOL_GREEN,  B.WOOL_GREEN,  B.WOOL_GREEN],  [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BED_GREEN,  count: 1 } },
   { name: 'Black Bed',  category: 'essentials', gridSize: 3, pattern: [[B.WOOL_BLACK,  B.WOOL_BLACK,  B.WOOL_BLACK],  [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BED_BLACK,  count: 1 } },
   { name: 'Wooden Boat', category: 'tools', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: ITEM.BOAT, count: 1 } },
+  { name: 'Boat with Chest', category: 'tools', gridSize: 2, pattern: [[B.CHEST], [ITEM.BOAT]], out: { id: ITEM.BOAT_CHEST, count: 1 } },
   { name: 'Timber Door (2-Block)', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.DOOR_CLOSED, count: 2 } },
   { name: 'Oak Trapdoor', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.TRAPDOOR, count: 2 } },
   { name: 'Oak Stairs', category: 'building', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, null], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, null], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.OAK_STAIRS, count: 4 } },
@@ -26603,7 +27303,9 @@ class Player {
     this.crouching = false;
     this.crouchOffset = 0;
     this.ridingEntity = null;
-    this.boating = false;
+    this.sleeping = null;
+    this.cameraRoll = 0;
+    this._boatSplashTimer = 0;
     this._dismountCooldown = 0;
     this.cameraMode = 0; // 0 = 1st Person, 1 = 3rd Person (Back), 2 = 3rd Person (Front)
     this.thirdPerson = false;
@@ -26614,7 +27316,7 @@ class Player {
     this.absorption = 0;
     this.hunger = 20;
     this.maxHunger = 20;
-    this.saturation = 5.0;
+    this.saturation = 3.0;
     this.exhaustion = 0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
@@ -26728,42 +27430,260 @@ class Player {
   }
 
   getPlayerHeight() {
-    if (this.ridingEntity) return 2.25;
+    if (this.ridingEntity) return this.ridingEntity.kind === 'boat' ? 1.38 : 2.25;
     return this.crouching ? PLAYER_CROUCH_H : PLAYER_H;
   }
 
   getEyePos() {
+    if (this.sleeping) {
+      const s = this.sleeping;
+      const t = Math.min(1, s.timer / 0.45);
+      const ease = 1 - Math.pow(1 - t, 3);
+      return [
+        s.startEye[0] + (s.bedEye[0] - s.startEye[0]) * ease,
+        s.startEye[1] + (s.bedEye[1] - s.startEye[1]) * ease,
+        s.startEye[2] + (s.bedEye[2] - s.startEye[2]) * ease,
+      ];
+    }
     if (this.ridingEntity) {
+      if (this.ridingEntity.kind === 'boat') {
+        const b = this.ridingEntity;
+        return [b.x + Math.sin(b.yaw) * 0.14, b.y + 1.08, b.z + Math.cos(b.yaw) * 0.14];
+      }
       return [this.x, this.y + EYE_HEIGHT + 0.42, this.z];
     }
     return [this.x, this.y + EYE_HEIGHT - this.crouchOffset, this.z];
   }
 
+  startSleeping(bx, by, bz, onComplete) {
+    if (this.sleeping) return false;
+    if (this.ridingEntity) this.dismountHorse();
+    this.cancelEating();
+    this.bowDrawing = false;
+    this.crossbowDrawing = false;
+    this.tridentDrawing = false;
+    this.flying = false;
+    this.sprinting = false;
+    this.crouching = false;
+    this.crouchOffset = 0;
+    this.vx = this.vy = this.vz = 0;
+
+    // Locate linked BED_HEAD & BED_FOOT so camera rests on the pillow looking toward the foot!
+    const id = this.world.getBlock(bx, by, bz);
+    const meta = this.world.getMeta(bx, by, bz);
+    const facing = meta & 3;
+    const [dx, dz] = BED_DIRS[facing] || [0, -1];
+    let headX = bx, headZ = bz, footX = bx, footZ = bz;
+    if (id === B.BED_FOOT) {
+      footX = bx; footZ = bz;
+      headX = bx + dx; headZ = bz + dz;
+    } else {
+      headX = bx; headZ = bz;
+      footX = bx - dx; footZ = bz - dz;
+    }
+
+    // Look from pillow toward the foot of the bed with cozy wide-angle lying perspective!
+    const lookDx = footX - headX;
+    const lookDz = footZ - headZ;
+    const targetYaw = Math.atan2(lookDx, lookDz) + 0.14;
+    const startEye = this.getEyePos();
+    const bedEye = [headX + 0.5, by + 0.72, headZ + 0.5];
+
+    // Precompute a safe open standing tile adjacent to the bed for waking up cleanly
+    let wakePos = [this.x, this.y, this.z];
+    const candidates = [
+      [headX - dz, headZ + dx], [headX + dz, headZ - dx],
+      [footX - dz, footZ + dx], [footX + dz, footZ - dx],
+      [footX - dx, footZ - dz], [headX + dx, headZ + dz],
+    ];
+    for (const [cx, cz] of candidates) {
+      const floor = this.world.getBlock(cx, by - 1, cz);
+      if (isSolidBlock(floor) && !this._collidesAt(cx + 0.5, by + 0.02, cz + 0.5, PLAYER_H)) {
+        wakePos = [cx + 0.5, by + 0.02, cz + 0.5];
+        break;
+      }
+    }
+
+    this.sleeping = {
+      bx, by, bz,
+      headX, headZ, footX, footZ,
+      timer: 0,
+      duration: 2.75,
+      startEye,
+      bedEye,
+      startYaw: this.yaw,
+      startPitch: this.pitch,
+      targetYaw,
+      targetPitch: 0.14,
+      wakePos,
+      onComplete,
+    };
+    return true;
+  }
+
+  wakeUp(completed = false, onToast = null) {
+    if (!this.sleeping) return false;
+    const s = this.sleeping;
+    this.sleeping = null;
+    this.cameraRoll = 0;
+    this.fovOffset = 0;
+    this.x = s.wakePos[0];
+    this.y = s.wakePos[1];
+    this.z = s.wakePos[2];
+    this.vx = this.vy = this.vz = 0;
+    this.fallStartY = this.y;
+    this.pitch = 0;
+    this._dismountCooldown = 0.25;
+    if (completed) {
+      this.health = Math.min(this.maxHealth, this.health + 4);
+      if (onToast) onToast('Good morning! Respawn point set.');
+    } else if (onToast) {
+      onToast('Left bed.');
+    }
+    return true;
+  }
+
+  placeBoat(hasChest = false, onToast = null) {
+    if (!this.renderer) return false;
+    const fHit = this.raycast(this.getBlockReach(), true);
+    if (!fHit) {
+      if (onToast) onToast('Aim at Water, Ice, or ground to place your Boat!');
+      return false;
+    }
+    let sx, sy, sz;
+    if (fHit.id === B.WATER) {
+      let waterTop = fHit.y;
+      while (waterTop < CHUNK_HEIGHT - 2 && this.world.getBlock(fHit.x, waterTop + 1, fHit.z) === B.WATER) waterTop++;
+      sx = fHit.x + 0.5;
+      sy = waterTop + 0.84;
+      sz = fHit.z + 0.5;
+    } else {
+      sx = fHit.x + fHit.nx + 0.5;
+      sy = fHit.y + fHit.ny + 0.04;
+      sz = fHit.z + fHit.nz + 0.5;
+      if (isSolidBlock(this.world.getBlock(Math.floor(sx), Math.floor(sy), Math.floor(sz)))) {
+        if (onToast) onToast('Not enough space to place Boat here!');
+        return false;
+      }
+    }
+
+    let chestKey = null;
+    if (hasChest) {
+      chestKey = `boat_chest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      this.world.chests.set(chestKey, new Array(27).fill(null));
+    }
+    const boat = this.renderer._makeMob('boat', sx, sy, sz, {
+      yaw: this.yaw,
+      hasChest,
+      chestKey,
+    });
+    this.renderer.entities.push(boat);
+    if (!this.creative) this.inv.consumeHeld(1);
+    this.triggerSwing();
+    this.audio?.playPlace?.(fHit.id === B.WATER ? MAT.WATER : MAT.WOOD);
+    if (fHit.id === B.WATER) {
+      this.renderer.spawnHitParticles(sx, sy + 0.05, sz, [0.55, 0.84, 1.0], 10);
+    }
+    if (this.onInventoryChanged) this.onInventoryChanged();
+    if (onToast) onToast(`Placed ${hasChest ? 'Boat with Chest' : 'Wooden Boat'}! Right-click to board.`);
+    return boat;
+  }
+
+  boardBoat(boat, onToast = null) {
+    if (!boat || boat.kind !== 'boat' || boat.hp <= 0 || this.ridingEntity) return false;
+    this.ridingEntity = boat;
+    boat.rider = this;
+    this.x = boat.x;
+    this.y = boat.y;
+    this.z = boat.z;
+    this.vx = boat.vx || 0;
+    this.vz = boat.vz || 0;
+    this.vy = 0;
+    this.flying = false;
+    this.sprinting = false;
+    this.crouching = false;
+    this.crouchOffset = 0;
+    this.fallStartY = boat.y;
+    this._dismountCooldown = 0.35;
+    this.audio?.playPlace?.(MAT.WOOD);
+    if (onToast) onToast(`Boarded ${boat.hasChest ? 'Boat with Chest' : 'Wooden Boat'}! W/A/S/D to row · Shift to dismount`);
+    return true;
+  }
+
   dismountHorse(onToast = null) {
     if (!this.ridingEntity) return false;
-    const horse = this.ridingEntity;
-    horse.rider = null;
+    const mount = this.ridingEntity;
+    const isBoat = mount.kind === 'boat';
+    mount.rider = null;
     this.ridingEntity = null;
     this._dismountCooldown = 0.35;
-    // Try placing player slightly to the side of the horse so they don't overlap
-    const sideOffsets = [
-      [Math.cos(this.yaw) * 1.15, -Math.sin(this.yaw) * 1.15],
-      [-Math.cos(this.yaw) * 1.15, Math.sin(this.yaw) * 1.15],
-      [0, 0],
-    ];
-    for (const [ox, oz] of sideOffsets) {
-      if (!this._collidesAt(horse.x + ox, horse.y + 0.05, horse.z + oz, PLAYER_H)) {
-        this.x = horse.x + ox;
-        this.y = horse.y + 0.05;
-        this.z = horse.z + oz;
-        break;
+
+    if (isBoat) {
+      // Smart dry-shore dismount: prefer nearest dry solid shore tile within ~2.4m before stepping beside boat!
+      let placed = false;
+      const bx0 = Math.floor(mount.x), by0 = Math.floor(mount.y), bz0 = Math.floor(mount.z);
+      let bestDist = Infinity;
+      let bestPos = null;
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (dx === 0 && dz === 0) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const tx = bx0 + dx, ty = by0 + dy, tz = bz0 + dz;
+            const floor = this.world.getBlock(tx, ty - 1, tz);
+            if (!isSolidBlock(floor)) continue;
+            if (this.world.getBlock(tx, ty, tz) === B.WATER) continue;
+            if (!this._collidesAt(tx + 0.5, ty + 0.04, tz + 0.5, PLAYER_H)) {
+              const d = Math.hypot((tx + 0.5) - mount.x, (tz + 0.5) - mount.z);
+              if (d < bestDist) {
+                bestDist = d;
+                bestPos = [tx + 0.5, ty + 0.04, tz + 0.5];
+              }
+            }
+          }
+        }
+      }
+      if (bestPos) {
+        this.x = bestPos[0];
+        this.y = bestPos[1];
+        this.z = bestPos[2];
+        placed = true;
+      }
+      if (!placed) {
+        const sideOffsets = [
+          [Math.cos(mount.yaw) * 1.15, -Math.sin(mount.yaw) * 1.15],
+          [-Math.cos(mount.yaw) * 1.15, Math.sin(mount.yaw) * 1.15],
+          [0, 0],
+        ];
+        for (const [ox, oz] of sideOffsets) {
+          if (!this._collidesAt(mount.x + ox, mount.y + 0.45, mount.z + oz, PLAYER_H)) {
+            this.x = mount.x + ox;
+            this.y = mount.y + 0.45;
+            this.z = mount.z + oz;
+            break;
+          }
+        }
+      }
+    } else {
+      // Try placing player slightly to the side of the horse so they don't overlap
+      const sideOffsets = [
+        [Math.cos(this.yaw) * 1.15, -Math.sin(this.yaw) * 1.15],
+        [-Math.cos(this.yaw) * 1.15, Math.sin(this.yaw) * 1.15],
+        [0, 0],
+      ];
+      for (const [ox, oz] of sideOffsets) {
+        if (!this._collidesAt(mount.x + ox, mount.y + 0.05, mount.z + oz, PLAYER_H)) {
+          this.x = mount.x + ox;
+          this.y = mount.y + 0.05;
+          this.z = mount.z + oz;
+          break;
+        }
       }
     }
     this.vx = 0;
     this.vz = 0;
     this.vy = 0;
     this.fallStartY = this.y;
-    if (onToast) onToast('Dismounted Horse');
+    if (onToast) onToast(isBoat ? 'Dismounted Boat' : 'Dismounted Horse');
     return true;
   }
 
@@ -27522,6 +28442,42 @@ class Player {
     const dmgScale = Math.max(0.1, BALANCE_CONFIG.weaponDamageMultiplier || 1.0);
     let dmg = tool ? getItemEffectiveDamage(tool) : (2 * dmgScale);
 
+    // Physical Wooden Boat breaking: 1 hit from tool/weapon (>4 DMG) or ~3-4 bare-hand hits -> drops 1× Boat + chest contents!
+    if (entity.kind === 'boat') {
+      const boatDmg = this.creative ? entity.hp : (dmg >= 4 ? entity.hp : Math.max(3.5, dmg));
+      entity.hp = Math.max(0, entity.hp - boatDmg);
+      entity.hurtTimer = 0.22;
+      entity.wobbleTimer = 0.28;
+      this.audio?.playHit?.(MAT.WOOD);
+      this.renderer?.spawnHitParticles?.(entity.x, entity.y + 0.35, entity.z, [0.66, 0.46, 0.24], 10);
+      if (entity.hp <= 0) {
+        if (this.ridingEntity === entity) this.dismountHorse();
+        if (entity.passenger) {
+          entity.passenger.inBoat = null;
+          entity.passenger = null;
+        }
+        const dropId = entity.hasChest ? ITEM.BOAT_CHEST : ITEM.BOAT;
+        if (!this.creative) {
+          this.world.spawnDroppedItem(entity.x, entity.y + 0.38, entity.z, { id: dropId, count: 1 }, { pickupDelay: 0.35 });
+        }
+        if (entity.hasChest && entity.chestKey) {
+          const slots = this.world.chests.get(entity.chestKey);
+          if (slots) {
+            for (const st of slots) {
+              if (st && st.count > 0) {
+                this.world.spawnDroppedItem(entity.x, entity.y + 0.45, entity.z, { ...st }, { pickupDelay: 0.38 });
+              }
+            }
+            this.world.chests.delete(entity.chestKey);
+          }
+        }
+        this.audio?.playBreak?.(MAT.WOOD);
+        const idx = this.renderer?.entities?.indexOf(entity);
+        if (idx >= 0) this.renderer.entities.splice(idx, 1);
+      }
+      return true;
+    }
+
     // Weapon-specific damage enchantments
     if (tool && (tool.toolType === 'sword' || tool.toolType === 'axe')) {
       const sharpLvl = getEnchantLevel(held, 'sharpness');
@@ -27551,6 +28507,7 @@ class Player {
     const slowSec = (baneLvl > 0 && ARTHROPOD_KINDS.has(entity.kind)) ? (1.0 + Math.random() * (0.5 * baneLvl)) : 0;
 
     this.audio?.playAttack?.();
+    if (!this.creative) this.exhaustion += 0.10;
     this._damageMob(entity, dmg, isCrit, entity.x - this.x, entity.z - this.z, lootingLvl, {
       knockBonus: knockLvl * 3.0,
       fireSeconds: fireAspectLvl > 0 ? fireAspectLvl * 4.0 : 0,
@@ -27921,6 +28878,7 @@ class Player {
       if (ent.kind === 'sheep' && heldDef?.toolType === 'shears') return true;
       if (ent.kind === 'cow' && heldDef?.special === 'bucket') return true;
       if (ent.kind === 'horse' && ent !== this.ridingEntity) return true;
+      if (ent.kind === 'boat' && ent !== this.ridingEntity) return true;
     }
     const hit = this.targetHit;
     if (hit && !this.crouching) {
@@ -29111,11 +30069,45 @@ class Player {
     const holdShift = Boolean(input.keys.ShiftLeft || input.keys.ShiftRight || input.shiftHeld);
     const wantCrouchRaw = !uiOpen && Boolean(holdShift || input.keys.KeyC || input.touchCrouch);
 
+    // Authentic Bed Sleeping Sequence: lowered pillow perspective, wide-angle FOV (+12°), cozy roll & smooth fade-to-dawn!
+    if (this.sleeping) {
+      const s = this.sleeping;
+      s.timer += clampedDt;
+      const tEase = Math.min(1, s.timer / 0.50);
+      const smooth = 1 - Math.pow(1 - tEase, 3);
+      // Shortest-angle yaw interpolation toward foot of bed
+      let dyaw = ((s.targetYaw - s.startYaw + Math.PI) % (Math.PI * 2));
+      if (dyaw < 0) dyaw += Math.PI * 2;
+      dyaw -= Math.PI;
+      this.yaw = s.startYaw + dyaw * smooth;
+      this.pitch = s.startPitch + (s.targetPitch - s.startPitch) * smooth;
+      this.cameraRoll += (0.11 - this.cameraRoll) * Math.min(1, clampedDt * 8);
+      this.fovOffset += (12.0 - this.fovOffset) * Math.min(1, clampedDt * 6);
+      this.vx = this.vy = this.vz = 0;
+      this.breakProgress = 0;
+      this.targetHit = null;
+      this.targetEntity = null;
+      if (wantCrouchRaw && s.timer > 0.25) {
+        this.wakeUp(false, this.onToast);
+        return;
+      }
+      if (s.timer >= s.duration) {
+        if (s.onComplete) s.onComplete();
+        this.wakeUp(true, this.onToast);
+      }
+      return;
+    }
+    if (Math.abs(this.cameraRoll) > 0.001) {
+      this.cameraRoll *= Math.exp(-12 * clampedDt);
+      if (Math.abs(this.cameraRoll) < 0.001) this.cameraRoll = 0;
+    }
+
     if (this.ridingEntity && wantCrouchRaw && this._dismountCooldown <= 0) {
       this.dismountHorse(this.onToast);
     }
 
     const mounted = Boolean(this.ridingEntity);
+    const inBoat = Boolean(this.ridingEntity && this.ridingEntity.kind === 'boat');
     let wantCrouch = !mounted && wantCrouchRaw;
     if (!mounted && !wantCrouch && this.crouching && !this.flying && this._collidesAt(this.x, this.y, this.z, PLAYER_H)) {
       wantCrouch = true;
@@ -29143,11 +30135,156 @@ class Player {
     const speedPotionBoost = this.hasEffect('speed') ? 1.42 : 1.0;
     const bowZoomFov = this.bowDrawing ? (-9.0 * Math.pow(Math.max(0, Math.min(1, this.bowCharge)), 0.85))
       : (this.crossbowDrawing ? (-4.5 * this.crossbowCharge) : 0.0);
-    const targetFovOff = (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0
-      : (this.riptideTimer > 0 ? 11.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0)))))
+    const boatSpeedMag = inBoat ? Math.hypot(this.vx, this.vz) : 0;
+    const targetFovOff = (inBoat ? Math.min(10.0, boatSpeedMag * 0.65)
+      : (mounted && (Math.abs(moveF) > 0.1 || Math.abs(moveR) > 0.1) ? 8.0
+      : (this.riptideTimer > 0 ? 11.0 : (this.sprinting ? 7.5 : (this.flying ? 4.0 : (this.crouching ? -2.0 : 0.0))))))
       + (this.hasEffect('speed') ? 5.5 : 0.0) + bowZoomFov;
     this.fovOffset += (targetFovOff - this.fovOffset) * Math.min(1, clampedDt * 10);
 
+    let attemptedCactusHit = null;
+    if (inBoat) {
+      // Authentic Minecraft Wooden Boat Rowing Physics:
+      // Keyboard W/S rows forward/backward, A/D steers boat yaw independently of free mouse look!
+      // Water = 8.0 b/s buoyant + current drift + wake particles; Ice/Frosted Ice = ~40 b/s; Land = ~2.0 b/s!
+      const boat = this.ridingEntity;
+      const turnRate = 2.35;
+      if (Math.abs(moveR) > 0.05) {
+        boat.yaw -= moveR * turnRate * clampedDt;
+      }
+      // Animate dual 3D oars smoothly matching real rowing strokes!
+      const rowRate = 7.5 * clampedDt;
+      if (moveF > 0.1) {
+        boat.oarPhaseL = (boat.oarPhaseL || 0) + rowRate;
+        boat.oarPhaseR = (boat.oarPhaseR || 0) + rowRate;
+      } else if (moveF < -0.1) {
+        boat.oarPhaseL = (boat.oarPhaseL || 0) - rowRate * 0.75;
+        boat.oarPhaseR = (boat.oarPhaseR || 0) - rowRate * 0.75;
+      } else if (moveR < -0.1) {
+        boat.oarPhaseR = (boat.oarPhaseR || 0) + rowRate; // Turning left strokes right oar
+      } else if (moveR > 0.1) {
+        boat.oarPhaseL = (boat.oarPhaseL || 0) + rowRate; // Turning right strokes left oar
+      }
+
+      const bfx = Math.sin(boat.yaw);
+      const bfz = Math.cos(boat.yaw);
+      const bx = Math.floor(boat.x);
+      const bz = Math.floor(boat.z);
+      const bAt = this.world.getBlock(bx, Math.floor(boat.y), bz);
+      const bBelow = this.world.getBlock(bx, Math.floor(boat.y - 0.14), bz);
+      const onWater = bAt === B.WATER || bBelow === B.WATER;
+      const onIce = !onWater && (bBelow === B.ICE || bBelow === B.FROSTED_ICE);
+
+      let maxSpd = onWater ? 8.0 : (onIce ? 40.0 : 2.0);
+      let accel = onWater ? 4.8 : (onIce ? 1.85 : 6.0);
+      let drag = onWater ? 2.4 : (onIce ? 0.42 : 7.5);
+      const thrust = moveF > 0.05 ? moveF : (moveF < -0.05 ? moveF * 0.45 : 0);
+
+      if (Math.abs(thrust) > 0.01) {
+        const targetVx = bfx * thrust * maxSpd;
+        const targetVz = bfz * thrust * maxSpd;
+        const a = Math.min(1, accel * clampedDt);
+        this.vx += (targetVx - this.vx) * a;
+        this.vz += (targetVz - this.vz) * a;
+      } else {
+        const damp = Math.exp(-drag * clampedDt);
+        this.vx *= damp;
+        this.vz *= damp;
+      }
+
+      if (onWater) {
+        let waterTop = Math.floor(boat.y);
+        if (bAt !== B.WATER) waterTop = Math.floor(boat.y - 0.14);
+        while (waterTop < CHUNK_HEIGHT - 2 && this.world.getBlock(bx, waterTop + 1, bz) === B.WATER) waterTop++;
+        const targetY = waterTop + 0.84;
+        boat.y += (targetY - boat.y) * Math.min(1, clampedDt * 14);
+        this.vy = 0;
+        this.onGround = false;
+        // Flowing water current push
+        if (typeof this.world.getWaterFlowVector === 'function') {
+          const fv = this.world.getWaterFlowVector(bx, waterTop, bz);
+          if (fv && (fv.x || fv.z)) {
+            this.vx += (fv.x || 0) * 1.4 * clampedDt;
+            this.vz += (fv.z || 0) * 1.4 * clampedDt;
+          }
+        }
+        // Wake foam spray & subtle rowing splash audio
+        const bSpd = Math.hypot(this.vx, this.vz);
+        if (bSpd > 0.8) {
+          this._boatSplashTimer -= clampedDt;
+          if (this._boatSplashTimer <= 0) {
+            this._boatSplashTimer = Math.max(0.18, 0.46 - bSpd * 0.03);
+            this.audio?.playStep?.(MAT.WATER);
+          }
+          if (Math.random() < clampedDt * 16) {
+            const brx = Math.cos(boat.yaw), brz = -Math.sin(boat.yaw);
+            const side = Math.random() < 0.5 ? -0.72 : 0.72;
+            this.renderer?.spawnHitParticles?.(
+              boat.x + brx * side - bfx * 0.55,
+              boat.y + 0.10,
+              boat.z + brz * side - bfz * 0.55,
+              [0.72, 0.90, 1.0],
+              2
+            );
+          }
+        }
+      } else {
+        // Gravity + smooth ground/ice landing with ZERO fall damage inside a boat!
+        this.vy = Math.max(-24, this.vy - 24 * clampedDt);
+        const nextY = boat.y + this.vy * clampedDt;
+        const underNext = this.world.getBlock(bx, Math.floor(nextY - 0.02), bz);
+        if (isSolidBlock(underNext)) {
+          boat.y = Math.floor(nextY - 0.02) + 1.0;
+          this.vy = 0;
+          this.onGround = true;
+        } else {
+          boat.y = nextY;
+          this.onGround = false;
+        }
+      }
+
+      // Horizontal boat collision with solid shore/walls (radius ~0.62)
+      const boatCanEnter = (tx, ty, tz) => {
+        const checkY = Math.floor(ty + 0.28);
+        for (const ox of [-0.55, 0.55]) {
+          for (const oz of [-0.55, 0.55]) {
+            const bId = this.world.getBlock(Math.floor(tx + ox), checkY, Math.floor(tz + oz));
+            if (isSolidBlock(bId)) return false;
+          }
+        }
+        return true;
+      };
+      const nbx = boat.x + this.vx * clampedDt;
+      if (boatCanEnter(nbx, boat.y, boat.z)) boat.x = nbx;
+      else this.vx = 0;
+      const nbz = boat.z + this.vz * clampedDt;
+      if (boatCanEnter(boat.x, boat.y, nbz)) boat.z = nbz;
+      else this.vz = 0;
+
+      // Break lily pads on boat contact (authentic Minecraft!)
+      const lpX = Math.floor(boat.x + bfx * 0.75);
+      const lpY = Math.floor(boat.y + 0.20);
+      const lpZ = Math.floor(boat.z + bfz * 0.75);
+      if (B.LILY_PAD && this.world.getBlock(lpX, lpY, lpZ) === B.LILY_PAD) {
+        this.world.setBlock(lpX, lpY, lpZ, B.AIR, true);
+        this.world.spawnDroppedItem(lpX + 0.5, lpY + 0.25, lpZ + 0.5, { id: B.LILY_PAD, count: 1 }, { pickupDelay: 0.35 });
+      }
+
+      // Sync player & boat state (ZERO fall damage!)
+      boat.vx = this.vx;
+      boat.vz = this.vz;
+      boat.renderX = boat.x;
+      boat.renderY = boat.y;
+      boat.renderZ = boat.z;
+      boat.renderYaw = boat.yaw;
+      boat.visualY = boat.y;
+      this.x = boat.x;
+      this.y = boat.y;
+      this.z = boat.z;
+      this.fallStartY = this.y;
+      this.inWater = false;
+      this.headUnderwater = false;
+    } else {
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
     let wishX = moveF * sinY - moveR * cosY;
@@ -29178,7 +30315,7 @@ class Player {
     const depthStriderLvl = this.inv.getMaxArmorEnchantLevel('depth_strider');
     const waterSpeedMult = depthStriderLvl > 0 ? Math.min(1.0, 0.62 + (0.38 * depthStriderLvl / 3)) : 0.62;
     const baseSpeed = (mounted ? 10.8 : (this.flying ? 12.0 : (this.sprinting ? 7.6 : (this.crouching ? 2.4 : 4.9)))) * speedPotionBoost;
-    let speed = this.inWater && !this.flying ? (this.boating ? 9.4 * speedPotionBoost : baseSpeed * waterSpeedMult) : baseSpeed;
+    let speed = this.inWater && !this.flying ? baseSpeed * waterSpeedMult : baseSpeed;
     if (!this.flying && inCobweb) speed *= 0.25;
     else if (!this.flying && onSoulSand) speed *= 0.66;
     if (!this.flying && this.descendingStairs) speed *= 0.56;
@@ -29215,7 +30352,7 @@ class Player {
       if (wantJump && this.onGround) {
         this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (!this.creative && !mounted) this.exhaustion += this.sprinting ? 0.20 : 0.05;
+        if (!this.creative && !mounted) this.exhaustion += this.sprinting ? 0.20 : 0.06;
       }
     }
 
@@ -29236,9 +30373,6 @@ class Player {
     if (this.cactusCooldown > 0) this.cactusCooldown = Math.max(0, this.cactusCooldown - clampedDt);
     if (this.campfireDmgTimer > 0) this.campfireDmgTimer = Math.max(0, this.campfireDmgTimer - clampedDt);
     if (this._plateCooldown > 0) this._plateCooldown = Math.max(0, this._plateCooldown - clampedDt);
-    if (this.boating && !this.inWater && this.onGround) this.boating = false;
-
-    let attemptedCactusHit = null;
 
     // Horizontal motion + safe-edge crouch + auto-step-up (Stairs, 0.5625 Beds & 0.4375 Campfires!)
     const nx = this.x + this.vx * clampedDt;
@@ -29405,7 +30539,7 @@ class Player {
       this.renderer?.spawnHitParticles?.(this.x, this.y + 0.08, this.z, [1.0, 0.22, 0.18], 2);
     }
 
-    if (this.ridingEntity) {
+    if (this.ridingEntity && this.ridingEntity.kind !== 'boat') {
       const h = this.ridingEntity;
       h.x = this.x; h.y = this.y; h.z = this.z;
       h.visualY = this.y;
@@ -29417,6 +30551,7 @@ class Player {
       h.moving = gSpeed > 0.25;
       if (gSpeed > 0.2) h.phase += clampedDt * Math.min(18, gSpeed * 1.45);
     }
+    } // end else (!inBoat)
 
     if (this.y < 1.1) { this.y = 2.0; this.vy = 0; this.onGround = true; }
 
@@ -29475,7 +30610,7 @@ class Player {
     this._activePlates = nextPlates;
 
     const horizSpeed = Math.hypot(this.vx, this.vz);
-    if ((this.onGround || this.inWater) && horizSpeed > 0.4) {
+    if (!inBoat && (this.onGround || this.inWater) && horizSpeed > 0.4) {
       this.walkBob += clampedDt * (this.sprinting ? 11.5 : 8.2) * (this.hasEffect('speed') ? 1.25 : 1.0);
       this.stepDist += horizSpeed * clampedDt;
       if (this.stepDist > (this.sprinting ? 2.5 : 2.1)) {
@@ -29552,9 +30687,12 @@ class Player {
       }
 
       // Authentic Hidden Saturation -> Hunger Drain -> Natural Regeneration (>= 18) -> Starvation (== 0)
-      const moveEx = this.sprinting && horizSpeed > 2.5 ? (horizSpeed * 0.10 * clampedDt)
-        : (this.inWater && horizSpeed > 0.4 ? (horizSpeed * 0.03 * clampedDt)
-        : (horizSpeed > 0.4 ? (horizSpeed * 0.014 * clampedDt) : (0.004 * clampedDt)));
+      // Rowing a Boat or riding a Horse consumes ZERO hunger/exhaustion!
+      const inVehicle = Boolean(this.ridingEntity);
+      const moveEx = inVehicle ? 0
+        : (this.sprinting && horizSpeed > 2.5 ? (horizSpeed * 0.09 * clampedDt)
+        : (this.inWater && horizSpeed > 0.4 ? (horizSpeed * 0.04 * clampedDt)
+        : (horizSpeed > 0.4 ? (horizSpeed * 0.018 * clampedDt) : (0.008 * clampedDt))));
       this.exhaustion += moveEx;
       if (this.exhaustion >= 4.0) {
         this.exhaustion -= 4.0;
@@ -29571,7 +30709,7 @@ class Player {
         if (this.regenTimer >= 3.5) {
           this.regenTimer = 0;
           this.health = Math.min(this.maxHealth, this.health + 1);
-          this.exhaustion += 1.5;
+          this.exhaustion += 2.0;
         }
       } else {
         this.regenTimer = 0;
@@ -29806,7 +30944,7 @@ class Player {
         const hasSilk = getEnchantLevel(held, 'silk_touch') > 0;
         const fortuneLvl = hasSilk ? 0 : getEnchantLevel(held, 'fortune');
         const isShears = tool && tool.toolType === 'shears';
-        this.exhaustion += 0.005;
+        this.exhaustion += 0.05;
 
         if (hit.id === B.GLASS) {
           if (hasSilk) spawnDrop(B.GLASS, 1);
@@ -30113,6 +31251,17 @@ class Player {
         return;
       }
     }
+    // Physical 3D Wooden Boat Boarding (or Sneak+RMB to open Boat with Chest!)
+    if (entityTarget && entityTarget.kind === 'boat' && entityTarget !== this.ridingEntity) {
+      if (entityTarget.hasChest && this.crouching && entityTarget.chestKey && onOpenChest) {
+        onOpenChest(entityTarget.chestKey);
+        return;
+      }
+      if (!this.ridingEntity && this._dismountCooldown <= 0) {
+        this.boardBoat(entityTarget, onToast);
+        return;
+      }
+    }
 
     const hit = this.targetHit;
 
@@ -30144,15 +31293,16 @@ class Player {
       }
       if (isBedBlock(hit.id)) {
         this.respawnPoint = { x: hit.x + 0.5, y: hit.y + 0.85, z: hit.z + 0.5 };
-        this.health = Math.min(this.maxHealth, this.health + 4);
         this.triggerSwing();
         this.audio?.playPlace?.(MAT.WOOD);
-        const slept = onSleepNight ? onSleepNight() : false;
-        if (onToast) {
-          onToast(slept
-            ? 'Slept soundly until dawn! Respawn point set.'
-            : 'Respawn point set at your Bed! (Sleep here at night to skip to dawn)');
+        const canSleep = onSleepNight ? onSleepNight('check') : false;
+        if (!canSleep) {
+          if (onToast) onToast('You can only sleep at night or during a thunderstorm (Respawn point set)');
+          return;
         }
+        this.startSleeping(hit.x, hit.y, hit.z, () => {
+          if (onSleepNight) onSleepNight('complete');
+        });
         return;
       }
       if (isDoorBlock(hit.id)) {
@@ -30377,12 +31527,9 @@ class Player {
       }
     }
 
-    // 2a. Quick-Equip Held Armor Piece, Launch Boat, OR Equip Off-Hand Shield
-    if (heldDef && heldDef.special === 'boat') {
-      this.boating = !this.boating;
-      this.triggerSwing();
-      this.audio?.playPlace?.(MAT.WOOD);
-      if (onToast) onToast(this.boating ? 'Wooden Boat launched! Swift travel across water enabled.' : 'Stowed Wooden Boat.');
+    // 2a. Place Real 3D Wooden Boat / Boat with Chest, Quick-Equip Armor, OR Equip Off-Hand Shield
+    if (heldDef && (heldDef.special === 'boat' || heldDef.special === 'boat_chest')) {
+      this.placeBoat(heldDef.special === 'boat_chest', onToast);
       return;
     }
     if (heldDef && heldDef.armorSlot) {
@@ -30830,7 +31977,7 @@ class Player {
       }
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
-      this.saturation = 5.0;
+      this.saturation = 3.0;
       this.exhaustion = 0;
       this.oxygen = this.maxOxygen;
 
@@ -31093,6 +32240,15 @@ class UIManager {
           <img id="totem-popup-img" alt="Totem of Undying" />
         </div>
 
+        <!-- BED SLEEPING WIDE-ANGLE FADE-TO-DAWN OVERLAY -->
+        <div id="sleep-overlay" class="hidden" aria-hidden="true">
+          <div class="sleep-vignette" id="sleep-vignette"></div>
+          <div class="sleep-leave-wrap">
+            <div class="sleep-status-text" id="sleep-status-text">Resting until dawn...</div>
+            <button id="btn-leave-bed" class="btn-secondary">Leave Bed (Esc / Shift)</button>
+          </div>
+        </div>
+
         <!-- ELDER GUARDIAN MINING FATIGUE III GHOSTLY OVERLAY -->
         <div id="elder-curse-overlay" class="hidden" aria-hidden="true">
           <div class="elder-ghost-face">
@@ -31303,6 +32459,21 @@ class UIManager {
       e.stopPropagation();
       this.openModal('dev');
     });
+
+    // Bind Bed Sleep Leave Button
+    this.elSleepOverlay = document.getElementById('sleep-overlay');
+    this.elSleepVignette = document.getElementById('sleep-vignette');
+    const btnLeaveBed = document.getElementById('btn-leave-bed');
+    if (this.elSleepOverlay) {
+      this.elSleepOverlay.addEventListener('mousedown', (e) => e.stopPropagation());
+      this.elSleepOverlay.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    }
+    if (btnLeaveBed) {
+      btnLeaveBed.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.game.player?.wakeUp?.(false, (msg) => this.showToast(msg));
+      });
+    }
 
     // Bind Mobile Multi-Touch Virtual Joystick & Action Buttons
     this._bindTouchControls();
@@ -31621,7 +32792,11 @@ class UIManager {
     const labelEl = document.getElementById('held-label');
     if (labelEl) {
       let statusBadges = '';
-      if (p?.ridingEntity) statusBadges += `<span class="held-badge">RIDING HORSE</span>`;
+      if (p?.ridingEntity) {
+        statusBadges += p.ridingEntity.kind === 'boat'
+          ? `<span class="held-badge">${p.ridingEntity.hasChest ? 'BOAT WITH CHEST' : 'ROWING BOAT'}</span>`
+          : `<span class="held-badge">RIDING HORSE</span>`;
+      }
       else if (p?.crouching && !p?.flying) statusBadges += `<span class="held-badge">CROUCH</span>`;
       if (p?.shieldBlocking) statusBadges += `<span class="held-badge">SHIELD UP</span>`;
       if (p?.fishingBobber) {
@@ -32002,8 +33177,8 @@ class UIManager {
       }
     }
 
-    // Live Mob Target Health Bar HUD (strictly aimed mob OR personally player-damaged mob within 5s & <=32 blocks)
-    const aimedMob = (p.targetEntity && p.targetEntity.hp > 0) ? p.targetEntity : null;
+    // Live Mob Target Health Bar HUD (strictly aimed mob OR personally player-damaged mob within 5s & <=32 blocks; excludes Boat vehicles)
+    const aimedMob = (p.targetEntity && p.targetEntity.hp > 0 && p.targetEntity.kind !== 'boat') ? p.targetEntity : null;
     const recentHitMob = (
       p.lastHitEntity && p.lastHitEntity.hp > 0 && (p.lastHitEntityTimer || 0) > 0 &&
       Math.hypot(p.lastHitEntity.x - p.x, p.lastHitEntity.z - p.z) <= 32
@@ -32061,6 +33236,12 @@ class UIManager {
         } else {
           promptHtml = `<span class="key-cap">${capUse}</span>Ride ${p.targetEntity.name}`;
         }
+      } else if (p.targetEntity && p.targetEntity.kind === 'boat') {
+        if (p.targetEntity.hasChest && p.crouching) {
+          promptHtml = `<span class="key-cap">${capUse}</span>Open Boat Chest`;
+        } else {
+          promptHtml = `<span class="key-cap">${capUse}</span>Board ${p.targetEntity.name}${p.targetEntity.hasChest ? ' · Shift+RMB Chest' : ''}`;
+        }
       } else if (p.targetEntity) {
         promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
       } else if (heldDef?.special === 'bucket') {
@@ -32069,8 +33250,8 @@ class UIManager {
         promptHtml = `<span class="key-cap">${capUse}</span>Pour Water (Direct on Lava = Obsidian · Sideways = Stone)`;
       } else if (heldDef?.special === 'lava_bucket') {
         promptHtml = `<span class="key-cap">${capUse}</span>Pour Lava (Direct on Water = Obsidian · Sideways = Stone)`;
-      } else if (heldDef?.special === 'boat') {
-        promptHtml = `<span class="key-cap">${capUse}</span>Toggle Wooden Boat (High-Speed Water Travel)`;
+      } else if (heldDef?.special === 'boat' || heldDef?.special === 'boat_chest') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Place ${heldDef.name} on Water, Ice, or Land`;
       } else if (heldDef?.special === 'scanner') {
         promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
       } else if (heldDef?.special === 'excavator' && hit) {
@@ -32107,9 +33288,31 @@ class UIManager {
       }
     }
 
-    if (!promptHtml && p.ridingEntity) {
-      promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
-    } else if (!promptHtml && heldDef?.toolType === 'bow') {
+    // Bed Sleeping Wide-Angle Fade-to-Dawn Vignette Overlay
+    if (this.elSleepOverlay) {
+      if (p.sleeping) {
+        const prog = Math.max(0, Math.min(1, p.sleeping.timer / Math.max(0.1, p.sleeping.duration)));
+        this.elSleepOverlay.classList.remove('hidden');
+        this.elSleepOverlay.setAttribute('aria-hidden', 'false');
+        const darkAlpha = Math.min(0.92, 0.22 + prog * 0.72);
+        const edgeAlpha = Math.min(0.96, 0.45 + prog * 0.52);
+        if (this.elSleepVignette) {
+          this.elSleepVignette.style.background = `radial-gradient(ellipse at center, rgba(16, 14, 24, ${darkAlpha.toFixed(3)}) 18%, rgba(6, 7, 14, ${edgeAlpha.toFixed(3)}) 100%)`;
+        }
+        promptHtml = '';
+      } else if (!this.elSleepOverlay.classList.contains('hidden')) {
+        this.elSleepOverlay.classList.add('hidden');
+        this.elSleepOverlay.setAttribute('aria-hidden', 'true');
+      }
+    }
+
+    if (!promptHtml && p.ridingEntity && !p.sleeping) {
+      if (p.ridingEntity.kind === 'boat') {
+        promptHtml = `<span class="key-cap">W/A/S/D</span>Row &amp; Steer Boat · <span class="key-cap">SHIFT</span>Dismount`;
+      } else {
+        promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
+      }
+    } else if (!promptHtml && !p.sleeping && heldDef?.toolType === 'bow') {
       promptHtml = `<span class="key-cap">Hold ${capUse}</span>Draw Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
     } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
       const isLoaded = Boolean(held?.charged || p.crossbowLoaded);
@@ -35455,7 +36658,8 @@ class AethercraftGame {
       crouchOffset: this.player.crouchOffset,
       crouching: this.player.crouching,
       ridingHorse: this.player.ridingEntity,
-      hideHand: this.ui.hudHidden,
+      cameraRoll: this.player.cameraRoll || 0,
+      hideHand: this.ui.hudHidden || Boolean(this.player.sleeping),
     });
   }
 
@@ -35576,14 +36780,22 @@ class AethercraftGame {
     return this.thirdPerson;
   }
 
-  _sleepUntilDawn() {
-    // Allow sleeping when dusk/night/early-dawn (timeOfDay > 0.70 or < 0.28)
-    if (this.timeOfDay > 0.70 || this.timeOfDay < 0.28) {
-      this.timeOfDay = 0.32;
-      this._onNewInGameDay();
-      return true;
+  _sleepUntilDawn(mode = 'complete') {
+    // Allow sleeping during dusk/night/early-dawn OR during a thunderstorm!
+    const w = this.world?.weather;
+    const isStorm = Boolean(w && (w.type === 'storm' || w.state === 'storm' || w.state === 'thunderstorm'));
+    const canSleep = this.timeOfDay > 0.70 || this.timeOfDay < 0.28 || isStorm;
+    if (mode === 'check') return canSleep;
+    if (!canSleep) return false;
+    this.timeOfDay = 0.32;
+    if (w) {
+      w.state = 'clear';
+      w.type = 'clear';
+      w.intensity = 0;
+      if (typeof w.timer === 'number') w.timer = 180;
     }
-    return false;
+    this._onNewInGameDay();
+    return true;
   }
 
   _onNewInGameDay() {
@@ -35972,6 +37184,10 @@ class AethercraftGame {
 
       // Modal shortcuts (guard against key-repeat bounce)
       if ((e.code === 'Escape' || k === 'escape') && !e.repeat) {
+        if (this.player?.sleeping) {
+          this.player.wakeUp(false, (msg) => this.ui.showToast(msg));
+          return;
+        }
         if (this.ui.activeModal) this.ui.closeModal();
         else this.ui.openModal('pause');
         return;
@@ -36323,7 +37539,7 @@ class AethercraftGame {
       (atStation) => this.ui.openBrewingModal(atStation),
       (villager) => this.ui.openTradeModal(villager),
       (key) => this.ui.openEnchantModal(true, key),
-      () => this._sleepUntilDawn(),
+      (mode) => this._sleepUntilDawn(mode),
       (key) => this.ui.openAnvilModal(key)
     );
     this.ui.refreshHotbar();

@@ -224,6 +224,15 @@ export class UIManager {
           <img id="totem-popup-img" alt="Totem of Undying" />
         </div>
 
+        <!-- BED SLEEPING WIDE-ANGLE FADE-TO-DAWN OVERLAY -->
+        <div id="sleep-overlay" class="hidden" aria-hidden="true">
+          <div class="sleep-vignette" id="sleep-vignette"></div>
+          <div class="sleep-leave-wrap">
+            <div class="sleep-status-text" id="sleep-status-text">Resting until dawn...</div>
+            <button id="btn-leave-bed" class="btn-secondary">Leave Bed (Esc / Shift)</button>
+          </div>
+        </div>
+
         <!-- ELDER GUARDIAN MINING FATIGUE III GHOSTLY OVERLAY -->
         <div id="elder-curse-overlay" class="hidden" aria-hidden="true">
           <div class="elder-ghost-face">
@@ -434,6 +443,21 @@ export class UIManager {
       e.stopPropagation();
       this.openModal('dev');
     });
+
+    // Bind Bed Sleep Leave Button
+    this.elSleepOverlay = document.getElementById('sleep-overlay');
+    this.elSleepVignette = document.getElementById('sleep-vignette');
+    const btnLeaveBed = document.getElementById('btn-leave-bed');
+    if (this.elSleepOverlay) {
+      this.elSleepOverlay.addEventListener('mousedown', (e) => e.stopPropagation());
+      this.elSleepOverlay.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    }
+    if (btnLeaveBed) {
+      btnLeaveBed.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.game.player?.wakeUp?.(false, (msg) => this.showToast(msg));
+      });
+    }
 
     // Bind Mobile Multi-Touch Virtual Joystick & Action Buttons
     this._bindTouchControls();
@@ -752,7 +776,11 @@ export class UIManager {
     const labelEl = document.getElementById('held-label');
     if (labelEl) {
       let statusBadges = '';
-      if (p?.ridingEntity) statusBadges += `<span class="held-badge">RIDING HORSE</span>`;
+      if (p?.ridingEntity) {
+        statusBadges += p.ridingEntity.kind === 'boat'
+          ? `<span class="held-badge">${p.ridingEntity.hasChest ? 'BOAT WITH CHEST' : 'ROWING BOAT'}</span>`
+          : `<span class="held-badge">RIDING HORSE</span>`;
+      }
       else if (p?.crouching && !p?.flying) statusBadges += `<span class="held-badge">CROUCH</span>`;
       if (p?.shieldBlocking) statusBadges += `<span class="held-badge">SHIELD UP</span>`;
       if (p?.fishingBobber) {
@@ -1133,8 +1161,8 @@ export class UIManager {
       }
     }
 
-    // Live Mob Target Health Bar HUD (strictly aimed mob OR personally player-damaged mob within 5s & <=32 blocks)
-    const aimedMob = (p.targetEntity && p.targetEntity.hp > 0) ? p.targetEntity : null;
+    // Live Mob Target Health Bar HUD (strictly aimed mob OR personally player-damaged mob within 5s & <=32 blocks; excludes Boat vehicles)
+    const aimedMob = (p.targetEntity && p.targetEntity.hp > 0 && p.targetEntity.kind !== 'boat') ? p.targetEntity : null;
     const recentHitMob = (
       p.lastHitEntity && p.lastHitEntity.hp > 0 && (p.lastHitEntityTimer || 0) > 0 &&
       Math.hypot(p.lastHitEntity.x - p.x, p.lastHitEntity.z - p.z) <= 32
@@ -1192,6 +1220,12 @@ export class UIManager {
         } else {
           promptHtml = `<span class="key-cap">${capUse}</span>Ride ${p.targetEntity.name}`;
         }
+      } else if (p.targetEntity && p.targetEntity.kind === 'boat') {
+        if (p.targetEntity.hasChest && p.crouching) {
+          promptHtml = `<span class="key-cap">${capUse}</span>Open Boat Chest`;
+        } else {
+          promptHtml = `<span class="key-cap">${capUse}</span>Board ${p.targetEntity.name}${p.targetEntity.hasChest ? ' · Shift+RMB Chest' : ''}`;
+        }
       } else if (p.targetEntity) {
         promptHtml = `<span class="key-cap">${capHit}</span>Strike ${p.targetEntity.name}`;
       } else if (heldDef?.special === 'bucket') {
@@ -1200,8 +1234,8 @@ export class UIManager {
         promptHtml = `<span class="key-cap">${capUse}</span>Pour Water (Direct on Lava = Obsidian · Sideways = Stone)`;
       } else if (heldDef?.special === 'lava_bucket') {
         promptHtml = `<span class="key-cap">${capUse}</span>Pour Lava (Direct on Water = Obsidian · Sideways = Stone)`;
-      } else if (heldDef?.special === 'boat') {
-        promptHtml = `<span class="key-cap">${capUse}</span>Toggle Wooden Boat (High-Speed Water Travel)`;
+      } else if (heldDef?.special === 'boat' || heldDef?.special === 'boat_chest') {
+        promptHtml = `<span class="key-cap">${capUse}</span>Place ${heldDef.name} on Water, Ice, or Land`;
       } else if (heldDef?.special === 'scanner') {
         promptHtml = `<span class="key-cap">${capUse}</span>Ping Ore Sonar (22m Radius)`;
       } else if (heldDef?.special === 'excavator' && hit) {
@@ -1238,9 +1272,31 @@ export class UIManager {
       }
     }
 
-    if (!promptHtml && p.ridingEntity) {
-      promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
-    } else if (!promptHtml && heldDef?.toolType === 'bow') {
+    // Bed Sleeping Wide-Angle Fade-to-Dawn Vignette Overlay
+    if (this.elSleepOverlay) {
+      if (p.sleeping) {
+        const prog = Math.max(0, Math.min(1, p.sleeping.timer / Math.max(0.1, p.sleeping.duration)));
+        this.elSleepOverlay.classList.remove('hidden');
+        this.elSleepOverlay.setAttribute('aria-hidden', 'false');
+        const darkAlpha = Math.min(0.92, 0.22 + prog * 0.72);
+        const edgeAlpha = Math.min(0.96, 0.45 + prog * 0.52);
+        if (this.elSleepVignette) {
+          this.elSleepVignette.style.background = `radial-gradient(ellipse at center, rgba(16, 14, 24, ${darkAlpha.toFixed(3)}) 18%, rgba(6, 7, 14, ${edgeAlpha.toFixed(3)}) 100%)`;
+        }
+        promptHtml = '';
+      } else if (!this.elSleepOverlay.classList.contains('hidden')) {
+        this.elSleepOverlay.classList.add('hidden');
+        this.elSleepOverlay.setAttribute('aria-hidden', 'true');
+      }
+    }
+
+    if (!promptHtml && p.ridingEntity && !p.sleeping) {
+      if (p.ridingEntity.kind === 'boat') {
+        promptHtml = `<span class="key-cap">W/A/S/D</span>Row &amp; Steer Boat · <span class="key-cap">SHIFT</span>Dismount`;
+      } else {
+        promptHtml = `<span class="key-cap">SHIFT</span>Dismount Saddled Horse · Space to Jump`;
+      }
+    } else if (!promptHtml && !p.sleeping && heldDef?.toolType === 'bow') {
       promptHtml = `<span class="key-cap">Hold ${capUse}</span>Draw Bow (Arrows: ${inv.countOf(ITEM.ARROW)})`;
     } else if (!promptHtml && heldDef?.toolType === 'crossbow') {
       const isLoaded = Boolean(held?.charged || p.crossbowLoaded);

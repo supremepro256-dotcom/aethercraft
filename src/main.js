@@ -739,7 +739,8 @@ export class AethercraftGame {
       crouchOffset: this.player.crouchOffset,
       crouching: this.player.crouching,
       ridingHorse: this.player.ridingEntity,
-      hideHand: this.ui.hudHidden,
+      cameraRoll: this.player.cameraRoll || 0,
+      hideHand: this.ui.hudHidden || Boolean(this.player.sleeping),
     });
   }
 
@@ -860,14 +861,22 @@ export class AethercraftGame {
     return this.thirdPerson;
   }
 
-  _sleepUntilDawn() {
-    // Allow sleeping when dusk/night/early-dawn (timeOfDay > 0.70 or < 0.28)
-    if (this.timeOfDay > 0.70 || this.timeOfDay < 0.28) {
-      this.timeOfDay = 0.32;
-      this._onNewInGameDay();
-      return true;
+  _sleepUntilDawn(mode = 'complete') {
+    // Allow sleeping during dusk/night/early-dawn OR during a thunderstorm!
+    const w = this.world?.weather;
+    const isStorm = Boolean(w && (w.type === 'storm' || w.state === 'storm' || w.state === 'thunderstorm'));
+    const canSleep = this.timeOfDay > 0.70 || this.timeOfDay < 0.28 || isStorm;
+    if (mode === 'check') return canSleep;
+    if (!canSleep) return false;
+    this.timeOfDay = 0.32;
+    if (w) {
+      w.state = 'clear';
+      w.type = 'clear';
+      w.intensity = 0;
+      if (typeof w.timer === 'number') w.timer = 180;
     }
-    return false;
+    this._onNewInGameDay();
+    return true;
   }
 
   _onNewInGameDay() {
@@ -1256,6 +1265,10 @@ export class AethercraftGame {
 
       // Modal shortcuts (guard against key-repeat bounce)
       if ((e.code === 'Escape' || k === 'escape') && !e.repeat) {
+        if (this.player?.sleeping) {
+          this.player.wakeUp(false, (msg) => this.ui.showToast(msg));
+          return;
+        }
         if (this.ui.activeModal) this.ui.closeModal();
         else this.ui.openModal('pause');
         return;
@@ -1607,7 +1620,7 @@ export class AethercraftGame {
       (atStation) => this.ui.openBrewingModal(atStation),
       (villager) => this.ui.openTradeModal(villager),
       (key) => this.ui.openEnchantModal(true, key),
-      () => this._sleepUntilDawn(),
+      (mode) => this._sleepUntilDawn(mode),
       (key) => this.ui.openAnvilModal(key)
     );
     this.ui.refreshHotbar();

@@ -199,69 +199,103 @@ function buildSingleVillagerOffers(rand, professionId) {
   const woolIds = [B.WOOL_WHITE, B.WOOL_RED, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN, B.WOOL_BLACK, B.WOOL_PINK];
   const bedItemIds = BED_COLORS.map((c) => c.itemId);
 
+  // Curated supplementary everyday village goods helper (appends 1–2 randomized useful trades without duplicating give/get pairs)
+  const addSupplements = (offers, tier, pool, count) => {
+    const picked = pickUniqueSubset(rand, pool, count);
+    const seen = new Set(offers.map((o) => `${o.tier}:${o.giveId}->${o.getId}`));
+    for (const o of picked) {
+      const k = `${tier}:${o.giveId}->${o.getId}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        offers.push(o);
+      }
+    }
+    return offers;
+  };
+
   switch (professionId) {
     case 'librarian': {
       const t1 = [
-        mkOffer(1, ITEM.PAPER, randRange(rand, 20, 26), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.PAPER, randRange(rand, 18, 24), ITEM.EMERALD, 1, 16, 2),
         rollBookOffer(1),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 7, 11), B.BOOKSHELF, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 6, 9), B.BOOKSHELF, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.LANTERN, randRange(rand, 1, 2), 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 4, 6), 12, 2),
       ];
-      const t2 = pickUniqueSubset(rand, [
+      const t2 = [
         mkOffer(2, ITEM.BOOK, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
         rollBookOffer(2),
-        mkOffer(2, ITEM.EMERALD, 1, B.LANTERN, randRange(rand, 1, 2), 12, 5),
-      ], 2);
+        mkOffer(2, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 16), 16, 5),
+      ];
       const t3 = [
         rollBookOffer(3),
-        mkOffer(3, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 4, 6), 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.COMPASS, 1, 12, 10),
       ];
       const t4 = [
         rollBookOffer(4),
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.COMPASS, 1, 12, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 5), B.BOOKSHELF, 2, 12, 15),
       ];
       const t5 = [
         rollBookOffer(5),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 16, 24), ITEM.XP_BOTTLE, randRange(rand, 2, 4), 6, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 12, 18), ITEM.XP_BOTTLE, randRange(rand, 2, 4), 6, 30),
       ];
-      return [...pickUniqueSubset(rand, t1, 2), ...t2, ...t3, ...t4, ...t5];
+      return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'armorer': {
-      const t1 = pickUniqueSubset(rand, [
-        mkOffer(1, ITEM.COAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
+      const armorNovice = pickUniqueSubset(rand, [
         mkOffer(1, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.IRON_HELMET, 1, 12, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 5, 7), ITEM.IRON_BOOTS, 1, 12, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 7, 10), ITEM.IRON_CHESTPLATE, 1, 12, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 6, 8), ITEM.IRON_LEGGINGS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.IRON_BOOTS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 6, 9), ITEM.IRON_CHESTPLATE, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.IRON_LEGGINGS, 1, 12, 2),
       ], 2);
+      const t1 = [
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
+        ...armorNovice,
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.SHIELD, 1, 12, 2),
+      ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 2, ITEM.IRON_INGOT, randRange(rand, 2, 3), 12, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.IRON_INGOT, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.SHIELD, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.IRON_SHIELD, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.LANTERN, 2, 12, 5),
       ];
       const t3 = [
         mkOffer(3, ITEM.LAVA_BUCKET, 1, ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 9, 13), ITEM.IRON_CHESTPLATE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.IRON_CHESTPLATE, 2, 2) }),
       ];
-      const t4 = pickUniqueSubset(rand, [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 14, 22), ITEM.DIAMOND_LEGGINGS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_LEGGINGS, 2, 2) }),
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 11, 18), ITEM.DIAMOND_BOOTS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_BOOTS, 2, 2) }),
-      ], 2);
-      const t5 = pickUniqueSubset(rand, [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 18, 28), ITEM.DIAMOND_CHESTPLATE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_CHESTPLATE, 3, 2) }),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 13, 20), ITEM.DIAMOND_HELMET, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HELMET, 3, 2) }),
-      ], 2);
+      const t4 = [
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 14, 21), ITEM.DIAMOND_LEGGINGS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_LEGGINGS, 2, 2) }),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 11, 17), ITEM.DIAMOND_BOOTS, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_BOOTS, 2, 2) }),
+      ];
+      const t5 = [
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 18, 26), ITEM.DIAMOND_CHESTPLATE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_CHESTPLATE, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 13, 19), ITEM.DIAMOND_HELMET, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HELMET, 3, 2) }),
+      ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'weaponsmith': {
       const t1 = [
-        mkOffer(1, ITEM.COAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.IRON_AXE, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.IRON_SWORD, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.ARROW, randRange(rand, 10, 14), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 3, 5), 16, 2),
+        mkOffer(1, ITEM.CHARCOAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.IRON_INGOT, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
         mkOffer(2, ITEM.EMERALD, randRange(rand, 7, 11), ITEM.IRON_SWORD, 1, 3, 5, { getStack: rollEnchantedGear(rand, ITEM.IRON_SWORD, 2, 2) }),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.SHIELD, 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.FLINT, randRange(rand, 20, 26), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(3, ITEM.FLINT, randRange(rand, 18, 24), ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 8, 12), ITEM.IRON_AXE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.IRON_AXE, 2, 2) }),
       ];
       const t4 = [
@@ -269,23 +303,32 @@ function buildSingleVillagerOffers(rand, professionId) {
         mkOffer(4, ITEM.EMERALD, randRange(rand, 12, 19), ITEM.DIAMOND_AXE, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_AXE, 3, 2) }),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 15, 25), ITEM.DIAMOND_SWORD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_SWORD, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 15, 24), ITEM.DIAMOND_SWORD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_SWORD, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 9), B.ANVIL, 1, 3, 25),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'toolsmith': {
-      const stoneTools = [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_HOE];
-      const ironTools = [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_HOE];
+      const stoneTools = pickUniqueSubset(rand, [ITEM.STONE_PICKAXE, ITEM.STONE_AXE, ITEM.STONE_SHOVEL, ITEM.STONE_HOE], 2);
+      const ironTools = pickUniqueSubset(rand, [ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.IRON_HOE], 2);
       const t1 = [
-        mkOffer(1, ITEM.COAL, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, 1, stoneTools[(rand() * stoneTools.length) | 0], 1, 12, 2),
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, stoneTools[0], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, stoneTools[1], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.BUCKET, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.FLINT_STEEL, 1, 12, 2),
+        mkOffer(1, B.COBBLESTONE, randRange(rand, 24, 32), ITEM.EMERALD, 1, 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.IRON_INGOT, randRange(rand, 3, 5), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 7), ironTools[(rand() * ironTools.length) | 0], 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ironTools[0], 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 4, 6), ironTools[1], 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.FLINT, randRange(rand, 24, 32), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(3, ITEM.FLINT, randRange(rand, 22, 28), ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 7, 11), ITEM.IRON_PICKAXE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.IRON_PICKAXE, 2, 2) }),
       ];
       const t4 = [
@@ -293,53 +336,67 @@ function buildSingleVillagerOffers(rand, professionId) {
         mkOffer(4, ITEM.EMERALD, randRange(rand, 11, 17), ITEM.DIAMOND_SHOVEL, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_SHOVEL, 2, 2) }),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 16, 26), ITEM.DIAMOND_PICKAXE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_PICKAXE, 3, 2) }),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 10, 16), ITEM.DIAMOND_HOE, 1, 3, 25, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HOE, 2, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 16, 25), ITEM.DIAMOND_PICKAXE, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_PICKAXE, 3, 2) }),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 10, 15), ITEM.DIAMOND_HOE, 1, 3, 25, { getStack: rollEnchantedGear(rand, ITEM.DIAMOND_HOE, 2, 2) }),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'cleric': {
       const t1 = [
-        mkOffer(1, ITEM.ROTTEN_FLESH, randRange(rand, 28, 34), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, 1, ITEM.REDSTONE, randRange(rand, 2, 3), 12, 2),
+        mkOffer(1, ITEM.ROTTEN_FLESH, randRange(rand, 24, 32), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.REDSTONE, randRange(rand, 3, 5), 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.LAPIS, randRange(rand, 2, 4), 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.GLASS_BOTTLE, randRange(rand, 4, 6), 12, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 2, B.LANTERN, 2, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, ITEM.GOLD_INGOT, randRange(rand, 3, 4), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.LAPIS, randRange(rand, 2, 4), 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 2, 4), B.GLOWSTONE, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.XP_BOTTLE, 1, 12, 8),
       ];
       const t3 = [
         mkOffer(3, ITEM.SPIDER_EYE, randRange(rand, 6, 10), ITEM.EMERALD, 1, 12, 15),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), B.GLOWSTONE, 1, 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.POTION_HEAL, 1, 6, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.SWAMP_WART_ITEM, randRange(rand, 16, 24), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(4, ITEM.SWAMP_WART_ITEM, randRange(rand, 14, 20), ITEM.EMERALD, 1, 12, 20),
         mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.POTION_REGEN, 1, 6, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.XP_BOTTLE, 1, 12, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.XP_BOTTLE, 2, 12, 30),
         mkOffer(5, ITEM.EMERALD, randRange(rand, 5, 7), ITEM.POTION_NIGHT_VISION, 1, 6, 25),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'farmer': {
-      const t1 = pickUniqueSubset(rand, [
-        mkOffer(1, ITEM.WHEAT, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.POTATO, randRange(rand, 22, 26), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.CARROT, randRange(rand, 20, 24), ITEM.EMERALD, 1, 16, 2),
+      const cropsNovice = pickUniqueSubset(rand, [
+        mkOffer(1, ITEM.WHEAT, randRange(rand, 16, 20), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.POTATO, randRange(rand, 20, 24), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.CARROT, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.BEETROOT, randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
       ], 2);
-      t1.push(mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 2));
+      const t1 = [
+        ...cropsNovice,
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.APPLE, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BAKED_POTATO, randRange(rand, 4, 6), 16, 2),
+      ];
       const t2 = [
         mkOffer(2, B.PUMPKIN, randRange(rand, 5, 7), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.APPLE, randRange(rand, 4, 5), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, ITEM.COOKIE, randRange(rand, 10, 14), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 14), 16, 5),
       ];
       const t3 = [
         mkOffer(3, B.MELON, randRange(rand, 4, 5), ITEM.EMERALD, 1, 12, 20),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.COOKIE, randRange(rand, 12, 18), 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.BEETROOT_SOUP, 2, 12, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BEETROOT_SOUP, 2, 12, 15),
         mkOffer(4, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.RICE_BOWL, 2, 12, 15),
+        mkOffer(4, ITEM.EMERALD, 2, ITEM.MILK_BUCKET, 1, 8, 15),
       ];
       const t5 = [
         mkOffer(5, ITEM.EMERALD, randRange(rand, 3, 4), ITEM.GOLDEN_CARROT, 3, 12, 30),
@@ -349,20 +406,27 @@ function buildSingleVillagerOffers(rand, professionId) {
     }
     case 'fletcher': {
       const t1 = [
-        mkOffer(1, ITEM.STICK, randRange(rand, 28, 34), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, 1, ITEM.ARROW, randRange(rand, 14, 18), 12, 2),
+        mkOffer(1, ITEM.STICK, randRange(rand, 26, 32), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.ARROW, randRange(rand, 14, 18), 16, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BOW, 1, 12, 2),
+        mkOffer(1, ITEM.FLINT, randRange(rand, 18, 24), ITEM.EMERALD, 1, 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.OAK_PLANKS, randRange(rand, 12, 18), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.FEATHER, randRange(rand, 6, 10), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.FLINT, randRange(rand, 22, 28), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BOW, 1, 12, 5),
+        mkOffer(2, ITEM.STRING, randRange(rand, 12, 16), ITEM.EMERALD, 1, 16, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.CROSSBOW, 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.STRING, randRange(rand, 12, 16), ITEM.EMERALD, 1, 16, 20),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.CROSSBOW, 1, 12, 10),
+        mkOffer(3, ITEM.FEATHER, randRange(rand, 18, 24), ITEM.EMERALD, 1, 16, 20),
+        mkOffer(3, ITEM.EMERALD, 2, ITEM.ARROW, 32, 12, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.FEATHER, randRange(rand, 20, 26), ITEM.EMERALD, 1, 16, 30),
         mkOffer(4, ITEM.EMERALD, randRange(rand, 9, 15), ITEM.BOW, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.BOW, 2, 2) }),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.LEATHER, 6, 12, 15),
       ];
       const t5 = [
         mkOffer(5, ITEM.EMERALD, randRange(rand, 11, 18), ITEM.CROSSBOW, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.CROSSBOW, 2, 2) }),
@@ -371,83 +435,108 @@ function buildSingleVillagerOffers(rand, professionId) {
     }
     case 'butcher': {
       const t1 = [
-        mkOffer(1, ITEM.RAW_MEAT, randRange(rand, 8, 12), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.RAW_MUTTON, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.RAW_MEAT, randRange(rand, 7, 11), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.RAW_MUTTON, randRange(rand, 8, 12), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_MUTTON, randRange(rand, 5, 7), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.CHARCOAL, randRange(rand, 6, 10), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.LEATHER, randRange(rand, 3, 5), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.COAL, randRange(rand, 14, 17), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 4, 6), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 2, B.SMOKER, 1, 6, 10),
       ];
       const t3 = [
-        mkOffer(3, ITEM.EMERALD, 1, ITEM.COOKED_MUTTON, randRange(rand, 5, 7), 16, 10),
-        mkOffer(3, ITEM.EMERALD, 2, B.SMOKER, 1, 6, 10),
+        mkOffer(3, ITEM.DRIED_KELP, randRange(rand, 12, 18), ITEM.EMERALD, 1, 12, 15),
+        mkOffer(3, ITEM.EMERALD, 1, ITEM.BAKED_POTATO, randRange(rand, 6, 9), 16, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.DRIED_KELP, randRange(rand, 14, 20), ITEM.EMERALD, 1, 12, 20),
-        mkOffer(4, ITEM.EMERALD, 2, ITEM.BAKED_POTATO, randRange(rand, 8, 12), 16, 15),
+        mkOffer(4, ITEM.EMERALD, 2, ITEM.MILK_BUCKET, 1, 8, 15),
+        mkOffer(4, ITEM.EMERALD, 2, ITEM.STEAK, 12, 12, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 10), ITEM.GOLDEN_APPLE, 1, 6, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 9), ITEM.GOLDEN_APPLE, 1, 6, 30),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'fisherman': {
       const t1 = [
-        mkOffer(1, ITEM.STRING, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.STRING, randRange(rand, 16, 20), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.COAL, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_FISH, randRange(rand, 5, 7), 16, 2),
         mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), B.CAMPFIRE, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.FISHING_ROD, 1, 12, 2),
       ];
       const t2 = [
-        mkOffer(2, ITEM.RAW_FISH, randRange(rand, 12, 16), ITEM.EMERALD, 1, 16, 10),
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.COOKED_FISH, randRange(rand, 5, 7), 16, 5),
+        mkOffer(2, ITEM.RAW_FISH, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 2, 4), ITEM.BOAT, 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.LANTERN, 2, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 7, 13), ITEM.FISHING_ROD, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 2, 2) }),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.BOAT, 1, 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 7, 12), ITEM.FISHING_ROD, 1, 3, 15, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 2, 2) }),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), ITEM.WATER_BUCKET, 1, 12, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.WATER_BUCKET, 1, 12, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 4, 6), ITEM.BOAT_CHEST, 1, 6, 15),
+        mkOffer(4, ITEM.EMERALD, 2, B.OAK_PLANKS, 24, 16, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 12, 20), ITEM.FISHING_ROD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 3, 2) }),
+        mkOffer(5, ITEM.BOAT, 1, ITEM.EMERALD, 1, 12, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 12, 19), ITEM.FISHING_ROD, 1, 3, 30, { getStack: rollEnchantedGear(rand, ITEM.FISHING_ROD, 3, 2) }),
       ];
-      return [...pickUniqueSubset(rand, t1, 2), ...t2, ...t3, ...t4, ...t5];
+      return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'cartographer': {
       const t1 = [
-        mkOffer(1, ITEM.PAPER, randRange(rand, 22, 26), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.COMPASS, 1, 12, 2),
+        mkOffer(1, ITEM.PAPER, randRange(rand, 20, 26), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 4, 7), ITEM.COMPASS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 6, 10), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.LANTERN, 2, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, B.GLASS, randRange(rand, 10, 14), ITEM.EMERALD, 1, 16, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 10, 14), ITEM.ORE_SCANNER, 1, 3, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 9, 13), ITEM.ORE_SCANNER, 1, 3, 10),
       ];
       const t3 = [
         mkOffer(3, ITEM.COMPASS, 1, ITEM.EMERALD, 1, 12, 20),
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 5), B.LANTERN, 4, 12, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 2, 4), B.LANTERN, 4, 12, 10),
       ];
       const t4 = [
         mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 5), woolIds[(rand() * woolIds.length) | 0], 4, 12, 15),
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 6, 9), B.CARTOGRAPHY_TABLE, 1, 6, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 5, 8), B.CARTOGRAPHY_TABLE, 1, 6, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 8, 12), ITEM.BOAT, 1, 6, 30),
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 10, 14), ITEM.SADDLE, 1, 3, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.BOAT, 1, 6, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 9, 14), ITEM.SADDLE, 1, 3, 30),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'leatherworker': {
-      const lPieces = [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS];
+      const lPieces = pickUniqueSubset(rand, [ITEM.LEATHER_HELMET, ITEM.LEATHER_CHESTPLATE, ITEM.LEATHER_LEGGINGS, ITEM.LEATHER_BOOTS], 4);
       const t1 = [
         mkOffer(1, ITEM.LEATHER, randRange(rand, 5, 7), ITEM.EMERALD, 1, 16, 2),
-        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[(rand() * 2) | 0], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), lPieces[0], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 5), lPieces[1], 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STRING, randRange(rand, 6, 10), 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 2, ITEM.BUCKET, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.APPLE, randRange(rand, 4, 6), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.FLINT, randRange(rand, 24, 30), ITEM.EMERALD, 1, 12, 10),
-        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[2 + ((rand() * 2) | 0)], 1, 12, 5),
+        mkOffer(2, ITEM.FLINT, randRange(rand, 22, 28), ITEM.EMERALD, 1, 12, 10),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[2], 1, 12, 5),
+        mkOffer(2, ITEM.EMERALD, randRange(rand, 3, 6), lPieces[3], 1, 12, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.STRING, randRange(rand, 16, 22), ITEM.EMERALD, 1, 12, 20),
+        mkOffer(3, ITEM.STRING, randRange(rand, 14, 20), ITEM.EMERALD, 1, 12, 20),
         mkOffer(3, ITEM.EMERALD, randRange(rand, 5, 8), ITEM.LEATHER_CHESTPLATE, 1, 3, 10, { getStack: rollEnchantedGear(rand, ITEM.LEATHER_CHESTPLATE, 2, 2) }),
       ];
       const t4 = [
@@ -461,16 +550,22 @@ function buildSingleVillagerOffers(rand, professionId) {
     case 'mason': {
       const stoneSell = [B.GRANITE, B.DIORITE, B.ANDESITE];
       const t1 = [
-        mkOffer(1, ITEM.CLAY_BALL, randRange(rand, 9, 12), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.CLAY_BALL, randRange(rand, 8, 11), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.EMERALD, 1, B.BRICKS, randRange(rand, 8, 12), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.STONE_BRICKS, randRange(rand, 10, 14), 16, 2),
+        mkOffer(1, B.COBBLESTONE, randRange(rand, 24, 32), ITEM.EMERALD, 1, 16, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 12, 16), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.GLASS, randRange(rand, 6, 8), 16, 2),
+      ], 1);
       const t2 = [
         mkOffer(2, B.STONE, randRange(rand, 18, 22), ITEM.EMERALD, 1, 16, 10),
-        mkOffer(2, ITEM.EMERALD, 1, B.STONE_BRICKS, randRange(rand, 8, 12), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.SMOOTH_STONE, randRange(rand, 8, 12), 16, 5),
       ];
       const t3 = [
         mkOffer(3, stoneSell[(rand() * stoneSell.length) | 0], randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 20),
-        mkOffer(3, ITEM.EMERALD, 1, B.SMOOTH_STONE, randRange(rand, 6, 10), 16, 10),
+        mkOffer(3, ITEM.EMERALD, 1, B.TERRACOTTA, randRange(rand, 8, 12), 16, 10),
       ];
       const t4 = [
         mkOffer(4, ITEM.EMERALD, 1, B.ORANGE_TERRACOTTA, randRange(rand, 6, 10), 12, 15),
@@ -483,26 +578,33 @@ function buildSingleVillagerOffers(rand, professionId) {
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'shepherd': {
-      const wPick = pickUniqueSubset(rand, woolIds, 4);
-      const bPick = pickUniqueSubset(rand, bedItemIds, 2);
+      const wPick = pickUniqueSubset(rand, woolIds, 5);
+      const bPick = pickUniqueSubset(rand, bedItemIds, 3);
       const t1 = [
-        mkOffer(1, wPick[0], randRange(rand, 16, 20), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, wPick[0], randRange(rand, 14, 18), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.EMERALD, randRange(rand, 2, 3), ITEM.SHEARS, 1, 12, 2),
+        mkOffer(1, ITEM.EMERALD, 1, wPick[1], randRange(rand, 3, 5), 16, 2),
+        mkOffer(1, ITEM.EMERALD, randRange(rand, 3, 4), bPick[0], 1, 12, 2),
       ];
+      addSupplements(t1, 1, [
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, B.TORCH, randRange(rand, 10, 14), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.STRING, randRange(rand, 5, 8), 16, 2),
+      ], 1);
       const t2 = [
-        mkOffer(2, ITEM.EMERALD, 1, wPick[1], randRange(rand, 2, 4), 16, 5),
-        mkOffer(2, ITEM.EMERALD, 1, wPick[2], randRange(rand, 2, 4), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, wPick[2], randRange(rand, 3, 5), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, B.CARPET_RED, randRange(rand, 4, 6), 16, 5),
       ];
       const t3 = [
-        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 4), bPick[0], 1, 12, 10),
-        mkOffer(3, ITEM.EMERALD, 1, B.CARPET_RED, randRange(rand, 4, 6), 16, 10),
+        mkOffer(3, ITEM.EMERALD, randRange(rand, 3, 4), bPick[1], 1, 12, 10),
+        mkOffer(3, ITEM.EMERALD, 1, B.CARPET_WHITE, randRange(rand, 4, 6), 16, 10),
       ];
       const t4 = [
-        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 4), bPick[1], 1, 12, 15),
-        mkOffer(4, ITEM.EMERALD, 1, B.CARPET_WHITE, randRange(rand, 4, 6), 16, 15),
+        mkOffer(4, ITEM.EMERALD, randRange(rand, 3, 4), bPick[2], 1, 12, 15),
+        mkOffer(4, ITEM.EMERALD, 1, wPick[3], randRange(rand, 4, 6), 16, 15),
       ];
       const t5 = [
-        mkOffer(5, ITEM.EMERALD, randRange(rand, 2, 3), wPick[3], randRange(rand, 4, 6), 16, 30),
+        mkOffer(5, ITEM.EMERALD, randRange(rand, 2, 3), wPick[4], randRange(rand, 5, 8), 16, 30),
       ];
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }

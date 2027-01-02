@@ -4509,31 +4509,43 @@ export class TextureAtlas {
         }
         break;
       }
-      case 'boat': {
+      case 'boat':
+      case 'boat_chest': {
         ctx.fillStyle = it.accent;
         ctx.beginPath();
-        ctx.moveTo(7, 24);
-        ctx.lineTo(41, 24);
-        ctx.lineTo(35, 36);
-        ctx.lineTo(13, 36);
+        ctx.moveTo(7, 25);
+        ctx.lineTo(41, 25);
+        ctx.lineTo(35, 37);
+        ctx.lineTo(13, 37);
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = it.color;
         ctx.beginPath();
-        ctx.moveTo(10, 22);
-        ctx.lineTo(38, 22);
-        ctx.lineTo(33, 32);
-        ctx.lineTo(15, 32);
+        ctx.moveTo(10, 23);
+        ctx.lineTo(38, 23);
+        ctx.lineTo(33, 33);
+        ctx.lineTo(15, 33);
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = '#5c3c1e';
-        ctx.fillRect(15, 25, 18, 4);
-        ctx.strokeStyle = '#e0b878';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(15, 22); ctx.lineTo(29, 11);
-        ctx.moveTo(33, 22); ctx.lineTo(19, 11);
-        ctx.stroke();
+        ctx.fillRect(15, 26, 18, 4);
+        if (it.icon === 'boat_chest') {
+          ctx.fillStyle = '#7c4c1f';
+          ctx.fillRect(16, 11, 16, 14);
+          ctx.fillStyle = '#b47738';
+          ctx.fillRect(18, 13, 12, 10);
+          ctx.fillStyle = '#2d231a';
+          ctx.fillRect(16, 17, 16, 2);
+          ctx.fillStyle = '#f5d259';
+          ctx.fillRect(22, 16, 4, 4);
+        } else {
+          ctx.strokeStyle = '#e0b878';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(15, 23); ctx.lineTo(29, 11);
+          ctx.moveTo(33, 23); ctx.lineTo(19, 11);
+          ctx.stroke();
+        }
         break;
       }
       default: {

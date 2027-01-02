@@ -4,9 +4,9 @@
 // ============================================================================
 
 import {
-  B, BLOCKS, ITEM, ITEMS, TEX, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
+  B, BLOCKS, ITEM, ITEMS, TEX, RENDER, CHUNK_SIZE, CHUNK_HEIGHT, SEA_LEVEL,
   BALANCE_CONFIG, getDef, isShieldItem, isBedBlock, isBedItem, getBedColorByItemId,
-  BED_COLORS, isTorchBlock, isDoorBlock, isItemEnchanted, getEnchantGlintColor,
+  BED_COLORS, isTorchBlock, isDoorBlock, isAnvilBlock, isItemEnchanted, getEnchantGlintColor,
   getDifficultyConfig,
 } from './constants.js';
 import { BIOME } from './biomes.js';
@@ -140,7 +140,7 @@ export function getViewmodelSpec(itemId) {
     def.special === 'scanner' || def.special === 'excavator' || def.special === 'flint_steel' ||
     def.special === 'bucket' || def.special === 'water_bucket' || def.special === 'lava_bucket' ||
     def.special === 'milk_bucket' || def.special === 'shears' ||
-    def.special === 'saddle' || def.special === 'boat'
+    def.special === 'saddle' || def.special === 'boat' || def.special === 'boat_chest'
   ) {
     return {
       category: 'TOOL',
@@ -722,6 +722,21 @@ export class Renderer {
     this.getViewmodelSpec = getViewmodelSpec;
     this._lastViewmodelDebug = { right: null, left: null };
 
+    // Dedicated textured miniature 3D dropped-block VAO/VBO (pos3 + norm3 + uvLayer3)
+    this.dropVao = gl.createVertexArray();
+    gl.bindVertexArray(this.dropVao);
+    this.dropVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dropVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+    gl.bindVertexArray(null);
+    this._dropMeshCache = new Map();
+    this._texColorCache = new Map();
+
     // 10-stage progressive mining crack cube VAO (pos3 + uv2)
     this.crackVao = gl.createVertexArray();
     gl.bindVertexArray(this.crackVao);
@@ -1035,7 +1050,31 @@ export class Renderer {
       [B.LEVER]: [0.52, 0.46, 0.38], [B.TRAPDOOR]: [0.58, 0.42, 0.24],
       [B.CARPET_RED]: [0.78, 0.18, 0.20], [B.BEE_NEST]: [0.86, 0.66, 0.24], [B.PINK_PETALS]: [0.98, 0.72, 0.84],
     };
-    return map[id] || [0.62, 0.62, 0.66];
+    if (map[id]) return map[id];
+    if (this._texColorCache?.has(id)) return this._texColorCache.get(id);
+    const def = BLOCKS[id];
+    const layer = def ? (def.texFront ?? def.texSide ?? def.texTop) : null;
+    if (layer != null && this.atlas?.albedoLayers) {
+      const stride = 16 * 16 * 4;
+      const base = layer * stride;
+      let r = 0, g = 0, b = 0, cnt = 0;
+      for (let i = 0; i < 256; i++) {
+        const a = this.atlas.albedoLayers[base + i * 4 + 3];
+        if (a > 100) {
+          r += this.atlas.albedoLayers[base + i * 4];
+          g += this.atlas.albedoLayers[base + i * 4 + 1];
+          b += this.atlas.albedoLayers[base + i * 4 + 2];
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        const tint = (def.tintGrass || def.tintFoliage) ? [0.48, 0.76, 0.34] : [1, 1, 1];
+        const col = [(r / (cnt * 255)) * tint[0], (g / (cnt * 255)) * tint[1], (b / (cnt * 255)) * tint[2]];
+        this._texColorCache?.set(id, col);
+        return col;
+      }
+    }
+    return [0.62, 0.62, 0.66];
   }
 
   _rollNaturalZombieKind() {
@@ -1071,9 +1110,20 @@ export class Renderer {
       vex:             { name: 'Vex',                hp: 14, hostile: true,  radius: 0.22, height: 0.80, color: [0.64, 0.74, 0.86] },
       guardian:        { name: 'Guardian',           hp: 30, hostile: true,  radius: 0.58, height: 0.95, color: [0.34, 0.62, 0.56] },
       elder_guardian:  { name: 'Elder Guardian',     hp: 80, hostile: true,  radius: 1.15, height: 1.95, color: [0.84, 0.82, 0.78] },
+      boat:            { name: extra.hasChest ? 'Boat with Chest' : 'Wooden Boat', hp: 12, hostile: false, radius: 0.76, height: 0.62, color: [0.64, 0.44, 0.24] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
+    const boatDefaults = kind === 'boat' ? {
+      hasChest: Boolean(extra.hasChest),
+      chestKey: extra.chestKey || null,
+      oarPhaseL: 0,
+      oarPhaseR: 0,
+      wobbleTimer: 0,
+      passenger: null,
+      vx: 0,
+      vz: 0,
+    } : {};
     const sheepDefaults = kind === 'sheep' ? (() => {
       const woolColor = extra.woolColor || (Math.random() < 0.14 ? 'pink' : 'white');
       return {
@@ -1193,6 +1243,7 @@ export class Renderer {
       burnTickTimer: 0,
       slowTimer: 0,
       color: sp.color,
+      ...boatDefaults,
       ...sheepDefaults,
       ...horseDefaults,
       ...villagerDefaults,
@@ -1733,12 +1784,17 @@ export class Renderer {
       for (let i = this.entities.length - 1; i >= 0; i--) {
         const e = this.entities[i];
         const distPlayer = Math.hypot(e.x - playerPos[0], e.z - playerPos[2]);
-        const despawnDist = e.saddled ? 260 : ((e.nonRespawning || e.bossId || e.spawnId) ? 140 : 88);
-        if ((!e.rider && distPlayer > despawnDist) || e.hp <= 0) {
+        const despawnDist = (e.saddled || e.kind === 'boat') ? 260 : ((e.nonRespawning || e.bossId || e.spawnId) ? 140 : 88);
+        if ((!e.rider && !e.inBoat && distPlayer > despawnDist) || e.hp <= 0) {
+          if (e.kind === 'boat' && e.passenger) {
+            e.passenger.inBoat = null;
+            e.passenger = null;
+          }
           this.entities.splice(i, 1);
           continue;
         }
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - mdt);
+        if (e.wobbleTimer > 0) e.wobbleTimer = Math.max(0, e.wobbleTimer - mdt);
         if (e.cactusCooldown > 0) e.cactusCooldown = Math.max(0, e.cactusCooldown - mdt);
         if (e.campfireCooldown > 0) e.campfireCooldown = Math.max(0, e.campfireCooldown - mdt);
         if (e.refuseTimer > 0) e.refuseTimer = Math.max(0, e.refuseTimer - mdt);
@@ -1749,6 +1805,104 @@ export class Renderer {
           }
         }
         if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - mdt);
+
+        // Passenger mob seated inside a Wooden Boat's rear seat
+        if (e.inBoat) {
+          const b = e.inBoat;
+          if (!b || b.hp <= 0 || this.entities.indexOf(b) < 0) {
+            e.inBoat = null;
+          } else {
+            const bfx = Math.sin(b.yaw), bfz = Math.cos(b.yaw);
+            e.x = b.x - bfx * 0.42;
+            e.y = b.y + 0.14;
+            e.z = b.z - bfz * 0.42;
+            e.yaw = b.yaw;
+            e.renderX = e.x;
+            e.renderY = e.y;
+            e.renderZ = e.z;
+            e.renderYaw = e.yaw;
+            e.visualY = e.y;
+            e.speedSmooth = 0;
+            continue;
+          }
+        }
+
+        // Physical 3D Wooden Boat entity (buoyancy, water current drift, optional 2nd rider mob)
+        if (e.kind === 'boat') {
+          if (e.passenger && (e.passenger.hp <= 0 || this.entities.indexOf(e.passenger) < 0)) {
+            e.passenger = null;
+          }
+          // Seat 1 nearby non-boss land mob/villager into rear seat of standard (non-chest) boat!
+          if (!e.hasChest && !e.passenger && stepIdx === 0) {
+            for (const cand of this.entities) {
+              if (cand === e || cand.kind === 'boat' || cand.kind === 'horse' || cand.kind === 'bird' || cand.kind === 'fish' || cand.kind === 'elder_guardian' || cand.kind === 'guardian' || cand.kind === 'vex' || cand.inBoat || cand.rider || cand.hp <= 0) continue;
+              if (Math.hypot(cand.x - e.x, cand.z - e.z) < 0.92 && Math.abs(cand.y - e.y) < 1.2) {
+                e.passenger = cand;
+                cand.inBoat = e;
+                break;
+              }
+            }
+          }
+          if (e.rider) {
+            e.renderX = e.x;
+            e.renderY = e.y;
+            e.renderZ = e.z;
+            e.renderYaw = e.yaw;
+            e.visualY = e.y;
+            continue;
+          }
+          // Unmounted boat buoyancy, water-current drift, friction & ground settling
+          const bx = Math.floor(e.x), bz = Math.floor(e.z);
+          const bAt = world.getBlock(bx, Math.floor(e.y), bz);
+          const bBelow = world.getBlock(bx, Math.floor(e.y - 0.12), bz);
+          const onWater = bAt === B.WATER || bBelow === B.WATER;
+          if (onWater) {
+            let waterTop = Math.floor(e.y);
+            if (bAt !== B.WATER) waterTop = Math.floor(e.y - 0.12);
+            while (waterTop < CHUNK_HEIGHT - 2 && world.getBlock(bx, waterTop + 1, bz) === B.WATER) waterTop++;
+            const targetY = waterTop + 0.84;
+            e.y += (targetY - e.y) * Math.min(1, mdt * 12);
+            e.vy = 0;
+            // Gentle drift with flowing water currents
+            if (typeof world.getWaterFlowVector === 'function') {
+              const fv = world.getWaterFlowVector(bx, waterTop, bz);
+              if (fv && (fv.x || fv.z)) {
+                e.vx = (e.vx || 0) + (fv.x || 0) * 1.4 * mdt;
+                e.vz = (e.vz || 0) + (fv.z || 0) * 1.4 * mdt;
+              }
+            }
+            const damp = Math.exp(-3.2 * mdt);
+            e.vx = (e.vx || 0) * damp;
+            e.vz = (e.vz || 0) * damp;
+          } else {
+            e.vy = Math.max(-18, (e.vy || 0) - 22 * mdt);
+            const ny = e.y + e.vy * mdt;
+            const under = world.getBlock(bx, Math.floor(ny - 0.02), bz);
+            if (BLOCKS[under]?.solid) {
+              e.y = Math.floor(ny - 0.02) + 1.0;
+              e.vy = 0;
+              const isIce = under === B.ICE || under === B.FROSTED_ICE;
+              const damp = Math.exp(-(isIce ? 0.5 : 8.0) * mdt);
+              e.vx = (e.vx || 0) * damp;
+              e.vz = (e.vz || 0) * damp;
+            } else {
+              e.y = ny;
+            }
+          }
+          const nx = e.x + (e.vx || 0) * mdt;
+          const nz = e.z + (e.vz || 0) * mdt;
+          if (!BLOCKS[world.getBlock(Math.floor(nx), Math.floor(e.y + 0.25), Math.floor(e.z))]?.solid) e.x = nx;
+          else e.vx = 0;
+          if (!BLOCKS[world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.25), Math.floor(nz))]?.solid) e.z = nz;
+          else e.vz = 0;
+          e.renderX = e.x;
+          e.renderY = e.y;
+          e.renderZ = e.z;
+          e.renderYaw = e.yaw;
+          e.visualY = e.y;
+          continue;
+        }
+
         if (e.rider) continue;
         if (e.fleeTimer > 0) e.fleeTimer = Math.max(0, e.fleeTimer - mdt);
         if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
@@ -2875,7 +3029,7 @@ export class Renderer {
       weather = null, lightningBolts = null,
       swingProg, walkBob, targetHit, breakProgress, thirdPerson, cameraMode, hideHand,
       armor = null, nightVision = 0, isInvisible = false, moveSpeed = 0,
-      crouchOffset = 0, crouching = false, ridingHorse = null,
+      crouchOffset = 0, crouching = false, ridingHorse = null, cameraRoll = 0,
     } = state;
     const camMode = cameraMode != null ? cameraMode : (thirdPerson ? 1 : 0);
     const isThirdPerson = camMode !== 0;
@@ -2920,7 +3074,14 @@ export class Renderer {
 
     const aspect = this.width / this.height;
     const proj = M4.perspective(this._mProj, (fov * Math.PI) / 180, aspect, 0.1, 360.0);
-    const view = M4.lookAt(this._mView, camPos, lookTarget, [0, 1, 0]);
+    let camUp = [0, 1, 0];
+    if (Math.abs(cameraRoll) > 0.001) {
+      const rx = -forward[2], rz = forward[0];
+      const rlen = Math.hypot(rx, rz) || 1;
+      const cr = Math.cos(cameraRoll), sr = Math.sin(cameraRoll);
+      camUp = [(rx / rlen) * sr, cr, (rz / rlen) * sr];
+    }
+    const view = M4.lookAt(this._mView, camPos, lookTarget, camUp);
     const viewProj = M4.multiply(this._mViewProj, proj, view);
     const invViewProj = M4.invert(this._mInvVP, viewProj);
     this.lastInvViewProj = invViewProj;
@@ -3121,13 +3282,18 @@ export class Renderer {
       shearsSnipTimer,
     };
 
-    // 2C. Living Wildlife, Villagers, Illagers, Guardians, Drowned, Projectiles, Bobber, TNT, Lightning, XP Orbs, 3D Avatar & Particles
+    // 2C. Living Wildlife, Villagers, Illagers, Guardians, Drowned, Boats, Projectiles, Bobber, TNT, Lightning, XP Orbs, 3D Avatar & Particles
     this._renderDynamicObjects(
       viewProj, sky, pos, yaw, pitch, isThirdPerson, time, camPos, fogStart, fogEnd,
       world, heldItem, armor, walkBob, swingProg, moveSpeed, nightVision, isInvisible,
       offhandItem, shieldBlocking, crossbowLoaded, crouchOffset, crouching, ridingHorse,
       bowDrawing, bowCharge, bowHand, extraFx
     );
+
+    // 2C-2. Real Textured 3D Dropped Blocks & Sculpted 3D Dropped Items (ZERO blank white cubes!)
+    if (world?.droppedItems?.length) {
+      this._renderDroppedItems(world, this._mProj, this._mView, viewProj, sky, time, camPos, fogStart, fogEnd);
+    }
 
     // 2D. 3D Volumetric-Look Drifting Clouds
     gl.enable(gl.BLEND);
@@ -3477,38 +3643,11 @@ export class Renderer {
       }
     }
 
-    // Physical 3D Collectable Dropped Items (Spinning, bobbing miniature 3D models matching exact color & metadata!) + Soft Death Beacon
-    if (world?.droppedItems?.length) {
-      for (let di = 0; di < world.droppedItems.length; di++) {
-        const d = world.droppedItems[di];
-        if (!d?.item) continue;
-        const def = getDef(d.item.id);
-        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.085;
-        const spin = time * 1.9 + di * 0.7;
-        const isEnch = isItemEnchanted(d.item) || d.item.id === ITEM.ENCHANTED_BOOK;
-        const isRare = Boolean(isEnch || (def && (def.armorSlot || def.potionEffect || def.toolType || def.light >= 8 || def.special === 'totem')));
-        if (isBedItem(d.item.id) || isBedBlock(d.item.id)) {
-          // Miniature 3D colored bed drop matching exact BED_COLORS source of truth!
-          const bc = getBedColorByItemId(d.item.id);
-          pushBox(verts, d.x, d.y + 0.18 + bob, d.z, 0.24, 0.07, 0.40, spin, [0.56, 0.38, 0.20]);
-          pushBox(verts, d.x, d.y + 0.23 + bob, d.z, 0.23, 0.07, 0.28, spin, bc.rgb);
-          pushBox(verts, d.x, d.y + 0.25 + bob, d.z, 0.18, 0.06, 0.10, spin, [0.96, 0.96, 0.95]);
-        } else {
-          const col = def?.isBlock ? this._blockApproxColor(d.item.id) : hexToRgb(def?.color || '#ffd954');
-          const sy = def?.isBlock ? 0.26 : 0.20;
-          const sz = def?.isBlock ? 0.26 : 0.09;
-          pushBox(verts, d.x, d.y + 0.24 + bob, d.z, 0.26, sy, sz, spin, col);
-          if (isRare) {
-            const gCol = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : [1.0, 0.88, 0.42];
-            pushBox(emVerts, d.x, d.y + 0.24 + bob, d.z, 0.15, 0.15, 0.12, -spin, gCol);
-          }
-        }
-      }
-      if (world.deathPoint) {
-        const dp = world.deathPoint;
-        const pulse = 0.07 + 0.03 * Math.sin(time * 4.0);
-        pushBox(emVerts, dp.x + 0.5, dp.y + 8.0, dp.z + 0.5, pulse, 16.0, pulse, time * 0.8, [1.0, 0.36, 0.28]);
-      }
+    // Soft Death Recovery Beacon (Real per-face textured 3D blocks & sculpted 3D items are drawn in _renderDroppedItems right after!)
+    if (world?.droppedItems?.length && world.deathPoint) {
+      const dp = world.deathPoint;
+      const pulse = 0.07 + 0.03 * Math.sin(time * 4.0);
+      pushBox(emVerts, dp.x + 0.5, dp.y + 8.0, dp.z + 0.5, pulse, 16.0, pulse, time * 0.8, [1.0, 0.36, 0.28]);
     }
 
     // Living Wildlife, 13-Profession Villagers, Illagers, Guardians, Drowned & Hostile Mobs!
@@ -4276,6 +4415,70 @@ export class Renderer {
           part(verts, 0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
           part(verts, -0.24, (hy + by + 0.36) * 0.5, 0.62, 0.035, 0.035, 0.92, leatherDark);
         }
+      } else if (e.kind === 'boat') {
+        // Sculpted 3D Wooden Boat with planked hull, prow/stern gunwales, benches, optional Chest & dual animated oars!
+        const bob = Math.sin(time * 2.4 + ex * 0.5 + ez * 0.5) * 0.024;
+        const wob = (e.wobbleTimer || 0) > 0 ? Math.sin(e.wobbleTimer * 44) * 0.12 : 0;
+        const plankLight = tint([0.74, 0.54, 0.30]);
+        const plankMid = tint([0.62, 0.43, 0.22]);
+        const plankDark = tint([0.46, 0.30, 0.14]);
+        const trimWood = tint([0.36, 0.23, 0.10]);
+        const ironLock = tint([0.32, 0.35, 0.40]);
+        const goldLatch = tint([0.92, 0.76, 0.24]);
+        const bPart = (right, up, fwd, sx, sy, sz, col, yawOff = 0) => {
+          part(verts, right, up + bob, fwd, sx, sy, sz, col, yawOff + wob);
+        };
+        // Planked flat bottom hull + subtle keel strips
+        bPart(0, 0.05, 0, 1.12, 0.10, 1.56, plankMid);
+        bPart(0, 0.105, 0, 0.94, 0.03, 1.40, plankDark);
+        // Port & Starboard sloped side walls + upper gunwale rail
+        bPart(-0.58, 0.26, 0, 0.11, 0.40, 1.58, plankMid);
+        bPart(0.58, 0.26, 0, 0.11, 0.40, 1.58, plankMid);
+        bPart(-0.60, 0.48, 0, 0.14, 0.06, 1.62, trimWood);
+        bPart(0.60, 0.48, 0, 0.14, 0.06, 1.62, trimWood);
+        // Stern (back) & tapered Prow (front) boards
+        bPart(0, 0.26, -0.78, 1.16, 0.40, 0.12, plankDark);
+        bPart(0, 0.48, -0.79, 1.22, 0.06, 0.14, trimWood);
+        bPart(0, 0.26, 0.78, 1.04, 0.40, 0.14, plankDark);
+        bPart(0, 0.30, 0.90, 0.68, 0.34, 0.14, plankMid);
+        bPart(0, 0.48, 0.84, 0.92, 0.06, 0.16, trimWood);
+        // Interior rowing thwarts / wooden benches (front & rear)
+        bPart(0, 0.24, 0.18, 1.06, 0.06, 0.26, plankLight);
+        bPart(0, 0.24, -0.40, 1.06, 0.06, 0.26, plankLight);
+        // Iron oarlocks on port & starboard gunwales
+        bPart(-0.62, 0.52, 0.06, 0.07, 0.07, 0.08, ironLock);
+        bPart(0.62, 0.52, 0.06, 0.07, 0.07, 0.08, ironLock);
+        // Dual Sculpted 3D Wooden Oars (seamlessly anchored at iron oarlocks & sweeping smoothly as player rows!)
+        const oarSwL = Math.sin(e.oarPhaseL || 0);
+        const oarSwR = Math.sin(e.oarPhaseR || 0);
+        const oarDipL = Math.cos(e.oarPhaseL || 0) * 0.08;
+        const oarDipR = Math.cos(e.oarPhaseR || 0) * 0.08;
+        const drawOar = (side, sw, dip) => {
+          // Oarlock pivot on port (-1) or starboard (+1) gunwale
+          const pivR = side * 0.60, pivF = 0.06, pivU = 0.50;
+          const ang = side * (-0.38 - sw * 0.42);
+          // In pushBox local frame: yawOff = ang rotates local +X (right) to (cos(ang), -sin(ang)) in (right, fwd)!
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const placeAlong = (dist, uOff, sx, sy, sz, col) => {
+            const rr = pivR + side * dist * ca;
+            const ff = pivF - side * dist * sa;
+            bPart(rr, pivU + uOff, ff, sx, sy, sz, col, ang);
+          };
+          // Inner handle grip, main shaft, and seamless broad paddle blade connected directly at shaft end!
+          placeAlong(-0.14, 0.02, 0.28, 0.055, 0.055, trimWood);
+          placeAlong(0.32, -0.05 - dip * 0.4, 0.72, 0.06, 0.06, plankLight);
+          placeAlong(0.76, -0.11 - dip, 0.36, 0.045, 0.19, plankDark);
+        };
+        drawOar(-1, oarSwL, oarDipL);
+        drawOar(1, oarSwR, oarDipR);
+        // Optional 3D Storage Chest mounted in rear seat (Boat with Chest!)
+        if (e.hasChest) {
+          const chWood = tint([0.68, 0.46, 0.18]);
+          const chTrim = tint([0.38, 0.24, 0.09]);
+          bPart(0, 0.46, -0.42, 0.66, 0.52, 0.54, chWood);
+          bPart(0, 0.58, -0.42, 0.68, 0.05, 0.56, chTrim);
+          bPart(0, 0.54, -0.14, 0.12, 0.14, 0.06, goldLatch);
+        }
       } else {
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -4324,12 +4527,15 @@ export class Renderer {
     }
 
     // Authentic Minecraft Third-Person Character Model (Back & Front modes!)
-    // Articulated walking limbs, true crouch/sneak shrink & lean, saddled horse riding pose, 3D Armor & Held Items!
+    // Articulated walking limbs, true crouch/sneak shrink & lean, saddled horse/boat riding pose, 3D Armor & Held Items!
     if (thirdPerson) {
       const isRiding = Boolean(ridingHorse);
+      const isBoat = ridingHorse?.kind === 'boat';
       const crouchFrac = isRiding ? 0 : Math.min(1, crouchOffset / 0.35);
       // Keep boots firmly planted on the ground while crouching (compensating for lowered eye height)!
-      const fy = isRiding ? (playerPos[1] - 1.62 - 0.42) : (playerPos[1] - (1.62 - crouchOffset));
+      const fy = isBoat
+        ? (playerPos[1] - 1.28)
+        : (isRiding ? (playerPos[1] - 1.62 - 0.42) : (playerPos[1] - (1.62 - crouchOffset)));
       const pfx = Math.sin(playerYaw), pfz = Math.cos(playerYaw);
       const prx = Math.cos(playerYaw), prz = -Math.sin(playerYaw);
       const stride = isRiding ? 0 : Math.min(1.0, moveSpeed / 4.2);
@@ -5287,13 +5493,20 @@ export class Renderer {
       parts.push({ pos: [0, -0.06, 0], scale: [0.31, 0.045, 0.08], col: [0.88, 0.72, 0.26], mat: MAT_GOLD });
       parts.push({ pos: [-0.15, -0.11, 0], scale: [0.032, 0.12, 0.048], col: [0.64, 0.68, 0.74], mat: MAT_IRON });
       parts.push({ pos: [0.15, -0.11, 0], scale: [0.032, 0.12, 0.048], col: [0.64, 0.68, 0.74], mat: MAT_IRON });
-    } else if (mt === 'boat') {
+    } else if (mt === 'boat' || mt === 'boat_chest') {
       parts.push({ pos: [0, -0.06, 0], scale: [0.28, 0.07, 0.44], col: [0.62, 0.42, 0.22], mat: MAT_WOOD });
       parts.push({ pos: [-0.14, 0.02, 0], scale: [0.05, 0.12, 0.44], col: [0.52, 0.34, 0.17], mat: MAT_WOOD });
       parts.push({ pos: [0.14, 0.02, 0], scale: [0.05, 0.12, 0.44], col: [0.52, 0.34, 0.17], mat: MAT_WOOD });
       parts.push({ pos: [0, 0.02, -0.20], scale: [0.26, 0.12, 0.06], col: [0.48, 0.31, 0.15], mat: MAT_WOOD });
       parts.push({ pos: [0, 0.02, 0.20], scale: [0.26, 0.12, 0.06], col: [0.48, 0.31, 0.15], mat: MAT_WOOD });
-      parts.push({ pos: [0, 0.01, 0.0], scale: [0.24, 0.03, 0.08], col: [0.58, 0.38, 0.20], mat: MAT_WOOD });
+      parts.push({ pos: [0, 0.01, 0.06], scale: [0.24, 0.03, 0.08], col: [0.58, 0.38, 0.20], mat: MAT_WOOD });
+      // Mini oars resting along sides
+      parts.push({ pos: [-0.18, 0.08, 0.02], scale: [0.03, 0.03, 0.32], col: [0.74, 0.54, 0.30], mat: MAT_WOOD });
+      parts.push({ pos: [0.18, 0.08, 0.02], scale: [0.03, 0.03, 0.32], col: [0.74, 0.54, 0.30], mat: MAT_WOOD });
+      if (mt === 'boat_chest') {
+        parts.push({ pos: [0, 0.08, -0.09], scale: [0.18, 0.15, 0.15], col: [0.68, 0.46, 0.18], mat: MAT_WOOD });
+        parts.push({ pos: [0, 0.10, -0.01], scale: [0.04, 0.04, 0.02], col: [0.92, 0.76, 0.24], mat: MAT_GOLD });
+      }
     } else if (mt === 'potion' && def) {
       // Sculpted Glass Bottle with Rich Glowing Colored Potion Liquid Core, Glass Neck, Lip Ring & Cork Stopper!
       const liq = hexToRgb(def.color);
@@ -5466,6 +5679,218 @@ export class Renderer {
       parts.push({ pos: [0.02, 0.05, 0.02], scale: [0.135, 0.28, 0.135], col: [0.76, 0.58, 0.45], mat: [0.0, 0.85, 0, 0.65] });
     }
     return { parts, glows };
+  }
+
+  _getDropBlockMesh(def) {
+    if (!def || !def.isBlock) return null;
+    if (this._dropMeshCache?.has(def.id)) return this._dropMeshCache.get(def.id);
+
+    const verts = [];
+    const addBox = (cx, cy, cz, hx, hy, hz, tTop, tBot, tSide, tFront) => {
+      const addFace = (pts, n, layer) => {
+        const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          verts.push(pts[k][0], pts[k][1], pts[k][2], n[0], n[1], n[2], uvs[k][0], uvs[k][1], layer);
+        }
+      };
+      const x0 = cx - hx, x1 = cx + hx;
+      const y0 = cy - hy, y1 = cy + hy;
+      const z0 = cz - hz, z1 = cz + hz;
+      addFace([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [0, 1, 0], tTop);
+      addFace([[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]], [0, -1, 0], tBot);
+      addFace([[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]], [1, 0, 0], tSide);
+      addFace([[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]], [-1, 0, 0], tSide);
+      addFace([[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]], [0, 0, 1], tFront);
+      addFace([[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]], [0, 0, -1], tSide);
+    };
+
+    const tTop = def.texTop ?? def.texSide ?? 0;
+    const tBot = def.texBottom ?? def.texTop ?? def.texSide ?? 0;
+    const tSide = def.texSide ?? def.texTop ?? 0;
+    const tFront = def.texFront ?? tSide;
+    const r = def.render;
+
+    if (r === RENDER.FENCE) {
+      // Miniature textured 3D Fence: 2 vertical posts + 2 horizontal bars (never a white cube!)
+      addBox(-0.11, 0.0, 0.0, 0.045, 0.16, 0.045, tTop, tBot, tSide, tSide);
+      addBox(0.11, 0.0, 0.0, 0.045, 0.16, 0.045, tTop, tBot, tSide, tSide);
+      addBox(0.0, 0.075, 0.0, 0.17, 0.032, 0.028, tTop, tBot, tSide, tSide);
+      addBox(0.0, -0.055, 0.0, 0.17, 0.032, 0.028, tTop, tBot, tSide, tSide);
+    } else if (r === RENDER.STAIR) {
+      // Miniature textured stepped 3D Staircase
+      addBox(0.0, -0.075, 0.0, 0.15, 0.075, 0.15, tTop, tBot, tSide, tSide);
+      addBox(0.0, 0.075, -0.075, 0.15, 0.075, 0.075, tTop, tBot, tSide, tSide);
+    } else if (r === RENDER.DOOR) {
+      // Miniature 2-panel textured Timber Door
+      addBox(0.0, 0.095, 0.0, 0.11, 0.095, 0.026, tSide, tSide, tSide, TEX.DOOR_TOP ?? tFront);
+      addBox(0.0, -0.095, 0.0, 0.11, 0.095, 0.026, tSide, tSide, tSide, TEX.DOOR ?? tSide);
+    } else if (r === RENDER.PAD || r === RENDER.RAIL || r === RENDER.REPEATER) {
+      addBox(0.0, -0.06, 0.0, 0.16, 0.032, 0.16, tTop, tBot, tSide, tFront);
+    } else if (r === RENDER.BUTTON) {
+      addBox(0.0, 0.0, 0.0, 0.11, 0.06, 0.08, tTop, tBot, tSide, tFront);
+    } else if (r === RENDER.ENCHANT_TABLE) {
+      addBox(0.0, -0.03, 0.0, 0.15, 0.115, 0.15, tTop, tBot, tSide, tFront);
+    } else if (r === RENDER.CROSS || r === RENDER.LADDER || r === RENDER.CHAIN || r === RENDER.REDSTONE_WIRE) {
+      // Double-sided textured upright voxel card (zero blank cube, alpha cutout preserved!)
+      const h = 0.16;
+      addBox(0.0, 0.0, 0.0, h, h, 0.016, tSide, tSide, tSide, tSide);
+    } else {
+      // Crisp per-face textured 3D miniature block (exact top, bottom, sides, front from albedoTex!)
+      const h = 0.148;
+      addBox(0.0, 0.0, 0.0, h, h, h, tTop, tBot, tSide, tFront);
+    }
+
+    const data = new Float32Array(verts);
+    const entry = { data, count: verts.length / 9 };
+    this._dropMeshCache?.set(def.id, entry);
+    return entry;
+  }
+
+  _renderDroppedItems(world, proj, view, viewProj, sky, time, camPos, fogStart, fogEnd) {
+    const drops = world?.droppedItems;
+    if (!drops || !drops.length) return;
+    const gl = this.gl;
+
+    const texturedDrops = [];
+    const sculptedDrops = [];
+
+    for (let di = 0; di < drops.length; di++) {
+      const d = drops[di];
+      if (!d?.item) continue;
+      // Cull distant drops cleanly
+      const distSq = (d.x - camPos[0]) ** 2 + (d.y - camPos[1]) ** 2 + (d.z - camPos[2]) ** 2;
+      if (distSq > 72 * 72) continue;
+
+      const def = getDef(d.item.id);
+      if (!def) continue;
+      const spec = getViewmodelSpec(d.item.id);
+      const useTexturedBlock = Boolean(
+        def.isBlock &&
+        spec.meshType === 'block' &&
+        !isBedBlock(d.item.id) &&
+        !isAnvilBlock(d.item.id) &&
+        !isTorchBlock(d.item.id) &&
+        d.item.id !== B.LANTERN &&
+        d.item.id !== B.REDSTONE_TORCH &&
+        d.item.id !== B.REDSTONE_TORCH_OFF
+      );
+      if (useTexturedBlock) texturedDrops.push({ d, def, di });
+      else sculptedDrops.push({ d, def, spec, di });
+    }
+
+    const amb = 0.38 + 0.44 * sky.dayFactor;
+
+    // Pass A: Real Per-Face Textured 3D Dropped Blocks (Birch Log, Oak Fence, Planks, Ores, Cobble, etc.)
+    if (texturedDrops.length > 0) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.albedoTex);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pbrTex);
+
+      gl.useProgram(this.progViewmodel.program);
+      const vu = this.progViewmodel.u;
+      gl.uniformMatrix4fv(vu.uProj, false, proj);
+      gl.uniform1i(vu.uAlbedoTex, 0);
+      gl.uniform1i(vu.uPbrTex, 2);
+      // Transform world sun direction into camera view space so shading matches terrain sunlight!
+      const lx = view[0] * sky.sunDir[0] + view[4] * sky.sunDir[1] + view[8] * sky.sunDir[2];
+      const ly = view[1] * sky.sunDir[0] + view[5] * sky.sunDir[1] + view[9] * sky.sunDir[2];
+      const lz = view[2] * sky.sunDir[0] + view[6] * sky.sunDir[1] + view[10] * sky.sunDir[2];
+      if (vu.uLightDir) gl.uniform3fv(vu.uLightDir, [lx, ly, lz]);
+      gl.uniform3fv(vu.uSunColor, [sky.sunColor[0] * sky.sunIntensity, sky.sunColor[1] * sky.sunIntensity, sky.sunColor[2] * sky.sunIntensity]);
+      gl.uniform3fv(vu.uAmbient, [amb, amb, amb * 1.05]);
+
+      gl.bindVertexArray(this.dropVao);
+      let lastUploadedId = -1;
+      for (let i = 0; i < texturedDrops.length; i++) {
+        const { d, def, di } = texturedDrops[i];
+        const mesh = this._getDropBlockMesh(def);
+        if (!mesh || mesh.count <= 0) continue;
+        if (lastUploadedId !== def.id) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.dropVbo);
+          gl.bufferData(gl.ARRAY_BUFFER, mesh.data, gl.DYNAMIC_DRAW);
+          lastUploadedId = def.id;
+        }
+        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.08;
+        const spin = time * 1.9 + di * 0.7;
+        let wm = M4.identity(M4.create());
+        wm = M4.translate(wm, wm, d.x, d.y + 0.25 + bob, d.z);
+        wm = M4.rotateY(wm, wm, spin);
+        const mv = M4.multiply(M4.create(), view, wm);
+        gl.uniformMatrix4fv(vu.uModel, false, mv);
+        gl.uniform3fv(vu.uTint, (def.tintGrass || def.tintFoliage) ? [0.48, 0.76, 0.34] : [1.0, 1.0, 1.0]);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+      gl.bindVertexArray(null);
+      gl.enable(gl.CULL_FACE);
+    }
+
+    // Pass B: Sculpted Multi-Part 3D Dropped Items (Swords, Tools, Ingots, Coal, Food, Iron Shears, Boat, Totem, Beds, Anvil, Torches!)
+    if (sculptedDrops.length > 0) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.useProgram(this.progSolid.program);
+      const su = this.progSolid.u;
+      gl.uniformMatrix4fv(su.uViewProj, false, viewProj);
+      gl.uniform3fv(su.uSunDir, sky.sunDir);
+      const sScale = Math.min(0.85, 0.34 + sky.sunIntensity * 0.38);
+      gl.uniform3fv(su.uSunColor, [sky.sunColor[0] * sScale, sky.sunColor[1] * sScale, sky.sunColor[2] * sScale]);
+      gl.uniform3fv(su.uAmbient, [amb * 0.72, amb * 0.72, amb * 0.76]);
+      gl.uniform3fv(su.uSkyHorizon, sky.skyHorizon);
+      gl.uniform3fv(su.uCamPos, camPos);
+      gl.uniform1f(su.uFogStart, fogStart);
+      gl.uniform1f(su.uFogEnd, fogEnd);
+      gl.uniform1f(su.uRimPower, 0.14);
+      gl.uniform1f(su.uAlpha, 1.0);
+      if (su.uNightVision) gl.uniform1f(su.uNightVision, 0.0);
+      if (su.uTime) gl.uniform1f(su.uTime, time);
+      gl.bindVertexArray(this.cubeVao);
+
+      for (let i = 0; i < sculptedDrops.length; i++) {
+        const { d, def, spec, di } = sculptedDrops[i];
+        const built = this._buildViewmodelParts(d.item, spec, { time, crossbowLoaded: Boolean(d.item.charged) });
+        if (!built?.parts?.length) continue;
+
+        const bob = Math.sin(time * 3.4 + di * 1.1) * 0.08;
+        const spin = time * 1.9 + di * 0.7;
+        const isEnch = isItemEnchanted(d.item) || d.item.id === ITEM.ENCHANTED_BOOK;
+        const glintRgb = isEnch ? parseColorToRgb(getEnchantGlintColor(d.item.id)) : [0.75, 0.52, 0.99];
+        if (su.uGlintColor) gl.uniform3fv(su.uGlintColor, glintRgb);
+        if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, isEnch ? 0.85 : 0.0);
+
+        const dropScale = (spec.meshType === 'bed' || spec.meshType === 'anvil' || spec.meshType === 'boat') ? 0.62
+          : (spec.category === 'TOOL' || spec.category === 'SHIELD') ? 0.52 : 0.78;
+        let baseMat = M4.identity(M4.create());
+        baseMat = M4.translate(baseMat, baseMat, d.x, d.y + 0.27 + bob, d.z);
+        baseMat = M4.rotateY(baseMat, baseMat, spin);
+        baseMat = M4.scale(baseMat, baseMat, dropScale, dropScale, dropScale);
+
+        for (let pi = 0; pi < built.parts.length; pi++) {
+          const part = built.parts[pi];
+          let m = M4.translate(M4.create(), baseMat, part.pos[0], part.pos[1], part.pos[2]);
+          if (part.rotZ) m = M4.rotateZ(m, m, part.rotZ);
+          if (part.rotY) m = M4.rotateY(m, m, part.rotY);
+          if (part.rotX) m = M4.rotateX(m, m, part.rotX);
+          m = M4.scale(m, m, Math.abs(part.scale[0]), Math.abs(part.scale[1]), Math.abs(part.scale[2]));
+          gl.uniformMatrix4fv(su.uModel, false, m);
+          gl.uniform1f(su.uEmissive, part.em || 0.0);
+          if (su.uBaseColor) gl.uniform3fv(su.uBaseColor, part.col);
+          if (su.uMatParams) gl.uniform4fv(su.uMatParams, part.mat || [0.15, 0.65, 0, 0.85]);
+          gl.drawArrays(gl.TRIANGLES, 0, 36);
+        }
+      }
+
+      if (su.uGlintStrength) gl.uniform1f(su.uGlintStrength, 0.0);
+      if (su.uBaseColor) gl.uniform3fv(su.uBaseColor, [1.0, 1.0, 1.0]);
+      if (su.uMatParams) gl.uniform4fv(su.uMatParams, [0.0, 0.85, 0.0, 0.0]);
+      gl.bindVertexArray(null);
+    }
   }
 
   _renderViewmodel(
