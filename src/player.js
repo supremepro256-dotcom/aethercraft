@@ -794,12 +794,14 @@ export class Player {
     return false;
   }
 
-  // Apply damage to a mob (melee, arrow, trident, sweep, or blast) with physical drops, Looting, Fire Aspect & Villager reputation!
+  // Apply damage to a mob (melee, arrow, trident, sweep, blast, or environmental DoT) with physical drops, Looting, Fire Aspect & Villager reputation!
   _damageMob(entity, dmg, isCrit = false, knockX = 0, knockZ = 0, lootingLvl = 0, opts = {}) {
     if (!entity || entity.hp <= 0) return;
+    const isEnv = Boolean(opts.environmental);
+    const nowMs = Date.now();
     entity.hp = Math.max(0, entity.hp - dmg);
     entity.hurtTimer = 0.34;
-    if (!entity.hostile) entity.fleeTimer = 4.5;
+    if (!entity.hostile && !isEnv) entity.fleeTimer = 4.5;
 
     if (opts.fireSeconds > 0) {
       entity.burnTimer = Math.max(entity.burnTimer || 0, opts.fireSeconds);
@@ -808,32 +810,46 @@ export class Player {
       entity.slowTimer = Math.max(entity.slowTimer || 0, opts.slowSeconds);
     }
 
-    // Villager hit reputation penalty & angry feedback!
-    if (entity.kind === 'villager') {
+    if (!isEnv) {
+      entity.lastPlayerHitAt = nowMs;
+      entity.lastPlayerLootingLvl = Math.max(entity.lastPlayerLootingLvl || 0, lootingLvl || 0);
+    }
+
+    // Villager hit reputation penalty & angry feedback (only when hit by the player!)
+    if (entity.kind === 'villager' && !isEnv) {
       applyVillagerHitPenalty(entity, this.renderer?.entities || []);
       this.audio?.playVillagerAngry?.();
       this.renderer?.spawnHitParticles?.(entity.x, entity.y + 1.65, entity.z, [0.95, 0.22, 0.18], 10);
     }
 
-    const kl = Math.hypot(knockX, knockZ) || 1;
-    const kbForce = 7.4 + (opts.knockBonus || 0);
-    entity.vx = (knockX / kl) * kbForce;
-    entity.vz = (knockZ / kl) * kbForce;
-    entity.vy = (entity.kind === 'fish' || entity.kind === 'bird' || entity.kind === 'vex' ||
-      entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
+    if (!isEnv && (knockX !== 0 || knockZ !== 0)) {
+      const kl = Math.hypot(knockX, knockZ) || 1;
+      const kbForce = 7.4 + (opts.knockBonus || 0);
+      entity.vx = (knockX / kl) * kbForce;
+      entity.vz = (knockZ / kl) * kbForce;
+      entity.vy = (entity.kind === 'fish' || entity.kind === 'bird' || entity.kind === 'vex' ||
+        entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
+    }
 
     const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
-    this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.98, 0.24, 0.20], isCrit ? 16 : 11);
-    this.audio?.playMobHurt?.(entity.hostile);
-
-    this.hitMarkerTimer = 0.24;
-    this.lastDamagePopup = { text: isCrit ? `CRIT -${dmg}` : `-${dmg}`, crit: isCrit, timer: 0.65 };
-    this.lastHitEntity = entity;
-    this.lastHitEntityTimer = 3.8;
+    const distToMob = Math.hypot(entity.x - this.x, entity.z - this.z);
+    if (!isEnv || distToMob <= 18) {
+      this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.98, 0.24, 0.20], isCrit ? 16 : (isEnv ? 6 : 11));
+    }
+    if (!isEnv) {
+      this.audio?.playMobHurt?.(entity.hostile);
+      this.hitMarkerTimer = 0.24;
+      this.lastDamagePopup = { text: isCrit ? `CRIT -${dmg}` : `-${dmg}`, crit: isCrit, timer: 0.65 };
+      this.lastHitEntity = entity;
+      this.lastHitEntityTimer = 5.0;
+    }
 
     if (entity.hp <= 0) {
+      const wasPlayerKill = !isEnv || Boolean(entity.lastPlayerHitAt && (nowMs - entity.lastPlayerHitAt) <= 6500);
+      const effLooting = wasPlayerKill ? Math.max(lootingLvl || 0, entity.lastPlayerLootingLvl || 0) : 0;
+
       if (this.ridingEntity === entity) this.dismountHorse();
-      if (entity.kind === 'villager') {
+      if (entity.kind === 'villager' && wasPlayerKill) {
         applyVillagerKillPenalty(entity, this.renderer?.entities || []);
       }
       if (entity.kind === 'elder_guardian' && entity.bossId && this.world?.killedBossIds) {
@@ -842,11 +858,13 @@ export class Player {
 
       const idx = this.renderer?.entities?.indexOf(entity) ?? -1;
       if (idx >= 0) this.renderer.entities.splice(idx, 1);
-      this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], 18);
-      this.audio?.playMobDefeat?.();
+      if (wasPlayerKill || distToMob <= 22) {
+        this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], wasPlayerKill ? 18 : 10);
+      }
+      if (wasPlayerKill) this.audio?.playMobDefeat?.();
 
-      const bonus = () => (lootingLvl > 0 ? Math.floor(Math.random() * (lootingLvl + 1)) : 0);
-      const rareAdd = lootingLvl * 0.01;
+      const bonus = () => (effLooting > 0 ? Math.floor(Math.random() * (effLooting + 1)) : 0);
+      const rareAdd = effLooting * 0.01;
       const cooked = (entity.burnTimer || 0) > 0 || (opts.fireSeconds || 0) > 0;
       const drops = [];
 
@@ -871,36 +889,48 @@ export class Player {
         drops.push({ id: ITEM.GUNPOWDER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
       } else if (entity.kind === 'zombie' || entity.kind === 'zombie_villager' || entity.kind === 'baby_zombie') {
         drops.push({ id: ITEM.ROTTEN_FLESH, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        if (Math.random() < 0.08 + rareAdd) drops.push({ id: ITEM.IRON_INGOT, count: 1 });
+        if (wasPlayerKill && Math.random() < 0.08 + rareAdd) drops.push({ id: ITEM.IRON_INGOT, count: 1 });
       } else if (entity.kind === 'drowned') {
         drops.push({ id: ITEM.ROTTEN_FLESH, count: Math.floor(Math.random() * 3) + bonus() });
-        if (Math.random() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
+        if (wasPlayerKill && Math.random() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
         // Fair Survival Trident drop from Trident-wielding Drowned (~15% + 3% per Looting level)
-        if (entity.hasTrident && Math.random() < 0.15 + lootingLvl * 0.03) {
+        if (wasPlayerKill && entity.hasTrident && Math.random() < 0.15 + effLooting * 0.03) {
           const maxD = ITEMS[ITEM.TRIDENT]?.durability || 250;
           const randDur = Math.max(18, Math.floor(maxD * (0.18 + Math.random() * 0.65)));
           drops.push({ id: ITEM.TRIDENT, count: 1, dur: randDur });
         }
       } else if (entity.kind === 'spider' || entity.kind === 'cave_spider') {
         drops.push({ id: ITEM.STRING, count: Math.floor(Math.random() * 3) + bonus() });
-        if (Math.random() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
+        if (wasPlayerKill && Math.random() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
       } else if (entity.kind === 'skeleton') {
         drops.push({ id: ITEM.BONE, count: 1 + Math.floor(Math.random() * 2) + bonus() });
         drops.push({ id: ITEM.ARROW, count: Math.floor(Math.random() * 3) + bonus() });
+      } else if (entity.kind === 'raider') {
+        // Authentic Pillager / Outpost Raider drops: 0-2 Arrows, rare Emerald or damaged Heavy Crossbow (NEVER Skeleton Bones!)
+        const arrowQty = Math.floor(Math.random() * 3) + bonus();
+        if (arrowQty > 0) drops.push({ id: ITEM.ARROW, count: arrowQty });
+        if (wasPlayerKill && Math.random() < 0.25 + rareAdd * 4) {
+          drops.push({ id: ITEM.EMERALD, count: 1 });
+        }
+        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
+          const maxCb = ITEMS[ITEM.CROSSBOW]?.durability || 465;
+          const randDur = Math.max(25, Math.floor(maxCb * (0.22 + Math.random() * 0.52)));
+          drops.push({ id: ITEM.CROSSBOW, count: 1, dur: randDur });
+        }
       } else if (entity.kind === 'witch') {
         const potPool = [ITEM.POTION_HASTE, ITEM.POTION_SPEED, ITEM.POTION_NIGHT_VISION, ITEM.POTION_INVIS, ITEM.POTION_HEAL];
         drops.push({ id: ITEM.SWAMP_WART_ITEM, count: 1 + bonus() }, { id: ITEM.GLOW_DUST, count: 1 + bonus() }, { id: ITEM.GLASS_BOTTLE, count: 1 });
-        if (Math.random() < 0.35 + rareAdd) drops.push({ id: potPool[(Math.random() * potPool.length) | 0], count: 1 });
+        if (wasPlayerKill && Math.random() < 0.35 + rareAdd) drops.push({ id: potPool[(Math.random() * potPool.length) | 0], count: 1 });
       } else if (entity.kind === 'vindicator') {
-        if (Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
-        if (Math.random() < 0.085 + rareAdd) {
+        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
           const axDur = Math.max(20, Math.floor((ITEMS[ITEM.IRON_AXE]?.durability || 250) * (0.3 + Math.random() * 0.55)));
           drops.push({ id: ITEM.IRON_AXE, count: 1, dur: axDur });
         }
       } else if (entity.kind === 'evoker') {
         // GUARANTEED 100% Totem of Undying drop!
         drops.push({ id: ITEM.TOTEM_OF_UNDYING, count: 1 });
-        if (Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
       } else if (entity.kind === 'vex') {
         // Vexes drop 0 items, 3 XP
       } else if (entity.kind === 'elder_guardian') {
@@ -917,30 +947,39 @@ export class Player {
         if (Math.random() < 0.40) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 });
       }
 
-      // Authentic XP Orb awards per mob type
-      let xpAmt = 2;
-      if (entity.kind === 'baby_zombie') xpAmt = 12;
-      else if (entity.kind === 'evoker' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') xpAmt = 10;
-      else if (entity.kind === 'vex') xpAmt = 3;
-      else if (entity.kind === 'witch') xpAmt = 7;
-      else if (entity.kind === 'villager') xpAmt = 0;
-      else if (entity.hostile) xpAmt = 5;
-      if (xpAmt > 0) this.spawnXPOrbs(entity.x, hitY, entity.z, xpAmt);
-
-      // Spawn EVERY drop as a physical 3D dropped item entity in the world!
-      const dropLabels = [];
-      for (const st of drops) {
-        if (!st || !st.id || (st.count || 0) <= 0) continue;
-        this.world.spawnDroppedItem(entity.x, hitY, entity.z, st, { pickupDelay: 0.42 });
-        const d = getDef(st.id);
-        if (d) dropLabels.push(`${st.count}× ${d.name}`);
+      // Only award XP orbs & kill credit toast if the player actually contributed to killing this mob!
+      let xpAmt = 0;
+      if (wasPlayerKill) {
+        xpAmt = 2;
+        if (entity.kind === 'baby_zombie') xpAmt = 12;
+        else if (entity.kind === 'evoker' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') xpAmt = 10;
+        else if (entity.kind === 'vex') xpAmt = 3;
+        else if (entity.kind === 'witch') xpAmt = 7;
+        else if (entity.kind === 'villager') xpAmt = 0;
+        else if (entity.hostile) xpAmt = 5;
+        if (xpAmt > 0) this.spawnXPOrbs(entity.x, hitY, entity.z, xpAmt);
       }
-      if (this.onToast && !opts.isSweep) {
+
+      // Spawn drops as physical 3D dropped item entities (for player kills or nearby deaths)
+      const dropLabels = [];
+      if (wasPlayerKill || distToMob <= 28) {
+        for (const st of drops) {
+          if (!st || !st.id || (st.count || 0) <= 0) continue;
+          this.world.spawnDroppedItem(entity.x, hitY, entity.z, st, { pickupDelay: 0.42 });
+          const d = getDef(st.id);
+          if (d) dropLabels.push(`${st.count}× ${d.name}`);
+        }
+      }
+      if (wasPlayerKill && this.onToast && !opts.isSweep) {
         const suffix = dropLabels.length ? ` · Dropped ${dropLabels.join(', ')}` : '';
         this.onToast(`Defeated ${entity.name}${suffix}${xpAmt > 0 ? ` (+${xpAmt} XP)` : ''}`);
       }
       if (this.targetEntity === entity) this.targetEntity = null;
-    } else if (isCrit && !opts.isSweep && this.onToast) {
+      if (this.lastHitEntity === entity) {
+        this.lastHitEntity = null;
+        this.lastHitEntityTimer = 0;
+      }
+    } else if (!isEnv && isCrit && !opts.isSweep && this.onToast) {
       this.onToast(`Critical Hit! -${dmg} HP (${entity.name})`);
     }
   }
@@ -2354,7 +2393,7 @@ export class Player {
               }
             }
           }
-        } else if ((p.kind === 'arrow' || p.kind === 'trident') && (p.owner === 'skeleton' || p.owner === 'drowned')) {
+        } else if ((p.kind === 'arrow' || p.kind === 'trident') && (p.owner === 'skeleton' || p.owner === 'raider' || p.owner === 'drowned')) {
           const dx = p.x - this.x;
           const dz = p.z - this.z;
           if (Math.hypot(dx, dz) < 0.58 && p.y >= this.y - 0.05 && p.y <= this.y + PLAYER_H + 0.1) {

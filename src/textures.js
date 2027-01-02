@@ -3138,66 +3138,107 @@ function makeTile(layerId) {
 const MC_TEX_SIZE = 16;
 
 export class TextureAtlas {
-  constructor() {
+  constructor(opts = {}) {
     this.albedoLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.normalLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.pbrLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.tileCanvases = new Array(NUM_TEXTURES);
     this.iconCache = new Map();
-    this._generateAll();
-  }
-
-  _generateAll() {
-    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
-    for (let id = 0; id < NUM_TEXTURES; id++) {
-      const tile = makeTile(id);
-      this.albedoLayers.set(tile.albedo, id * stride);
-      this.normalLayers.set(tile.normal, id * stride);
-      this.pbrLayers.set(tile.pbr, id * stride);
-
-      // Keep crisp 16x16 offscreen canvas copy for authentic pixelated isometric UI icons
-      const c = document.createElement('canvas');
-      c.width = MC_TEX_SIZE;
-      c.height = MC_TEX_SIZE;
-      const ctx = c.getContext('2d');
-      const img = ctx.createImageData(MC_TEX_SIZE, MC_TEX_SIZE);
-      img.data.set(tile.albedo);
-      ctx.putImageData(img, 0, 0);
-      this.tileCanvases[id] = c;
+    this.generated = false;
+    if (!opts.lazy) {
+      this._generateAll();
     }
   }
 
-  uploadToGL(gl) {
-    const createArrayTex = (data, srgb = false, nearestMip = true) => {
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-      gl.texImage3D(
-        gl.TEXTURE_2D_ARRAY,
-        0,
-        srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-        MC_TEX_SIZE,
-        MC_TEX_SIZE,
-        NUM_TEXTURES,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        data
-      );
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      // Strict Minecraft GL_NEAREST filtering (no anisotropic bilinear override that smears 16x16 pixel edges!)
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, nearestMip ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      return tex;
-    };
+  _generateTile(id, stride) {
+    const tile = makeTile(id);
+    this.albedoLayers.set(tile.albedo, id * stride);
+    this.normalLayers.set(tile.normal, id * stride);
+    this.pbrLayers.set(tile.pbr, id * stride);
 
+    // Keep crisp 16x16 offscreen canvas copy for authentic pixelated isometric UI icons
+    const c = document.createElement('canvas');
+    c.width = MC_TEX_SIZE;
+    c.height = MC_TEX_SIZE;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(MC_TEX_SIZE, MC_TEX_SIZE);
+    img.data.set(tile.albedo);
+    ctx.putImageData(img, 0, 0);
+    this.tileCanvases[id] = c;
+  }
+
+  _generateAll() {
+    if (this.generated) return;
+    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
+    for (let id = 0; id < NUM_TEXTURES; id++) {
+      this._generateTile(id, stride);
+    }
+    this.generated = true;
+  }
+
+  async generateAllAsync(onProgress = null, yieldFn = null, batchSize = 14) {
+    if (this.generated) {
+      if (onProgress) onProgress(NUM_TEXTURES, NUM_TEXTURES);
+      return;
+    }
+    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    for (let id = 0; id < NUM_TEXTURES; id++) {
+      this._generateTile(id, stride);
+      const done = id + 1;
+      if (done % batchSize === 0 || done === NUM_TEXTURES) {
+        if (onProgress) onProgress(done, NUM_TEXTURES);
+        await doYield();
+      }
+    }
+    this.generated = true;
+  }
+
+  _createArrayTex(gl, data, srgb = false, nearestMip = true) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texImage3D(
+      gl.TEXTURE_2D_ARRAY,
+      0,
+      srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+      MC_TEX_SIZE,
+      MC_TEX_SIZE,
+      NUM_TEXTURES,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      data
+    );
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    // Strict Minecraft GL_NEAREST filtering (no anisotropic bilinear override that smears 16x16 pixel edges!)
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, nearestMip ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return tex;
+  }
+
+  uploadToGL(gl) {
     return {
-      albedoTex: createArrayTex(this.albedoLayers, true, true),
-      normalTex: createArrayTex(this.normalLayers, false, false),
-      pbrTex: createArrayTex(this.pbrLayers, false, true),
+      albedoTex: this._createArrayTex(gl, this.albedoLayers, true, true),
+      normalTex: this._createArrayTex(gl, this.normalLayers, false, false),
+      pbrTex: this._createArrayTex(gl, this.pbrLayers, false, true),
     };
+  }
+
+  async uploadToGLAsync(gl, onProgress = null, yieldFn = null) {
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    const albedoTex = this._createArrayTex(gl, this.albedoLayers, true, true);
+    if (onProgress) onProgress(1, 3, 'Albedo texture array');
+    await doYield();
+    const normalTex = this._createArrayTex(gl, this.normalLayers, false, false);
+    if (onProgress) onProgress(2, 3, 'Normal map array');
+    await doYield();
+    const pbrTex = this._createArrayTex(gl, this.pbrLayers, false, true);
+    if (onProgress) onProgress(3, 3, 'PBR material array');
+    await doYield();
+    return { albedoTex, normalTex, pbrTex };
   }
 
   _drawBedIcon(ctx, bedColor) {

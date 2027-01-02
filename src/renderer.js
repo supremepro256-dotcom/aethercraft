@@ -390,7 +390,7 @@ function parseColorToRgb(str) {
 }
 
 export class Renderer {
-  constructor(canvas, atlas) {
+  constructor(canvas, atlas, opts = {}) {
     this.canvas = canvas;
     this.atlas = atlas;
     const gl = canvas.getContext('webgl2', {
@@ -445,35 +445,15 @@ export class Renderer {
     this.lastInvViewProj = M4.identity(M4.create());
     this.lastCamPos = [0, 42, 0];
     this._frameCounter = 0;
-
-    // Upload PBR texture arrays
-    const tex = atlas.uploadToGL(gl);
-    this.albedoTex = tex.albedoTex;
-    this.normalTex = tex.normalTex;
-    this.pbrTex = tex.pbrTex;
-
-    // Compile shader programs
-    this.progShadow = this._makeProgram(SHADOW_VERT, SHADOW_FRAG);
-    this.progWorld = this._makeProgram(WORLD_VERT, WORLD_FRAG);
-    this.progSky = this._makeProgram(SKY_VERT, SKY_FRAG);
-    this.progCloud = this._makeProgram(CLOUD_VERT, CLOUD_FRAG);
-    this.progSolid = this._makeProgram(SOLID_VERT, SOLID_FRAG);
-    this.progGlow = this._makeProgram(GLOW_VERT, GLOW_FRAG);
-    this.progViewmodel = this._makeProgram(VIEWMODEL_VERT, VIEWMODEL_FRAG);
     this._lastHandLight = { power: 0, rLight: 0, lLight: 0, pos: [0, 0, 0] };
-    this.progCrack = this._makeProgram(CRACK_VERT, CRACK_FRAG);
-    this.progBright = this._makeProgram(SKY_VERT, BRIGHT_FRAG);
-    this.progBlur = this._makeProgram(SKY_VERT, BLUR_FRAG);
-    this.progComposite = this._makeProgram(SKY_VERT, COMPOSITE_FRAG);
 
-    // Geometry buffers
-    this._initScreenQuad();
-    this._initClouds();
-    this._initPrimitives();
-    this._initShadowFBO(this.settings.shadowSize);
+    this.albedoTex = null;
+    this.normalTex = null;
+    this.pbrTex = null;
     this.sceneFbo = null;
     this.width = 1;
     this.height = 1;
+    this.initialized = false;
 
     // Dynamic VFX & Living World
     this.particles = [];
@@ -492,7 +472,88 @@ export class Renderer {
       dayFactor: 1.0,
     };
 
+    if (!opts.lazy) {
+      this._initSync();
+    }
+  }
+
+  _initSync() {
+    if (this.initialized) return;
+    const tex = this.atlas.uploadToGL(this.gl);
+    this.albedoTex = tex.albedoTex;
+    this.normalTex = tex.normalTex;
+    this.pbrTex = tex.pbrTex;
+
+    this.progShadow = this._makeProgram(SHADOW_VERT, SHADOW_FRAG);
+    this.progWorld = this._makeProgram(WORLD_VERT, WORLD_FRAG);
+    this.progSky = this._makeProgram(SKY_VERT, SKY_FRAG);
+    this.progCloud = this._makeProgram(CLOUD_VERT, CLOUD_FRAG);
+    this.progSolid = this._makeProgram(SOLID_VERT, SOLID_FRAG);
+    this.progGlow = this._makeProgram(GLOW_VERT, GLOW_FRAG);
+    this.progViewmodel = this._makeProgram(VIEWMODEL_VERT, VIEWMODEL_FRAG);
+    this.progCrack = this._makeProgram(CRACK_VERT, CRACK_FRAG);
+    this.progBright = this._makeProgram(SKY_VERT, BRIGHT_FRAG);
+    this.progBlur = this._makeProgram(SKY_VERT, BLUR_FRAG);
+    this.progComposite = this._makeProgram(SKY_VERT, COMPOSITE_FRAG);
+
+    this._initScreenQuad();
+    this._initClouds();
+    this._initPrimitives();
+    this._initShadowFBO(this.settings.shadowSize);
     this.resize();
+    this.initialized = true;
+  }
+
+  async initShadersAsync(onProgress = null, yieldFn = null) {
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    const specs = [
+      ['progShadow', SHADOW_VERT, SHADOW_FRAG, 'Shadow pass shader'],
+      ['progWorld', WORLD_VERT, WORLD_FRAG, 'PBR world shader'],
+      ['progSky', SKY_VERT, SKY_FRAG, 'Atmospheric sky shader'],
+      ['progCloud', CLOUD_VERT, CLOUD_FRAG, 'Volumetric cloud shader'],
+      ['progSolid', SOLID_VERT, SOLID_FRAG, 'Entity & mob shader'],
+      ['progGlow', GLOW_VERT, GLOW_FRAG, 'Emissive glow shader'],
+      ['progViewmodel', VIEWMODEL_VERT, VIEWMODEL_FRAG, '3D viewmodel shader'],
+      ['progCrack', CRACK_VERT, CRACK_FRAG, 'Block fracture shader'],
+      ['progBright', SKY_VERT, BRIGHT_FRAG, 'HDR bloom threshold'],
+      ['progBlur', SKY_VERT, BLUR_FRAG, 'Bloom blur pipeline'],
+      ['progComposite', SKY_VERT, COMPOSITE_FRAG, 'Post-FX composite shader'],
+    ];
+    for (let i = 0; i < specs.length; i++) {
+      const [prop, vs, fs, label] = specs[i];
+      this[prop] = this._makeProgram(vs, fs);
+      const done = i + 1;
+      if (done % 2 === 0 || done === specs.length) {
+        if (onProgress) onProgress(done, specs.length, label);
+        await doYield();
+      }
+    }
+  }
+
+  async uploadTexturesAndBuffersAsync(onProgress = null, yieldFn = null) {
+    if (this.initialized) {
+      if (onProgress) onProgress(1, 1, 'GPU ready');
+      return;
+    }
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    const tex = await this.atlas.uploadToGLAsync(this.gl, (done, total, label) => {
+      if (onProgress) onProgress(done, total + 2, `Uploading ${label}...`);
+    }, doYield);
+    this.albedoTex = tex.albedoTex;
+    this.normalTex = tex.normalTex;
+    this.pbrTex = tex.pbrTex;
+
+    this._initScreenQuad();
+    this._initClouds();
+    this._initPrimitives();
+    if (onProgress) onProgress(4, 5, 'Building 3D primitives & cloud geometry...');
+    await doYield();
+
+    this._initShadowFBO(this.settings.shadowSize);
+    this.resize();
+    this.initialized = true;
+    if (onProgress) onProgress(5, 5, 'Finalizing shadow & post-FX buffers...');
+    await doYield();
   }
 
   _compileShader(type, src) {
@@ -1004,6 +1065,7 @@ export class Renderer {
       cave_spider:     { name: 'Cave Spider',        hp: 12, hostile: true,  radius: 0.35, height: 0.50, color: [0.08, 0.24, 0.28] },
       skeleton:        { name: 'Skeleton Archer',    hp: 20, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
       creeper:         { name: 'Creeper',            hp: 20, hostile: true,  radius: 0.54, height: 1.72, color: [0.24, 0.72, 0.22] },
+      raider:          { name: 'Outpost Raider',     hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.34, 0.24, 0.28] },
       vindicator:      { name: 'Vindicator',         hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.32, 0.38, 0.48] },
       evoker:          { name: 'Evoker',             hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.16, 0.15, 0.19] },
       vex:             { name: 'Vex',                hp: 14, hostile: true,  radius: 0.22, height: 0.80, color: [0.64, 0.74, 0.86] },
@@ -1487,14 +1549,37 @@ export class Renderer {
         } else if (!isSubmerged && !isUnderground && st.type === STRUCT_TYPE.PILLAGER_OUTPOST) {
           let pCount = 0;
           for (const e of this.entities) {
-            if ((e.kind === 'vindicator' || e.kind === 'skeleton') && Math.hypot(e.x - st.x, e.z - st.z) < 24) pCount++;
+            if (e.kind === 'raider' && Math.hypot(e.x - st.x, e.z - st.z) < 28) pCount++;
           }
-          if (pCount < 2) {
-            const ang = pCount * 2.4 + 0.6;
-            const px = Math.floor(st.x + Math.cos(ang) * 7) + 0.5;
-            const pz = Math.floor(st.z + Math.sin(ang) * 7) + 0.5;
-            const py = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(px), Math.floor(pz)).height + 1);
-            this.entities.push(this._makeMob('skeleton', px, py, pz, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
+          if (pCount < 3) {
+            // Safe courtyard perimeter offsets outside tower walls (-3..3), East/West tents (+/-9, +4) & NW cage (-8, -7)
+            const spots = [
+              [6, -4],
+              [-6, 6],
+              [1, 7],
+              [5, 6],
+              [-5, -1],
+            ];
+            const [ox, oz] = spots[pCount % spots.length];
+            const bx = Math.floor(st.x + ox);
+            const bz = Math.floor(st.z + oz);
+            const baseEst = Math.max(SEA_LEVEL + 1, world.sampler.sampleColumn(bx, bz).height);
+            let safeY = null;
+            for (let sy = baseEst + 4; sy >= Math.max(SEA_LEVEL + 1, baseEst - 4); sy--) {
+              const bFloor = world.getBlock(bx, sy - 1, bz);
+              const bFeet = world.getBlock(bx, sy, bz);
+              const bHead = world.getBlock(bx, sy + 1, bz);
+              const floorSolid = bFloor !== B.AIR && BLOCKS[bFloor]?.solid && bFloor !== B.CAMPFIRE && bFloor !== B.CACTUS;
+              const clearFeet = bFeet === B.AIR || (!BLOCKS[bFeet]?.solid && bFeet !== B.FIRE && bFeet !== B.LAVA && bFeet !== B.WATER && bFeet !== B.CAMPFIRE);
+              const clearHead = bHead === B.AIR || (!BLOCKS[bHead]?.solid && bHead !== B.FIRE && bHead !== B.LAVA);
+              if (floorSolid && clearFeet && clearHead) {
+                safeY = sy;
+                break;
+              }
+            }
+            if (safeY !== null) {
+              this.entities.push(this._makeMob('raider', bx + 0.5, safeY, bz + 0.5, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
+            }
           }
         } else if (st.type === STRUCT_TYPE.DUNGEON && dSt < 28) {
           let dCount = 0;
@@ -1701,13 +1786,14 @@ export class Renderer {
             if (e.burnTickTimer <= 0) {
               e.burnTickTimer = 0.95;
               if (player?._damageMob) {
-                player._damageMob(e, 1, false, 0, 0, 0, { fireSeconds: 0.5 });
+                player._damageMob(e, 1, false, 0, 0, 0, { fireSeconds: 0.5, environmental: true });
               } else {
                 e.hp = Math.max(0, e.hp - 1);
                 e.hurtTimer = 0.28;
               }
               if (e.hp <= 0) {
-                this.entities.splice(i, 1);
+                const deadIdx = this.entities.indexOf(e);
+                if (deadIdx >= 0) this.entities.splice(deadIdx, 1);
                 continue;
               }
             }
@@ -2030,7 +2116,8 @@ export class Renderer {
               e.moving = distPlayer > 1.4;
               desiredSpeed = 2.25;
             }
-          } else if (e.kind === 'skeleton' && !playerHidden && distPlayer < 18 && dyP < 7) {
+          } else if ((e.kind === 'skeleton' || e.kind === 'raider') && !playerHidden && distPlayer < 18 && dyP < 7) {
+            const isRaider = e.kind === 'raider';
             const aimYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
             e.targetYaw = aimYaw;
             turnSpeed = 7.8;
@@ -2039,7 +2126,7 @@ export class Renderer {
             if (distPlayer > 12.5) {
               e.moveYaw = aimYaw;
               e.moving = true;
-              desiredSpeed = 2.15;
+              desiredSpeed = isRaider ? 2.35 : 2.15;
             } else if (distPlayer < 5.2) {
               e.moveYaw = aimYaw + Math.PI + strafeDir * 0.35;
               e.moving = true;
@@ -2074,17 +2161,17 @@ export class Renderer {
               if (clearDist + 0.4 >= dist3d) canAim = true;
             }
 
-            const drawDuration = 0.85;
+            const drawDuration = isRaider ? 1.15 : 0.85;
             if (canAim) {
               e.bowDrawTimer = (e.bowDrawTimer || 0) + mdt;
               e.bowDrawProg = Math.min(1.0, e.bowDrawTimer / drawDuration);
               if (e.bowDrawTimer >= drawDuration) {
                 e.bowDrawTimer = 0;
                 e.bowDrawProg = 0;
-                e.attackCooldown = 1.45;
+                e.attackCooldown = isRaider ? 1.65 : 1.45;
                 e.attackAnim = 0.28;
-                const spd = 23.0;
-                const grav = 14.0;
+                const spd = isRaider ? 26.0 : 23.0;
+                const grav = isRaider ? 11.0 : 14.0;
                 const flightT = Math.max(0.08, horizD / spd);
                 const dirX = Math.sin(e.yaw);
                 const dirZ = Math.cos(e.yaw);
@@ -2100,7 +2187,7 @@ export class Renderer {
                 const vy = Math.max(-14, Math.min(16, (aimDy + 0.5 * grav * flightT * flightT) / flightT));
                 world.projectiles.push({
                   kind: 'arrow',
-                  owner: 'skeleton',
+                  owner: isRaider ? 'raider' : 'skeleton',
                   attacker: e,
                   x: spawnX,
                   y: spawnY,
@@ -2361,9 +2448,9 @@ export class Renderer {
             }
           } else {
             if (e.kind === 'vindicator') e.charging = false;
-            if (e.kind === 'skeleton' && e.bowDrawTimer > 0) {
+            if ((e.kind === 'skeleton' || e.kind === 'raider') && e.bowDrawTimer > 0) {
               e.bowDrawTimer = Math.max(0, e.bowDrawTimer - mdt * 3.0);
-              e.bowDrawProg = e.bowDrawTimer / 0.85;
+              e.bowDrawProg = e.bowDrawTimer / (e.kind === 'raider' ? 1.15 : 0.85);
             }
             if (e.kind === 'creeper' && e.fuseTimer > 0) {
               e.fuseTimer = Math.max(0, e.fuseTimer - mdt * 1.5);
@@ -3250,7 +3337,7 @@ export class Renderer {
           pushBox(verts, pr.x, pr.y, pr.z, 0.045, 0.045, 0.62, ayaw, [0.56, 0.38, 0.20]);
           const tipCol = pr.flame ? [1.0, 0.56, 0.14] : (pr.piercingLeft > 0 ? [0.42, 0.96, 1.0] : (pr.isCrit ? [1.0, 0.92, 0.48] : [0.35, 0.38, 0.44]));
           pushBox((pr.flame || pr.piercingLeft > 0 || pr.isCrit) ? emVerts : verts, pr.x + afx * 0.34, pr.y, pr.z + afz * 0.34, 0.075, 0.075, 0.12, ayaw, tipCol);
-          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, pr.owner === 'skeleton' ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]);
+          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, (pr.owner === 'skeleton' || pr.owner === 'raider') ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]);
           if (pr.isCrit || pr.flame) {
             const trailCol = pr.flame ? [1.0, 0.48, 0.12] : [1.0, 0.94, 0.62];
             pushBox(emVerts, pr.x - afx * 0.46, pr.y, pr.z - afz * 0.46, 0.065, 0.065, 0.065, time * 14 + pi, trailCol);
@@ -3710,17 +3797,21 @@ export class Renderer {
         part(verts, -0.13 * sc, 0.38 * sc + liftB, -swing, 0.20 * sc, 0.56 * sc, 0.22 * sc, pants);
         part(verts, 0.13 * sc, 0.08 * sc + liftA, swing + 0.02 * sc, 0.21 * sc, 0.16 * sc, 0.25 * sc, boot);
         part(verts, -0.13 * sc, 0.08 * sc + liftB, -swing + 0.02 * sc, 0.21 * sc, 0.16 * sc, 0.25 * sc, boot);
-      } else if (e.kind === 'vindicator' || e.kind === 'evoker') {
-        // Woodland Mansion Illagers: Pale gray skin, angry brow, Villager nose; Vindicator (slate tunic + raised 3D Iron Axe) vs Evoker (black & gold robe + spell glow)!
+      } else if (e.kind === 'vindicator' || e.kind === 'evoker' || e.kind === 'raider') {
+        // Living Illagers: Pale gray skin, angry brow, Villager nose;
+        // - Vindicator (slate tunic + raised 3D Iron Axe)
+        // - Evoker (black & gold robe + spell glow)
+        // - Outpost Raider / Pillager (crimson-maroon jacket, dark leather harness + aimed 3D Heavy Crossbow!)
         const isEvoker = e.kind === 'evoker';
+        const isRaider = e.kind === 'raider';
         const swing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
         const skin = tint([0.58, 0.61, 0.60]);
         const skinDark = tint([0.45, 0.48, 0.47]);
         const brow = tint([0.16, 0.16, 0.18]);
-        const robe = isEvoker ? tint([0.12, 0.11, 0.15]) : tint([0.26, 0.32, 0.42]);
-        const trim = isEvoker ? tint([0.94, 0.76, 0.20]) : tint([0.18, 0.22, 0.28]);
+        const robe = isEvoker ? tint([0.12, 0.11, 0.15]) : (isRaider ? tint([0.42, 0.16, 0.18]) : tint([0.26, 0.32, 0.42]));
+        const trim = isEvoker ? tint([0.94, 0.76, 0.20]) : (isRaider ? tint([0.22, 0.24, 0.29]) : tint([0.18, 0.22, 0.28]));
         const hy = 1.62 + walkBob;
 
         // Pale Illager Head + Angry Furrowed Eyebrow + Iconic Nose
@@ -3728,17 +3819,23 @@ export class Renderer {
         part(verts, 0, hy + 0.07, 0.226, 0.38, 0.065, 0.03, brow);
         part(verts, 0.105, hy, 0.224, 0.10, 0.062, 0.024, whiteEye);
         part(verts, -0.105, hy, 0.224, 0.10, 0.062, 0.024, whiteEye);
-        part(verts, 0.095, hy, 0.236, 0.05, 0.05, 0.02, isEvoker ? tint([0.18, 0.74, 0.36]) : tint([0.20, 0.48, 0.78]));
-        part(verts, -0.095, hy, 0.236, 0.05, 0.05, 0.02, isEvoker ? tint([0.18, 0.74, 0.36]) : tint([0.20, 0.48, 0.78]));
+        const irisCol = isEvoker ? tint([0.18, 0.74, 0.36]) : (isRaider ? tint([0.24, 0.46, 0.32]) : tint([0.20, 0.48, 0.78]));
+        part(verts, 0.095, hy, 0.236, 0.05, 0.05, 0.02, irisCol);
+        part(verts, -0.095, hy, 0.236, 0.05, 0.05, 0.02, irisCol);
         part(verts, 0, hy - 0.12, 0.27, 0.115, 0.22, 0.13, skinDark);
 
-        // Coat / Robe (+ ornate gold trim for Evoker!)
+        // Coat / Robe (+ ornate gold trim for Evoker / tactical leather harness for Raider)
         part(verts, 0, 0.94 + walkBob, 0, 0.52, 0.84, 0.32, robe);
         if (isEvoker) {
           part(verts, 0, 1.32 + walkBob, 0.165, 0.46, 0.06, 0.03, trim);
           part(verts, 0, 0.56 + walkBob, 0.165, 0.52, 0.07, 0.03, trim);
           part(verts, 0.20, 0.94 + walkBob, 0.165, 0.055, 0.78, 0.03, trim);
           part(verts, -0.20, 0.94 + walkBob, 0.165, 0.055, 0.78, 0.03, trim);
+        } else if (isRaider) {
+          part(verts, 0, 1.24 + walkBob, 0.168, 0.50, 0.18, 0.035, trim); // Dark shoulder pauldrons/collar
+          part(verts, 0, 0.90 + walkBob, 0.168, 0.22, 0.58, 0.03, tint([0.30, 0.22, 0.16])); // Leather chest tunic
+          part(verts, 0, 0.74 + walkBob, 0, 0.54, 0.09, 0.34, tint([0.24, 0.16, 0.10])); // Utility belt
+          part(verts, 0, 0.74 + walkBob, 0.175, 0.11, 0.09, 0.03, tint([0.82, 0.72, 0.34])); // Brass buckle
         } else {
           part(verts, 0, 0.82 + walkBob, 0.165, 0.32, 0.56, 0.03, tint([0.16, 0.38, 0.46]));
           part(verts, 0, 0.74 + walkBob, 0, 0.54, 0.08, 0.34, tint([0.26, 0.18, 0.12]));
@@ -3751,6 +3848,22 @@ export class Renderer {
           part(verts, -0.36, 1.48 + walkBob, 0.10, 0.18, 0.54, 0.18, robe);
           part(emVerts, 0.36, 1.78 + walkBob, 0.14, 0.16, 0.16, 0.16, sc);
           part(emVerts, -0.36, 1.78 + walkBob, 0.14, 0.16, 0.16, 0.16, sc);
+        } else if (isRaider) {
+          // Outpost Raider holds a sculpted 3D Heavy Crossbow aimed forward with two arms!
+          const drawP = e.bowDrawProg || 0;
+          const aimY = 1.20 + walkBob + Math.sin(e.aimPitch || 0) * 0.14;
+          part(verts, 0.28, aimY, 0.26, 0.16, 0.16, 0.50, robe);
+          part(verts, -0.22, aimY - 0.02, 0.34, 0.16, 0.16, 0.50, robe);
+          // Crossbow stock & iron prod limbs
+          part(verts, 0.04, aimY + 0.02, 0.56, 0.10, 0.10, 0.54, tint([0.46, 0.28, 0.14]));
+          part(verts, 0.04, aimY + 0.04, 0.78, 0.62, 0.06, 0.08, tint([0.36, 0.40, 0.46]));
+          // Drawn bowstring + nocked crimson-fletched bolt
+          const strZ = 0.72 - drawP * 0.22;
+          part(verts, 0.04, aimY + 0.04, strZ, 0.56, 0.025, 0.025, tint([0.86, 0.86, 0.90]));
+          if (drawP > 0.15) {
+            part(verts, 0.04, aimY + 0.075, strZ + 0.16, 0.04, 0.04, 0.44, tint([0.56, 0.38, 0.20]));
+            part(emVerts, 0.04, aimY + 0.075, strZ + 0.38, 0.06, 0.06, 0.08, drawP > 0.8 ? [1.0, 0.45, 0.32] : [0.76, 0.82, 0.88]);
+          }
         } else if (!isEvoker && e.charging) {
           // Vindicator unfolds arms & brandishes 3D Iron Axe overhead when charging!
           const axeLift = 0.24 - lunge * 0.7;

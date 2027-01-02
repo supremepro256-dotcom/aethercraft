@@ -1133,8 +1133,13 @@ export class UIManager {
       }
     }
 
-    // Live Mob Target Health Bar HUD (dirty-checked)
-    const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
+    // Live Mob Target Health Bar HUD (strictly aimed mob OR personally player-damaged mob within 5s & <=32 blocks)
+    const aimedMob = (p.targetEntity && p.targetEntity.hp > 0) ? p.targetEntity : null;
+    const recentHitMob = (
+      p.lastHitEntity && p.lastHitEntity.hp > 0 && (p.lastHitEntityTimer || 0) > 0 &&
+      Math.hypot(p.lastHitEntity.x - p.x, p.lastHitEntity.z - p.z) <= 32
+    ) ? p.lastHitEntity : null;
+    const activeMob = aimedMob || recentHitMob;
     if (activeMob && el.mobBar) {
       el.mobBar.classList.add('show');
       const mobKey = `${activeMob.name}|${Math.ceil(activeMob.hp)}|${activeMob.maxHp}|${activeMob.hostile}`;
@@ -3537,7 +3542,7 @@ export class UIManager {
         <div class="dev-card">
           <div class="field-label" style="margin:0;">Spawn Test Mob (5m Ahead)</div>
           <div class="dev-btn-row">
-            ${['zombie', 'baby_zombie', 'zombie_villager', 'drowned', 'skeleton', 'spider', 'cave_spider', 'creeper', 'witch', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'villager', 'sheep', 'cow', 'horse'].map((m) =>
+            ${['zombie', 'baby_zombie', 'zombie_villager', 'drowned', 'skeleton', 'spider', 'cave_spider', 'creeper', 'witch', 'raider', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'villager', 'sheep', 'cow', 'horse'].map((m) =>
               `<button class="btn-secondary" data-dev-mob="${m}">${m.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())}</button>`
             ).join('')}
           </div>

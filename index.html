@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b0e13" />
-  <meta name="aethercraft-build" content="4eb134ed" />
+  <meta name="aethercraft-build" content="47c96f20" />
   <title>AETHERCRAFT</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -61,6 +61,27 @@ html, body {
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ==================== PROGRESSIVE BOOT & WORLD LOADER ==================== */
+@keyframes bootShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+#boot-loader .boot-card {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+#boot-bar-fill {
+  background-size: 200% 100% !important;
+  animation: bootShimmer 2.1s linear infinite;
+}
+
+#boot-loader.boot-fade-out {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* ==================== TITLE SCREEN ==================== */
@@ -2540,10 +2561,25 @@ html, body {
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+  <div id="boot-loader" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 50% 34%,#182438 0%,#0d121b 55%,#070a0f 100%);color:#f0f2f5;font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;transition:opacity 0.36s ease;opacity:1;">
+    <div class="boot-card" style="width:min(500px,100%);padding:34px 32px 28px;border-radius:16px;background:rgba(13,17,24,0.84);border:1px solid rgba(255,255,255,0.12);box-shadow:0 24px 70px rgba(0,0,0,0.62),inset 0 1px 0 rgba(255,255,255,0.07);text-align:center;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.28em;text-transform:uppercase;color:#e8b85c;margin-bottom:10px;">Open-World Voxel Sandbox</div>
+      <div style="font-size:clamp(30px,5.2vw,44px);font-weight:800;letter-spacing:0.14em;line-height:1.05;color:#ffffff;text-shadow:0 6px 26px rgba(232,184,92,0.22);margin-bottom:8px;">AETHERCRAFT</div>
+      <div id="boot-subtitle" style="font-size:13px;color:rgba(218,226,238,0.72);letter-spacing:0.04em;margin-bottom:24px;">Initializing PBR Voxel Engine</div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;">
+        <span id="boot-stage" style="font-size:12px;font-weight:600;color:rgba(236,241,248,0.88);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Starting engine...</span>
+        <span id="boot-pct" style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#f5c969;letter-spacing:0.02em;flex-shrink:0;">0%</span>
+      </div>
+      <div style="width:100%;height:11px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);overflow:hidden;box-shadow:inset 0 2px 6px rgba(0,0,0,0.5);">
+        <div id="boot-bar-fill" style="width:0%;height:100%;border-radius:999px;background:linear-gradient(90deg,#d9932e 0%,#f5c969 55%,#7ee2a8 100%);box-shadow:0 0 16px rgba(245,201,105,0.55);transition:width 0.14s ease-out;"></div>
+      </div>
+      <div id="boot-tip" style="margin-top:18px;font-size:11.5px;line-height:1.5;color:rgba(195,206,222,0.62);min-height:18px;">Tip: Hold RMB to eat food, charge Crossbows, draw Bows, or throw Tridents.</div>
+    </div>
+  </div>
   <script>
 (() => {
 'use strict';
-window.__AETHERCRAFT_BUILD__ = '4eb134ed';
+window.__AETHERCRAFT_BUILD__ = '47c96f20';
 
 // ---------------- constants.js ----------------
 // ============================================================================
@@ -8669,66 +8705,107 @@ function makeTile(layerId) {
 
 const MC_TEX_SIZE = 16;
 class TextureAtlas {
-  constructor() {
+  constructor(opts = {}) {
     this.albedoLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.normalLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.pbrLayers = new Uint8Array(MC_TEX_SIZE * MC_TEX_SIZE * 4 * NUM_TEXTURES);
     this.tileCanvases = new Array(NUM_TEXTURES);
     this.iconCache = new Map();
-    this._generateAll();
-  }
-
-  _generateAll() {
-    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
-    for (let id = 0; id < NUM_TEXTURES; id++) {
-      const tile = makeTile(id);
-      this.albedoLayers.set(tile.albedo, id * stride);
-      this.normalLayers.set(tile.normal, id * stride);
-      this.pbrLayers.set(tile.pbr, id * stride);
-
-      // Keep crisp 16x16 offscreen canvas copy for authentic pixelated isometric UI icons
-      const c = document.createElement('canvas');
-      c.width = MC_TEX_SIZE;
-      c.height = MC_TEX_SIZE;
-      const ctx = c.getContext('2d');
-      const img = ctx.createImageData(MC_TEX_SIZE, MC_TEX_SIZE);
-      img.data.set(tile.albedo);
-      ctx.putImageData(img, 0, 0);
-      this.tileCanvases[id] = c;
+    this.generated = false;
+    if (!opts.lazy) {
+      this._generateAll();
     }
   }
 
-  uploadToGL(gl) {
-    const createArrayTex = (data, srgb = false, nearestMip = true) => {
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-      gl.texImage3D(
-        gl.TEXTURE_2D_ARRAY,
-        0,
-        srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-        MC_TEX_SIZE,
-        MC_TEX_SIZE,
-        NUM_TEXTURES,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        data
-      );
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      // Strict Minecraft GL_NEAREST filtering (no anisotropic bilinear override that smears 16x16 pixel edges!)
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, nearestMip ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      return tex;
-    };
+  _generateTile(id, stride) {
+    const tile = makeTile(id);
+    this.albedoLayers.set(tile.albedo, id * stride);
+    this.normalLayers.set(tile.normal, id * stride);
+    this.pbrLayers.set(tile.pbr, id * stride);
 
+    // Keep crisp 16x16 offscreen canvas copy for authentic pixelated isometric UI icons
+    const c = document.createElement('canvas');
+    c.width = MC_TEX_SIZE;
+    c.height = MC_TEX_SIZE;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(MC_TEX_SIZE, MC_TEX_SIZE);
+    img.data.set(tile.albedo);
+    ctx.putImageData(img, 0, 0);
+    this.tileCanvases[id] = c;
+  }
+
+  _generateAll() {
+    if (this.generated) return;
+    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
+    for (let id = 0; id < NUM_TEXTURES; id++) {
+      this._generateTile(id, stride);
+    }
+    this.generated = true;
+  }
+
+  async generateAllAsync(onProgress = null, yieldFn = null, batchSize = 14) {
+    if (this.generated) {
+      if (onProgress) onProgress(NUM_TEXTURES, NUM_TEXTURES);
+      return;
+    }
+    const stride = MC_TEX_SIZE * MC_TEX_SIZE * 4;
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    for (let id = 0; id < NUM_TEXTURES; id++) {
+      this._generateTile(id, stride);
+      const done = id + 1;
+      if (done % batchSize === 0 || done === NUM_TEXTURES) {
+        if (onProgress) onProgress(done, NUM_TEXTURES);
+        await doYield();
+      }
+    }
+    this.generated = true;
+  }
+
+  _createArrayTex(gl, data, srgb = false, nearestMip = true) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texImage3D(
+      gl.TEXTURE_2D_ARRAY,
+      0,
+      srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+      MC_TEX_SIZE,
+      MC_TEX_SIZE,
+      NUM_TEXTURES,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      data
+    );
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    // Strict Minecraft GL_NEAREST filtering (no anisotropic bilinear override that smears 16x16 pixel edges!)
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, nearestMip ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return tex;
+  }
+
+  uploadToGL(gl) {
     return {
-      albedoTex: createArrayTex(this.albedoLayers, true, true),
-      normalTex: createArrayTex(this.normalLayers, false, false),
-      pbrTex: createArrayTex(this.pbrLayers, false, true),
+      albedoTex: this._createArrayTex(gl, this.albedoLayers, true, true),
+      normalTex: this._createArrayTex(gl, this.normalLayers, false, false),
+      pbrTex: this._createArrayTex(gl, this.pbrLayers, false, true),
     };
+  }
+
+  async uploadToGLAsync(gl, onProgress = null, yieldFn = null) {
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    const albedoTex = this._createArrayTex(gl, this.albedoLayers, true, true);
+    if (onProgress) onProgress(1, 3, 'Albedo texture array');
+    await doYield();
+    const normalTex = this._createArrayTex(gl, this.normalLayers, false, false);
+    if (onProgress) onProgress(2, 3, 'Normal map array');
+    await doYield();
+    const pbrTex = this._createArrayTex(gl, this.pbrLayers, false, true);
+    if (onProgress) onProgress(3, 3, 'PBR material array');
+    await doYield();
+    return { albedoTex, normalTex, pbrTex };
   }
 
   _drawBedIcon(ctx, bedColor) {
@@ -11955,14 +12032,9 @@ class StructureManager {
       return st;
     }
     if (rx === 0 && rz === -1) {
-      const wx = 26, wz = -28;
-      const col = this.sampler.sampleColumn(wx, wz);
-      const st = {
-        rx, rz, x: wx, y: Math.max(SEA_LEVEL + 2, col.height), z: wz,
-        type: STRUCT_TYPE.PILLAGER_OUTPOST, biomeId: col.biomeId, radius: 20, clearRadius: 20,
-      };
-      this.regionCache.set(key, st);
-      return st;
+      // Keep starter Spawn & Frontier Village surroundings peaceful (Raider Outposts must stay >= 160m from spawn & >= 120m from every Village!)
+      this.regionCache.set(key, null);
+      return null;
     }
     if (rx === -1 && rz === 0) {
       const wx = -30, wz = 18;
@@ -12146,9 +12218,64 @@ class StructureManager {
       else { type = STRUCT_TYPE.WAYSTONE; radius = 12; clearRadius = 12; }
     }
 
+    // Strict spacing guard: Pillager Outposts must stay >= 160m from Spawn and >= 120m from EVERY Village!
+    if (type === STRUCT_TYPE.PILLAGER_OUTPOST && !this._isSafeOutpostSite(rx, rz, wx, wz)) {
+      type = STRUCT_TYPE.TRAIL_RUINS;
+      radius = 14;
+      clearRadius = 14;
+    }
+
     const st = { rx, rz, x: wx, y, z: wz, type, biomeId: col.biomeId, radius, clearRadius, ...extra };
     this.regionCache.set(key, st);
     return st;
+  }
+
+  // Deterministic non-recursive spacing verifier for Pillager Outposts (>=160m from Spawn, >=120m from any Village)
+  _isSafeOutpostSite(rx, rz, wx, wz) {
+    if (Math.hypot(wx, wz) < 160) return false;
+    // Always guard starter Frontier Village at (38, 38)
+    if (Math.hypot(wx - 38, wz - 38) < 120) return false;
+    const span = REGION_CHUNKS * CHUNK_SIZE;
+    for (let drz = -2; drz <= 2; drz++) {
+      for (let drx = -2; drx <= 2; drx++) {
+        if (drx === 0 && drz === 0) continue;
+        const nrx = rx + drx;
+        const nrz = rz + drz;
+        const nKey = `${nrx},${nrz}`;
+        const cached = this.regionCache.get(nKey);
+        if (cached !== undefined) {
+          if (cached && (cached.type === STRUCT_TYPE.VILLAGE || cached.type === STRUCT_TYPE.DESERT_VILLAGE)) {
+            if (Math.hypot(wx - cached.x, wz - cached.z) < 120) return false;
+          }
+          continue;
+        }
+        // Check deterministic macro-cell winner without recursing back into getRegionStructure
+        const nmx = Math.floor(nrx / 2), nmz = Math.floor(nrz / 2);
+        const nWin = Math.floor(hashCoords(this.seed, nmx, nmz, 613) * 4) & 3;
+        const nSlot = ((nrx & 1) | ((nrz & 1) << 1));
+        if (nSlot !== nWin) continue;
+        if (hashCoords(this.seed, nrx, nrz, 777) > 0.64) continue;
+        const nox = Math.floor(hashCoords(this.seed, nrx, nrz, 101) * (span - 44)) + 22;
+        const noz = Math.floor(hashCoords(this.seed, nrx, nrz, 202) * (span - 44)) + 22;
+        const nwx = nrx * span + nox;
+        const nwz = nrz * span + noz;
+        if (Math.hypot(wx - nwx, wz - nwz) >= 120) continue;
+        const ncol = this.sampler.sampleColumn(nwx, nwz);
+        const np = hashCoords(this.seed, nrx, nrz, 303);
+        if (np > 0.87 || ncol.height <= SEA_LEVEL - 2) continue;
+        const b = ncol.biomeId;
+        const isVil = (b === BIOME.DESERT && np >= 0.62 && np < 0.82)
+          || (b === BIOME.HIGHLANDS && np >= 0.24 && np < 0.56)
+          || (b === BIOME.LAGOON && !(ncol.height <= SEA_LEVEL + 2 && np < 0.32) && np >= 0.64 && np < 0.80)
+          || (b === BIOME.SWAMP && np >= 0.78)
+          || (b === BIOME.ALPINE && np >= 0.46 && np < 0.68)
+          || (b === BIOME.SAVANNA && np >= 0.30 && np < 0.64)
+          || (b === BIOME.AUTUMN && np >= 0.34 && np < 0.66)
+          || (b === BIOME.SAKURA && np >= 0.44 && np < 0.72);
+        if (isVil) return false;
+      }
+    }
+    return true;
   }
 
   getNearbyStructures(wx, wz, regionRadius = 4) {
@@ -19490,7 +19617,7 @@ function parseColorToRgb(str) {
   return [0.75, 0.52, 0.99];
 }
 class Renderer {
-  constructor(canvas, atlas) {
+  constructor(canvas, atlas, opts = {}) {
     this.canvas = canvas;
     this.atlas = atlas;
     const gl = canvas.getContext('webgl2', {
@@ -19545,35 +19672,15 @@ class Renderer {
     this.lastInvViewProj = M4.identity(M4.create());
     this.lastCamPos = [0, 42, 0];
     this._frameCounter = 0;
-
-    // Upload PBR texture arrays
-    const tex = atlas.uploadToGL(gl);
-    this.albedoTex = tex.albedoTex;
-    this.normalTex = tex.normalTex;
-    this.pbrTex = tex.pbrTex;
-
-    // Compile shader programs
-    this.progShadow = this._makeProgram(SHADOW_VERT, SHADOW_FRAG);
-    this.progWorld = this._makeProgram(WORLD_VERT, WORLD_FRAG);
-    this.progSky = this._makeProgram(SKY_VERT, SKY_FRAG);
-    this.progCloud = this._makeProgram(CLOUD_VERT, CLOUD_FRAG);
-    this.progSolid = this._makeProgram(SOLID_VERT, SOLID_FRAG);
-    this.progGlow = this._makeProgram(GLOW_VERT, GLOW_FRAG);
-    this.progViewmodel = this._makeProgram(VIEWMODEL_VERT, VIEWMODEL_FRAG);
     this._lastHandLight = { power: 0, rLight: 0, lLight: 0, pos: [0, 0, 0] };
-    this.progCrack = this._makeProgram(CRACK_VERT, CRACK_FRAG);
-    this.progBright = this._makeProgram(SKY_VERT, BRIGHT_FRAG);
-    this.progBlur = this._makeProgram(SKY_VERT, BLUR_FRAG);
-    this.progComposite = this._makeProgram(SKY_VERT, COMPOSITE_FRAG);
 
-    // Geometry buffers
-    this._initScreenQuad();
-    this._initClouds();
-    this._initPrimitives();
-    this._initShadowFBO(this.settings.shadowSize);
+    this.albedoTex = null;
+    this.normalTex = null;
+    this.pbrTex = null;
     this.sceneFbo = null;
     this.width = 1;
     this.height = 1;
+    this.initialized = false;
 
     // Dynamic VFX & Living World
     this.particles = [];
@@ -19592,7 +19699,88 @@ class Renderer {
       dayFactor: 1.0,
     };
 
+    if (!opts.lazy) {
+      this._initSync();
+    }
+  }
+
+  _initSync() {
+    if (this.initialized) return;
+    const tex = this.atlas.uploadToGL(this.gl);
+    this.albedoTex = tex.albedoTex;
+    this.normalTex = tex.normalTex;
+    this.pbrTex = tex.pbrTex;
+
+    this.progShadow = this._makeProgram(SHADOW_VERT, SHADOW_FRAG);
+    this.progWorld = this._makeProgram(WORLD_VERT, WORLD_FRAG);
+    this.progSky = this._makeProgram(SKY_VERT, SKY_FRAG);
+    this.progCloud = this._makeProgram(CLOUD_VERT, CLOUD_FRAG);
+    this.progSolid = this._makeProgram(SOLID_VERT, SOLID_FRAG);
+    this.progGlow = this._makeProgram(GLOW_VERT, GLOW_FRAG);
+    this.progViewmodel = this._makeProgram(VIEWMODEL_VERT, VIEWMODEL_FRAG);
+    this.progCrack = this._makeProgram(CRACK_VERT, CRACK_FRAG);
+    this.progBright = this._makeProgram(SKY_VERT, BRIGHT_FRAG);
+    this.progBlur = this._makeProgram(SKY_VERT, BLUR_FRAG);
+    this.progComposite = this._makeProgram(SKY_VERT, COMPOSITE_FRAG);
+
+    this._initScreenQuad();
+    this._initClouds();
+    this._initPrimitives();
+    this._initShadowFBO(this.settings.shadowSize);
     this.resize();
+    this.initialized = true;
+  }
+
+  async initShadersAsync(onProgress = null, yieldFn = null) {
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    const specs = [
+      ['progShadow', SHADOW_VERT, SHADOW_FRAG, 'Shadow pass shader'],
+      ['progWorld', WORLD_VERT, WORLD_FRAG, 'PBR world shader'],
+      ['progSky', SKY_VERT, SKY_FRAG, 'Atmospheric sky shader'],
+      ['progCloud', CLOUD_VERT, CLOUD_FRAG, 'Volumetric cloud shader'],
+      ['progSolid', SOLID_VERT, SOLID_FRAG, 'Entity & mob shader'],
+      ['progGlow', GLOW_VERT, GLOW_FRAG, 'Emissive glow shader'],
+      ['progViewmodel', VIEWMODEL_VERT, VIEWMODEL_FRAG, '3D viewmodel shader'],
+      ['progCrack', CRACK_VERT, CRACK_FRAG, 'Block fracture shader'],
+      ['progBright', SKY_VERT, BRIGHT_FRAG, 'HDR bloom threshold'],
+      ['progBlur', SKY_VERT, BLUR_FRAG, 'Bloom blur pipeline'],
+      ['progComposite', SKY_VERT, COMPOSITE_FRAG, 'Post-FX composite shader'],
+    ];
+    for (let i = 0; i < specs.length; i++) {
+      const [prop, vs, fs, label] = specs[i];
+      this[prop] = this._makeProgram(vs, fs);
+      const done = i + 1;
+      if (done % 2 === 0 || done === specs.length) {
+        if (onProgress) onProgress(done, specs.length, label);
+        await doYield();
+      }
+    }
+  }
+
+  async uploadTexturesAndBuffersAsync(onProgress = null, yieldFn = null) {
+    if (this.initialized) {
+      if (onProgress) onProgress(1, 1, 'GPU ready');
+      return;
+    }
+    const doYield = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+    const tex = await this.atlas.uploadToGLAsync(this.gl, (done, total, label) => {
+      if (onProgress) onProgress(done, total + 2, `Uploading ${label}...`);
+    }, doYield);
+    this.albedoTex = tex.albedoTex;
+    this.normalTex = tex.normalTex;
+    this.pbrTex = tex.pbrTex;
+
+    this._initScreenQuad();
+    this._initClouds();
+    this._initPrimitives();
+    if (onProgress) onProgress(4, 5, 'Building 3D primitives & cloud geometry...');
+    await doYield();
+
+    this._initShadowFBO(this.settings.shadowSize);
+    this.resize();
+    this.initialized = true;
+    if (onProgress) onProgress(5, 5, 'Finalizing shadow & post-FX buffers...');
+    await doYield();
   }
 
   _compileShader(type, src) {
@@ -20104,6 +20292,7 @@ class Renderer {
       cave_spider:     { name: 'Cave Spider',        hp: 12, hostile: true,  radius: 0.35, height: 0.50, color: [0.08, 0.24, 0.28] },
       skeleton:        { name: 'Skeleton Archer',    hp: 20, hostile: true,  radius: 0.56, height: 1.85, color: [0.88, 0.88, 0.84] },
       creeper:         { name: 'Creeper',            hp: 20, hostile: true,  radius: 0.54, height: 1.72, color: [0.24, 0.72, 0.22] },
+      raider:          { name: 'Outpost Raider',     hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.34, 0.24, 0.28] },
       vindicator:      { name: 'Vindicator',         hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.32, 0.38, 0.48] },
       evoker:          { name: 'Evoker',             hp: 24, hostile: true,  radius: 0.54, height: 1.92, color: [0.16, 0.15, 0.19] },
       vex:             { name: 'Vex',                hp: 14, hostile: true,  radius: 0.22, height: 0.80, color: [0.64, 0.74, 0.86] },
@@ -20587,14 +20776,37 @@ class Renderer {
         } else if (!isSubmerged && !isUnderground && st.type === STRUCT_TYPE.PILLAGER_OUTPOST) {
           let pCount = 0;
           for (const e of this.entities) {
-            if ((e.kind === 'vindicator' || e.kind === 'skeleton') && Math.hypot(e.x - st.x, e.z - st.z) < 24) pCount++;
+            if (e.kind === 'raider' && Math.hypot(e.x - st.x, e.z - st.z) < 28) pCount++;
           }
-          if (pCount < 2) {
-            const ang = pCount * 2.4 + 0.6;
-            const px = Math.floor(st.x + Math.cos(ang) * 7) + 0.5;
-            const pz = Math.floor(st.z + Math.sin(ang) * 7) + 0.5;
-            const py = Math.max(SEA_LEVEL + 2, world.sampler.sampleColumn(Math.floor(px), Math.floor(pz)).height + 1);
-            this.entities.push(this._makeMob('skeleton', px, py, pz, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
+          if (pCount < 3) {
+            // Safe courtyard perimeter offsets outside tower walls (-3..3), East/West tents (+/-9, +4) & NW cage (-8, -7)
+            const spots = [
+              [6, -4],
+              [-6, 6],
+              [1, 7],
+              [5, 6],
+              [-5, -1],
+            ];
+            const [ox, oz] = spots[pCount % spots.length];
+            const bx = Math.floor(st.x + ox);
+            const bz = Math.floor(st.z + oz);
+            const baseEst = Math.max(SEA_LEVEL + 1, world.sampler.sampleColumn(bx, bz).height);
+            let safeY = null;
+            for (let sy = baseEst + 4; sy >= Math.max(SEA_LEVEL + 1, baseEst - 4); sy--) {
+              const bFloor = world.getBlock(bx, sy - 1, bz);
+              const bFeet = world.getBlock(bx, sy, bz);
+              const bHead = world.getBlock(bx, sy + 1, bz);
+              const floorSolid = bFloor !== B.AIR && BLOCKS[bFloor]?.solid && bFloor !== B.CAMPFIRE && bFloor !== B.CACTUS;
+              const clearFeet = bFeet === B.AIR || (!BLOCKS[bFeet]?.solid && bFeet !== B.FIRE && bFeet !== B.LAVA && bFeet !== B.WATER && bFeet !== B.CAMPFIRE);
+              const clearHead = bHead === B.AIR || (!BLOCKS[bHead]?.solid && bHead !== B.FIRE && bHead !== B.LAVA);
+              if (floorSolid && clearFeet && clearHead) {
+                safeY = sy;
+                break;
+              }
+            }
+            if (safeY !== null) {
+              this.entities.push(this._makeMob('raider', bx + 0.5, safeY, bz + 0.5, { name: 'Outpost Raider', homeX: st.x, homeZ: st.z }));
+            }
           }
         } else if (st.type === STRUCT_TYPE.DUNGEON && dSt < 28) {
           let dCount = 0;
@@ -20801,13 +21013,14 @@ class Renderer {
             if (e.burnTickTimer <= 0) {
               e.burnTickTimer = 0.95;
               if (player?._damageMob) {
-                player._damageMob(e, 1, false, 0, 0, 0, { fireSeconds: 0.5 });
+                player._damageMob(e, 1, false, 0, 0, 0, { fireSeconds: 0.5, environmental: true });
               } else {
                 e.hp = Math.max(0, e.hp - 1);
                 e.hurtTimer = 0.28;
               }
               if (e.hp <= 0) {
-                this.entities.splice(i, 1);
+                const deadIdx = this.entities.indexOf(e);
+                if (deadIdx >= 0) this.entities.splice(deadIdx, 1);
                 continue;
               }
             }
@@ -21130,7 +21343,8 @@ class Renderer {
               e.moving = distPlayer > 1.4;
               desiredSpeed = 2.25;
             }
-          } else if (e.kind === 'skeleton' && !playerHidden && distPlayer < 18 && dyP < 7) {
+          } else if ((e.kind === 'skeleton' || e.kind === 'raider') && !playerHidden && distPlayer < 18 && dyP < 7) {
+            const isRaider = e.kind === 'raider';
             const aimYaw = Math.atan2(playerPos[0] - e.x, playerPos[2] - e.z);
             e.targetYaw = aimYaw;
             turnSpeed = 7.8;
@@ -21139,7 +21353,7 @@ class Renderer {
             if (distPlayer > 12.5) {
               e.moveYaw = aimYaw;
               e.moving = true;
-              desiredSpeed = 2.15;
+              desiredSpeed = isRaider ? 2.35 : 2.15;
             } else if (distPlayer < 5.2) {
               e.moveYaw = aimYaw + Math.PI + strafeDir * 0.35;
               e.moving = true;
@@ -21174,17 +21388,17 @@ class Renderer {
               if (clearDist + 0.4 >= dist3d) canAim = true;
             }
 
-            const drawDuration = 0.85;
+            const drawDuration = isRaider ? 1.15 : 0.85;
             if (canAim) {
               e.bowDrawTimer = (e.bowDrawTimer || 0) + mdt;
               e.bowDrawProg = Math.min(1.0, e.bowDrawTimer / drawDuration);
               if (e.bowDrawTimer >= drawDuration) {
                 e.bowDrawTimer = 0;
                 e.bowDrawProg = 0;
-                e.attackCooldown = 1.45;
+                e.attackCooldown = isRaider ? 1.65 : 1.45;
                 e.attackAnim = 0.28;
-                const spd = 23.0;
-                const grav = 14.0;
+                const spd = isRaider ? 26.0 : 23.0;
+                const grav = isRaider ? 11.0 : 14.0;
                 const flightT = Math.max(0.08, horizD / spd);
                 const dirX = Math.sin(e.yaw);
                 const dirZ = Math.cos(e.yaw);
@@ -21200,7 +21414,7 @@ class Renderer {
                 const vy = Math.max(-14, Math.min(16, (aimDy + 0.5 * grav * flightT * flightT) / flightT));
                 world.projectiles.push({
                   kind: 'arrow',
-                  owner: 'skeleton',
+                  owner: isRaider ? 'raider' : 'skeleton',
                   attacker: e,
                   x: spawnX,
                   y: spawnY,
@@ -21461,9 +21675,9 @@ class Renderer {
             }
           } else {
             if (e.kind === 'vindicator') e.charging = false;
-            if (e.kind === 'skeleton' && e.bowDrawTimer > 0) {
+            if ((e.kind === 'skeleton' || e.kind === 'raider') && e.bowDrawTimer > 0) {
               e.bowDrawTimer = Math.max(0, e.bowDrawTimer - mdt * 3.0);
-              e.bowDrawProg = e.bowDrawTimer / 0.85;
+              e.bowDrawProg = e.bowDrawTimer / (e.kind === 'raider' ? 1.15 : 0.85);
             }
             if (e.kind === 'creeper' && e.fuseTimer > 0) {
               e.fuseTimer = Math.max(0, e.fuseTimer - mdt * 1.5);
@@ -22350,7 +22564,7 @@ class Renderer {
           pushBox(verts, pr.x, pr.y, pr.z, 0.045, 0.045, 0.62, ayaw, [0.56, 0.38, 0.20]);
           const tipCol = pr.flame ? [1.0, 0.56, 0.14] : (pr.piercingLeft > 0 ? [0.42, 0.96, 1.0] : (pr.isCrit ? [1.0, 0.92, 0.48] : [0.35, 0.38, 0.44]));
           pushBox((pr.flame || pr.piercingLeft > 0 || pr.isCrit) ? emVerts : verts, pr.x + afx * 0.34, pr.y, pr.z + afz * 0.34, 0.075, 0.075, 0.12, ayaw, tipCol);
-          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, pr.owner === 'skeleton' ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]);
+          pushBox(verts, pr.x - afx * 0.30, pr.y, pr.z - afz * 0.30, 0.12, 0.12, 0.14, ayaw, (pr.owner === 'skeleton' || pr.owner === 'raider') ? [0.85, 0.24, 0.22] : [0.96, 0.96, 0.98]);
           if (pr.isCrit || pr.flame) {
             const trailCol = pr.flame ? [1.0, 0.48, 0.12] : [1.0, 0.94, 0.62];
             pushBox(emVerts, pr.x - afx * 0.46, pr.y, pr.z - afz * 0.46, 0.065, 0.065, 0.065, time * 14 + pi, trailCol);
@@ -22810,17 +23024,21 @@ class Renderer {
         part(verts, -0.13 * sc, 0.38 * sc + liftB, -swing, 0.20 * sc, 0.56 * sc, 0.22 * sc, pants);
         part(verts, 0.13 * sc, 0.08 * sc + liftA, swing + 0.02 * sc, 0.21 * sc, 0.16 * sc, 0.25 * sc, boot);
         part(verts, -0.13 * sc, 0.08 * sc + liftB, -swing + 0.02 * sc, 0.21 * sc, 0.16 * sc, 0.25 * sc, boot);
-      } else if (e.kind === 'vindicator' || e.kind === 'evoker') {
-        // Woodland Mansion Illagers: Pale gray skin, angry brow, Villager nose; Vindicator (slate tunic + raised 3D Iron Axe) vs Evoker (black & gold robe + spell glow)!
+      } else if (e.kind === 'vindicator' || e.kind === 'evoker' || e.kind === 'raider') {
+        // Living Illagers: Pale gray skin, angry brow, Villager nose;
+        // - Vindicator (slate tunic + raised 3D Iron Axe)
+        // - Evoker (black & gold robe + spell glow)
+        // - Outpost Raider / Pillager (crimson-maroon jacket, dark leather harness + aimed 3D Heavy Crossbow!)
         const isEvoker = e.kind === 'evoker';
+        const isRaider = e.kind === 'raider';
         const swing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
         const liftB = Math.max(0, -Math.sin(e.phase)) * 0.05 * strideAmt;
         const skin = tint([0.58, 0.61, 0.60]);
         const skinDark = tint([0.45, 0.48, 0.47]);
         const brow = tint([0.16, 0.16, 0.18]);
-        const robe = isEvoker ? tint([0.12, 0.11, 0.15]) : tint([0.26, 0.32, 0.42]);
-        const trim = isEvoker ? tint([0.94, 0.76, 0.20]) : tint([0.18, 0.22, 0.28]);
+        const robe = isEvoker ? tint([0.12, 0.11, 0.15]) : (isRaider ? tint([0.42, 0.16, 0.18]) : tint([0.26, 0.32, 0.42]));
+        const trim = isEvoker ? tint([0.94, 0.76, 0.20]) : (isRaider ? tint([0.22, 0.24, 0.29]) : tint([0.18, 0.22, 0.28]));
         const hy = 1.62 + walkBob;
 
         // Pale Illager Head + Angry Furrowed Eyebrow + Iconic Nose
@@ -22828,17 +23046,23 @@ class Renderer {
         part(verts, 0, hy + 0.07, 0.226, 0.38, 0.065, 0.03, brow);
         part(verts, 0.105, hy, 0.224, 0.10, 0.062, 0.024, whiteEye);
         part(verts, -0.105, hy, 0.224, 0.10, 0.062, 0.024, whiteEye);
-        part(verts, 0.095, hy, 0.236, 0.05, 0.05, 0.02, isEvoker ? tint([0.18, 0.74, 0.36]) : tint([0.20, 0.48, 0.78]));
-        part(verts, -0.095, hy, 0.236, 0.05, 0.05, 0.02, isEvoker ? tint([0.18, 0.74, 0.36]) : tint([0.20, 0.48, 0.78]));
+        const irisCol = isEvoker ? tint([0.18, 0.74, 0.36]) : (isRaider ? tint([0.24, 0.46, 0.32]) : tint([0.20, 0.48, 0.78]));
+        part(verts, 0.095, hy, 0.236, 0.05, 0.05, 0.02, irisCol);
+        part(verts, -0.095, hy, 0.236, 0.05, 0.05, 0.02, irisCol);
         part(verts, 0, hy - 0.12, 0.27, 0.115, 0.22, 0.13, skinDark);
 
-        // Coat / Robe (+ ornate gold trim for Evoker!)
+        // Coat / Robe (+ ornate gold trim for Evoker / tactical leather harness for Raider)
         part(verts, 0, 0.94 + walkBob, 0, 0.52, 0.84, 0.32, robe);
         if (isEvoker) {
           part(verts, 0, 1.32 + walkBob, 0.165, 0.46, 0.06, 0.03, trim);
           part(verts, 0, 0.56 + walkBob, 0.165, 0.52, 0.07, 0.03, trim);
           part(verts, 0.20, 0.94 + walkBob, 0.165, 0.055, 0.78, 0.03, trim);
           part(verts, -0.20, 0.94 + walkBob, 0.165, 0.055, 0.78, 0.03, trim);
+        } else if (isRaider) {
+          part(verts, 0, 1.24 + walkBob, 0.168, 0.50, 0.18, 0.035, trim); // Dark shoulder pauldrons/collar
+          part(verts, 0, 0.90 + walkBob, 0.168, 0.22, 0.58, 0.03, tint([0.30, 0.22, 0.16])); // Leather chest tunic
+          part(verts, 0, 0.74 + walkBob, 0, 0.54, 0.09, 0.34, tint([0.24, 0.16, 0.10])); // Utility belt
+          part(verts, 0, 0.74 + walkBob, 0.175, 0.11, 0.09, 0.03, tint([0.82, 0.72, 0.34])); // Brass buckle
         } else {
           part(verts, 0, 0.82 + walkBob, 0.165, 0.32, 0.56, 0.03, tint([0.16, 0.38, 0.46]));
           part(verts, 0, 0.74 + walkBob, 0, 0.54, 0.08, 0.34, tint([0.26, 0.18, 0.12]));
@@ -22851,6 +23075,22 @@ class Renderer {
           part(verts, -0.36, 1.48 + walkBob, 0.10, 0.18, 0.54, 0.18, robe);
           part(emVerts, 0.36, 1.78 + walkBob, 0.14, 0.16, 0.16, 0.16, sc);
           part(emVerts, -0.36, 1.78 + walkBob, 0.14, 0.16, 0.16, 0.16, sc);
+        } else if (isRaider) {
+          // Outpost Raider holds a sculpted 3D Heavy Crossbow aimed forward with two arms!
+          const drawP = e.bowDrawProg || 0;
+          const aimY = 1.20 + walkBob + Math.sin(e.aimPitch || 0) * 0.14;
+          part(verts, 0.28, aimY, 0.26, 0.16, 0.16, 0.50, robe);
+          part(verts, -0.22, aimY - 0.02, 0.34, 0.16, 0.16, 0.50, robe);
+          // Crossbow stock & iron prod limbs
+          part(verts, 0.04, aimY + 0.02, 0.56, 0.10, 0.10, 0.54, tint([0.46, 0.28, 0.14]));
+          part(verts, 0.04, aimY + 0.04, 0.78, 0.62, 0.06, 0.08, tint([0.36, 0.40, 0.46]));
+          // Drawn bowstring + nocked crimson-fletched bolt
+          const strZ = 0.72 - drawP * 0.22;
+          part(verts, 0.04, aimY + 0.04, strZ, 0.56, 0.025, 0.025, tint([0.86, 0.86, 0.90]));
+          if (drawP > 0.15) {
+            part(verts, 0.04, aimY + 0.075, strZ + 0.16, 0.04, 0.04, 0.44, tint([0.56, 0.38, 0.20]));
+            part(emVerts, 0.04, aimY + 0.075, strZ + 0.38, 0.06, 0.06, 0.08, drawP > 0.8 ? [1.0, 0.45, 0.32] : [0.76, 0.82, 0.88]);
+          }
         } else if (!isEvoker && e.charging) {
           // Vindicator unfolds arms & brandishes 3D Iron Axe overhead when charging!
           const axeLift = 0.24 - lunge * 0.7;
@@ -27074,12 +27314,14 @@ class Player {
     return false;
   }
 
-  // Apply damage to a mob (melee, arrow, trident, sweep, or blast) with physical drops, Looting, Fire Aspect & Villager reputation!
+  // Apply damage to a mob (melee, arrow, trident, sweep, blast, or environmental DoT) with physical drops, Looting, Fire Aspect & Villager reputation!
   _damageMob(entity, dmg, isCrit = false, knockX = 0, knockZ = 0, lootingLvl = 0, opts = {}) {
     if (!entity || entity.hp <= 0) return;
+    const isEnv = Boolean(opts.environmental);
+    const nowMs = Date.now();
     entity.hp = Math.max(0, entity.hp - dmg);
     entity.hurtTimer = 0.34;
-    if (!entity.hostile) entity.fleeTimer = 4.5;
+    if (!entity.hostile && !isEnv) entity.fleeTimer = 4.5;
 
     if (opts.fireSeconds > 0) {
       entity.burnTimer = Math.max(entity.burnTimer || 0, opts.fireSeconds);
@@ -27088,32 +27330,46 @@ class Player {
       entity.slowTimer = Math.max(entity.slowTimer || 0, opts.slowSeconds);
     }
 
-    // Villager hit reputation penalty & angry feedback!
-    if (entity.kind === 'villager') {
+    if (!isEnv) {
+      entity.lastPlayerHitAt = nowMs;
+      entity.lastPlayerLootingLvl = Math.max(entity.lastPlayerLootingLvl || 0, lootingLvl || 0);
+    }
+
+    // Villager hit reputation penalty & angry feedback (only when hit by the player!)
+    if (entity.kind === 'villager' && !isEnv) {
       applyVillagerHitPenalty(entity, this.renderer?.entities || []);
       this.audio?.playVillagerAngry?.();
       this.renderer?.spawnHitParticles?.(entity.x, entity.y + 1.65, entity.z, [0.95, 0.22, 0.18], 10);
     }
 
-    const kl = Math.hypot(knockX, knockZ) || 1;
-    const kbForce = 7.4 + (opts.knockBonus || 0);
-    entity.vx = (knockX / kl) * kbForce;
-    entity.vz = (knockZ / kl) * kbForce;
-    entity.vy = (entity.kind === 'fish' || entity.kind === 'bird' || entity.kind === 'vex' ||
-      entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
+    if (!isEnv && (knockX !== 0 || knockZ !== 0)) {
+      const kl = Math.hypot(knockX, knockZ) || 1;
+      const kbForce = 7.4 + (opts.knockBonus || 0);
+      entity.vx = (knockX / kl) * kbForce;
+      entity.vz = (knockZ / kl) * kbForce;
+      entity.vy = (entity.kind === 'fish' || entity.kind === 'bird' || entity.kind === 'vex' ||
+        entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
+    }
 
     const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
-    this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.98, 0.24, 0.20], isCrit ? 16 : 11);
-    this.audio?.playMobHurt?.(entity.hostile);
-
-    this.hitMarkerTimer = 0.24;
-    this.lastDamagePopup = { text: isCrit ? `CRIT -${dmg}` : `-${dmg}`, crit: isCrit, timer: 0.65 };
-    this.lastHitEntity = entity;
-    this.lastHitEntityTimer = 3.8;
+    const distToMob = Math.hypot(entity.x - this.x, entity.z - this.z);
+    if (!isEnv || distToMob <= 18) {
+      this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, isCrit ? [1.0, 0.85, 0.22] : [0.98, 0.24, 0.20], isCrit ? 16 : (isEnv ? 6 : 11));
+    }
+    if (!isEnv) {
+      this.audio?.playMobHurt?.(entity.hostile);
+      this.hitMarkerTimer = 0.24;
+      this.lastDamagePopup = { text: isCrit ? `CRIT -${dmg}` : `-${dmg}`, crit: isCrit, timer: 0.65 };
+      this.lastHitEntity = entity;
+      this.lastHitEntityTimer = 5.0;
+    }
 
     if (entity.hp <= 0) {
+      const wasPlayerKill = !isEnv || Boolean(entity.lastPlayerHitAt && (nowMs - entity.lastPlayerHitAt) <= 6500);
+      const effLooting = wasPlayerKill ? Math.max(lootingLvl || 0, entity.lastPlayerLootingLvl || 0) : 0;
+
       if (this.ridingEntity === entity) this.dismountHorse();
-      if (entity.kind === 'villager') {
+      if (entity.kind === 'villager' && wasPlayerKill) {
         applyVillagerKillPenalty(entity, this.renderer?.entities || []);
       }
       if (entity.kind === 'elder_guardian' && entity.bossId && this.world?.killedBossIds) {
@@ -27122,11 +27378,13 @@ class Player {
 
       const idx = this.renderer?.entities?.indexOf(entity) ?? -1;
       if (idx >= 0) this.renderer.entities.splice(idx, 1);
-      this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], 18);
-      this.audio?.playMobDefeat?.();
+      if (wasPlayerKill || distToMob <= 22) {
+        this.renderer?.spawnHitParticles?.(entity.x, hitY, entity.z, [0.96, 0.96, 1.0], wasPlayerKill ? 18 : 10);
+      }
+      if (wasPlayerKill) this.audio?.playMobDefeat?.();
 
-      const bonus = () => (lootingLvl > 0 ? Math.floor(Math.random() * (lootingLvl + 1)) : 0);
-      const rareAdd = lootingLvl * 0.01;
+      const bonus = () => (effLooting > 0 ? Math.floor(Math.random() * (effLooting + 1)) : 0);
+      const rareAdd = effLooting * 0.01;
       const cooked = (entity.burnTimer || 0) > 0 || (opts.fireSeconds || 0) > 0;
       const drops = [];
 
@@ -27151,36 +27409,48 @@ class Player {
         drops.push({ id: ITEM.GUNPOWDER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
       } else if (entity.kind === 'zombie' || entity.kind === 'zombie_villager' || entity.kind === 'baby_zombie') {
         drops.push({ id: ITEM.ROTTEN_FLESH, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        if (Math.random() < 0.08 + rareAdd) drops.push({ id: ITEM.IRON_INGOT, count: 1 });
+        if (wasPlayerKill && Math.random() < 0.08 + rareAdd) drops.push({ id: ITEM.IRON_INGOT, count: 1 });
       } else if (entity.kind === 'drowned') {
         drops.push({ id: ITEM.ROTTEN_FLESH, count: Math.floor(Math.random() * 3) + bonus() });
-        if (Math.random() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
+        if (wasPlayerKill && Math.random() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
         // Fair Survival Trident drop from Trident-wielding Drowned (~15% + 3% per Looting level)
-        if (entity.hasTrident && Math.random() < 0.15 + lootingLvl * 0.03) {
+        if (wasPlayerKill && entity.hasTrident && Math.random() < 0.15 + effLooting * 0.03) {
           const maxD = ITEMS[ITEM.TRIDENT]?.durability || 250;
           const randDur = Math.max(18, Math.floor(maxD * (0.18 + Math.random() * 0.65)));
           drops.push({ id: ITEM.TRIDENT, count: 1, dur: randDur });
         }
       } else if (entity.kind === 'spider' || entity.kind === 'cave_spider') {
         drops.push({ id: ITEM.STRING, count: Math.floor(Math.random() * 3) + bonus() });
-        if (Math.random() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
+        if (wasPlayerKill && Math.random() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
       } else if (entity.kind === 'skeleton') {
         drops.push({ id: ITEM.BONE, count: 1 + Math.floor(Math.random() * 2) + bonus() });
         drops.push({ id: ITEM.ARROW, count: Math.floor(Math.random() * 3) + bonus() });
+      } else if (entity.kind === 'raider') {
+        // Authentic Pillager / Outpost Raider drops: 0-2 Arrows, rare Emerald or damaged Heavy Crossbow (NEVER Skeleton Bones!)
+        const arrowQty = Math.floor(Math.random() * 3) + bonus();
+        if (arrowQty > 0) drops.push({ id: ITEM.ARROW, count: arrowQty });
+        if (wasPlayerKill && Math.random() < 0.25 + rareAdd * 4) {
+          drops.push({ id: ITEM.EMERALD, count: 1 });
+        }
+        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
+          const maxCb = ITEMS[ITEM.CROSSBOW]?.durability || 465;
+          const randDur = Math.max(25, Math.floor(maxCb * (0.22 + Math.random() * 0.52)));
+          drops.push({ id: ITEM.CROSSBOW, count: 1, dur: randDur });
+        }
       } else if (entity.kind === 'witch') {
         const potPool = [ITEM.POTION_HASTE, ITEM.POTION_SPEED, ITEM.POTION_NIGHT_VISION, ITEM.POTION_INVIS, ITEM.POTION_HEAL];
         drops.push({ id: ITEM.SWAMP_WART_ITEM, count: 1 + bonus() }, { id: ITEM.GLOW_DUST, count: 1 + bonus() }, { id: ITEM.GLASS_BOTTLE, count: 1 });
-        if (Math.random() < 0.35 + rareAdd) drops.push({ id: potPool[(Math.random() * potPool.length) | 0], count: 1 });
+        if (wasPlayerKill && Math.random() < 0.35 + rareAdd) drops.push({ id: potPool[(Math.random() * potPool.length) | 0], count: 1 });
       } else if (entity.kind === 'vindicator') {
-        if (Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
-        if (Math.random() < 0.085 + rareAdd) {
+        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
           const axDur = Math.max(20, Math.floor((ITEMS[ITEM.IRON_AXE]?.durability || 250) * (0.3 + Math.random() * 0.55)));
           drops.push({ id: ITEM.IRON_AXE, count: 1, dur: axDur });
         }
       } else if (entity.kind === 'evoker') {
         // GUARANTEED 100% Totem of Undying drop!
         drops.push({ id: ITEM.TOTEM_OF_UNDYING, count: 1 });
-        if (Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
       } else if (entity.kind === 'vex') {
         // Vexes drop 0 items, 3 XP
       } else if (entity.kind === 'elder_guardian') {
@@ -27197,30 +27467,39 @@ class Player {
         if (Math.random() < 0.40) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 });
       }
 
-      // Authentic XP Orb awards per mob type
-      let xpAmt = 2;
-      if (entity.kind === 'baby_zombie') xpAmt = 12;
-      else if (entity.kind === 'evoker' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') xpAmt = 10;
-      else if (entity.kind === 'vex') xpAmt = 3;
-      else if (entity.kind === 'witch') xpAmt = 7;
-      else if (entity.kind === 'villager') xpAmt = 0;
-      else if (entity.hostile) xpAmt = 5;
-      if (xpAmt > 0) this.spawnXPOrbs(entity.x, hitY, entity.z, xpAmt);
-
-      // Spawn EVERY drop as a physical 3D dropped item entity in the world!
-      const dropLabels = [];
-      for (const st of drops) {
-        if (!st || !st.id || (st.count || 0) <= 0) continue;
-        this.world.spawnDroppedItem(entity.x, hitY, entity.z, st, { pickupDelay: 0.42 });
-        const d = getDef(st.id);
-        if (d) dropLabels.push(`${st.count}× ${d.name}`);
+      // Only award XP orbs & kill credit toast if the player actually contributed to killing this mob!
+      let xpAmt = 0;
+      if (wasPlayerKill) {
+        xpAmt = 2;
+        if (entity.kind === 'baby_zombie') xpAmt = 12;
+        else if (entity.kind === 'evoker' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') xpAmt = 10;
+        else if (entity.kind === 'vex') xpAmt = 3;
+        else if (entity.kind === 'witch') xpAmt = 7;
+        else if (entity.kind === 'villager') xpAmt = 0;
+        else if (entity.hostile) xpAmt = 5;
+        if (xpAmt > 0) this.spawnXPOrbs(entity.x, hitY, entity.z, xpAmt);
       }
-      if (this.onToast && !opts.isSweep) {
+
+      // Spawn drops as physical 3D dropped item entities (for player kills or nearby deaths)
+      const dropLabels = [];
+      if (wasPlayerKill || distToMob <= 28) {
+        for (const st of drops) {
+          if (!st || !st.id || (st.count || 0) <= 0) continue;
+          this.world.spawnDroppedItem(entity.x, hitY, entity.z, st, { pickupDelay: 0.42 });
+          const d = getDef(st.id);
+          if (d) dropLabels.push(`${st.count}× ${d.name}`);
+        }
+      }
+      if (wasPlayerKill && this.onToast && !opts.isSweep) {
         const suffix = dropLabels.length ? ` · Dropped ${dropLabels.join(', ')}` : '';
         this.onToast(`Defeated ${entity.name}${suffix}${xpAmt > 0 ? ` (+${xpAmt} XP)` : ''}`);
       }
       if (this.targetEntity === entity) this.targetEntity = null;
-    } else if (isCrit && !opts.isSweep && this.onToast) {
+      if (this.lastHitEntity === entity) {
+        this.lastHitEntity = null;
+        this.lastHitEntityTimer = 0;
+      }
+    } else if (!isEnv && isCrit && !opts.isSweep && this.onToast) {
       this.onToast(`Critical Hit! -${dmg} HP (${entity.name})`);
     }
   }
@@ -28634,7 +28913,7 @@ class Player {
               }
             }
           }
-        } else if ((p.kind === 'arrow' || p.kind === 'trident') && (p.owner === 'skeleton' || p.owner === 'drowned')) {
+        } else if ((p.kind === 'arrow' || p.kind === 'trident') && (p.owner === 'skeleton' || p.owner === 'raider' || p.owner === 'drowned')) {
           const dx = p.x - this.x;
           const dz = p.z - this.z;
           if (Math.hypot(dx, dz) < 0.58 && p.y >= this.y - 0.05 && p.y <= this.y + PLAYER_H + 0.1) {
@@ -31723,8 +32002,13 @@ class UIManager {
       }
     }
 
-    // Live Mob Target Health Bar HUD (dirty-checked)
-    const activeMob = p.targetEntity || (p.lastHitEntity && p.lastHitEntity.hp > 0 ? p.lastHitEntity : null);
+    // Live Mob Target Health Bar HUD (strictly aimed mob OR personally player-damaged mob within 5s & <=32 blocks)
+    const aimedMob = (p.targetEntity && p.targetEntity.hp > 0) ? p.targetEntity : null;
+    const recentHitMob = (
+      p.lastHitEntity && p.lastHitEntity.hp > 0 && (p.lastHitEntityTimer || 0) > 0 &&
+      Math.hypot(p.lastHitEntity.x - p.x, p.lastHitEntity.z - p.z) <= 32
+    ) ? p.lastHitEntity : null;
+    const activeMob = aimedMob || recentHitMob;
     if (activeMob && el.mobBar) {
       el.mobBar.classList.add('show');
       const mobKey = `${activeMob.name}|${Math.ceil(activeMob.hp)}|${activeMob.maxHp}|${activeMob.hostile}`;
@@ -34127,7 +34411,7 @@ class UIManager {
         <div class="dev-card">
           <div class="field-label" style="margin:0;">Spawn Test Mob (5m Ahead)</div>
           <div class="dev-btn-row">
-            ${['zombie', 'baby_zombie', 'zombie_villager', 'drowned', 'skeleton', 'spider', 'cave_spider', 'creeper', 'witch', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'villager', 'sheep', 'cow', 'horse'].map((m) =>
+            ${['zombie', 'baby_zombie', 'zombie_villager', 'drowned', 'skeleton', 'spider', 'cave_spider', 'creeper', 'witch', 'raider', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'villager', 'sheep', 'cow', 'horse'].map((m) =>
               `<button class="btn-secondary" data-dev-mob="${m}">${m.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())}</button>`
             ).join('')}
           </div>
@@ -34576,15 +34860,73 @@ const WorldStorage = {
     return null;
   },
 };
+
+const LOADING_TIPS = [
+  'Tip: Hold RMB to eat food, draw Bows, charge Crossbows, or throw Tridents.',
+  'Tip: Surround an Enchanting Table with 15 Bookshelves to unlock Level 30 offers.',
+  'Tip: Drink a Milk Bucket to clear Mining Fatigue III and Cave Spider Poison.',
+  'Tip: Combine Enchanted Books or repair gear on the forged Anvil (up to 39 levels).',
+  'Tip: Blast Furnaces smelt ores at 2x speed; Smokers cook food at 2x speed.',
+  'Tip: Defeat Woodland Mansion Evokers to claim a guaranteed Totem of Undying.',
+  'Tip: Hold a Totem of Undying in either hand to survive fatal damage.',
+  'Tip: Place dry Sponges underwater to clear rooms inside Ocean Monuments.',
+];
+
+const BOOT_LOADER_HTML = `  <div id="boot-loader" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 50% 34%,#182438 0%,#0d121b 55%,#070a0f 100%);color:#f0f2f5;font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;transition:opacity 0.36s ease;opacity:1;">
+    <div class="boot-card" style="width:min(500px,100%);padding:34px 32px 28px;border-radius:16px;background:rgba(13,17,24,0.84);border:1px solid rgba(255,255,255,0.12);box-shadow:0 24px 70px rgba(0,0,0,0.62),inset 0 1px 0 rgba(255,255,255,0.07);text-align:center;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.28em;text-transform:uppercase;color:#e8b85c;margin-bottom:10px;">Open-World Voxel Sandbox</div>
+      <div style="font-size:clamp(30px,5.2vw,44px);font-weight:800;letter-spacing:0.14em;line-height:1.05;color:#ffffff;text-shadow:0 6px 26px rgba(232,184,92,0.22);margin-bottom:8px;">AETHERCRAFT</div>
+      <div id="boot-subtitle" style="font-size:13px;color:rgba(218,226,238,0.72);letter-spacing:0.04em;margin-bottom:24px;">Initializing PBR Voxel Engine</div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;">
+        <span id="boot-stage" style="font-size:12px;font-weight:600;color:rgba(236,241,248,0.88);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Starting engine...</span>
+        <span id="boot-pct" style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#f5c969;letter-spacing:0.02em;flex-shrink:0;">0%</span>
+      </div>
+      <div style="width:100%;height:11px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);overflow:hidden;box-shadow:inset 0 2px 6px rgba(0,0,0,0.5);">
+        <div id="boot-bar-fill" style="width:0%;height:100%;border-radius:999px;background:linear-gradient(90deg,#d9932e 0%,#f5c969 55%,#7ee2a8 100%);box-shadow:0 0 16px rgba(245,201,105,0.55);transition:width 0.14s ease-out;"></div>
+      </div>
+      <div id="boot-tip" style="margin-top:18px;font-size:11.5px;line-height:1.5;color:rgba(195,206,222,0.62);min-height:18px;">Tip: Hold RMB to eat food, charge Crossbows, draw Bows, or throw Tridents.</div>
+    </div>
+  </div>`;
+
+// Yield control past the next browser paint so progressive loading bars repaint smoothly!
+function yieldToPaint() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(finish, 0));
+      setTimeout(finish, 48);
+    } else {
+      setTimeout(finish, 0);
+    }
+  });
+}
 class AethercraftGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.atlas = new TextureAtlas();
-    this.renderer = new Renderer(this.canvas, this.atlas);
-    this.audio = new SoundEngine();
+    this.atlas = null;
+    this.renderer = null;
+    this.audio = null;
+    this.world = null;
+    this.inventory = null;
+    this.player = null;
+    this.ui = null;
+
+    this.ready = false;
+    this._booted = false;
+    this._isLoadingWorld = false;
+    this._loaderPct = 0;
+    this._loaderHideTimer = null;
+    this._loadingProgressLog = [];
 
     // Parse shared world URL query parameters if opened via a shared link!
     const urlParams = new URLSearchParams(window.location.search || '');
+    this._urlParams = urlParams;
     this.seedStr = urlParams.get('seed') || 'AETHER-2026';
     this._sharedMode = urlParams.get('mode') === 'creative' ? 'creative' : 'survival';
     this._pendingSpawn = null;
@@ -34595,20 +34937,15 @@ class AethercraftGame {
       }
     }
 
-    this.isMobile = this.renderer.isMobile || urlParams.get('touch') === '1';
+    this.isMobile = (typeof window !== 'undefined') && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0 || urlParams.get('touch') === '1');
     this.touchControlsEnabled = this.isMobile;
     this.deferredInstallPrompt = null;
     this.savedMeta = WorldStorage.readMetaSync();
     this.lastSaveTime = this.savedMeta?.savedAt || null;
     this._initPWA();
 
-    this.world = new World(stringToSeed(this.seedStr));
-    this.inventory = new Inventory(false);
-    this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
-
     // Strict 2-option Difficulty Mode (Normal / Hard ONLY) — ALWAYS defaults to Normal on fresh launch/reload!
     this.difficulty = DIFFICULTY.NORMAL;
-    this.player.setDifficulty(DIFFICULTY.NORMAL);
 
     this.onTitleScreen = true;
     this.thirdPerson = false;
@@ -34640,16 +34977,184 @@ class AethercraftGame {
       mouseDownY: 0,
     };
 
-    this.ui = new UIManager(this);
-    this._wirePlayerCallbacks();
-    this._refreshSavedMetaAsync();
+    this._ensureLoaderDOM();
+  }
 
-    // Pre-generate immediate spawn & Frontier Village chunks synchronously so frame 1 is alive!
-    this._primeSpawnChunks(3);
-    this._bindInput();
+  _ensureLoaderDOM() {
+    let el = document.getElementById('boot-loader');
+    if (!el && document.body) {
+      document.body.insertAdjacentHTML('beforeend', BOOT_LOADER_HTML);
+      el = document.getElementById('boot-loader');
+    }
+    return el;
+  }
 
-    this._lastFrame = performance.now();
-    requestAnimationFrame((t) => this._loop(t));
+  showLoadingScreen(subtitle = 'Loading World...', stage = 'Initializing...', pct = 0) {
+    const el = this._ensureLoaderDOM();
+    if (!el) return;
+    if (this._loaderHideTimer) {
+      clearTimeout(this._loaderHideTimer);
+      this._loaderHideTimer = null;
+    }
+    this._loaderPct = 0;
+    this._loadingProgressLog = [];
+    el.classList.remove('boot-fade-out');
+    el.style.display = 'flex';
+    el.style.opacity = '1';
+    const subEl = document.getElementById('boot-subtitle');
+    if (subEl && subtitle) subEl.textContent = subtitle;
+    const tipEl = document.getElementById('boot-tip');
+    if (tipEl) {
+      tipEl.textContent = LOADING_TIPS[(Math.random() * LOADING_TIPS.length) | 0];
+    }
+    this.setLoadingProgress(pct, stage);
+  }
+
+  setLoadingProgress(pct, stage = null) {
+    const clamped = Math.max(this._loaderPct || 0, Math.min(100, Math.round(pct)));
+    this._loaderPct = clamped;
+    const pctEl = document.getElementById('boot-pct');
+    const fillEl = document.getElementById('boot-bar-fill');
+    const stageEl = document.getElementById('boot-stage');
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (fillEl) fillEl.style.width = `${clamped}%`;
+    if (stageEl && stage) stageEl.textContent = stage;
+    const last = this._loadingProgressLog[this._loadingProgressLog.length - 1];
+    if (!last || last.pct !== clamped || (stage && last.stage !== stage)) {
+      this._loadingProgressLog.push({ pct: clamped, stage: stage || last?.stage || '', t: performance.now() });
+    }
+  }
+
+  hideLoadingScreen() {
+    const el = document.getElementById('boot-loader');
+    if (!el) return;
+    el.classList.add('boot-fade-out');
+    if (this._loaderHideTimer) clearTimeout(this._loaderHideTimer);
+    this._loaderHideTimer = setTimeout(() => {
+      el.style.display = 'none';
+      this._loaderHideTimer = null;
+    }, 380);
+  }
+
+  _waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  _renderTitlePreviewFrame() {
+    if (!this.renderer?.initialized || !this.world) return;
+    const ang = this.elapsedTime * 0.11 + 3.65;
+    const orbitR = 30;
+    const lookX = 36, lookZ = 36;
+    const villageGround = this.world.sampler.sampleColumn(lookX, lookZ).height;
+    const lookY = Math.max(SEA_LEVEL + 6, villageGround + 5);
+    const camX = lookX + Math.cos(ang) * orbitR;
+    const camZ = lookZ + Math.sin(ang) * orbitR;
+    const camGround = this.world.sampler.sampleColumn(Math.floor(camX), Math.floor(camZ)).height;
+    const camY = Math.max(lookY + 12, camGround + 12) + Math.sin(ang * 1.4) * 2.2;
+    const dx = lookX - camX, dy = lookY - camY, dz = lookZ - camZ;
+    const yaw = Math.atan2(dx, dz);
+    const pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    this.renderer.render(this.world, null, {
+      pos: [camX, camY, camZ],
+      yaw,
+      pitch,
+      fov: 66,
+      time: this.elapsedTime,
+      timeOfDay: 0.37,
+      underwater: false,
+      heldItem: null,
+      offhandItem: null,
+      shieldBlocking: false,
+      crossbowLoaded: false,
+      crossbowCharge: 0,
+      armor: null,
+      nightVision: 0,
+      isInvisible: false,
+      moveSpeed: 0,
+      swingProg: 0,
+      walkBob: 0,
+      targetHit: null,
+      breakProgress: 0,
+      thirdPerson: false,
+      cameraMode: 0,
+      hideHand: true,
+      weather: this.world.weather,
+      lightningBolts: this.world.lightningBolts,
+    });
+  }
+
+  async bootAsync() {
+    if (this._booted) return;
+    this._booted = true;
+    try {
+      this.showLoadingScreen('Initializing PBR Voxel Engine', 'Initializing 3D WebGL2 Engine...', 2);
+      await yieldToPaint();
+
+      // Phase 1: WebGL2 context + shader programs (2% -> 18%)
+      this.atlas = new TextureAtlas({ lazy: true });
+      this.renderer = new Renderer(this.canvas, this.atlas, { lazy: true });
+      this.isMobile = this.renderer.isMobile || this._urlParams?.get('touch') === '1';
+      this.touchControlsEnabled = this.isMobile;
+      this.setLoadingProgress(4, 'Compiling WebGL2 Shaders...');
+      await yieldToPaint();
+
+      await this.renderer.initShadersAsync((done, total, label) => {
+        this.setLoadingProgress(4 + (done / total) * 14, `Compiling Shaders (${done}/${total}) · ${label}`);
+      }, yieldToPaint);
+
+      // Phase 2: Procedural PBR voxel textures & item tiles (18% -> 46%)
+      this.setLoadingProgress(18, 'Generating Procedural Voxel Textures...');
+      await yieldToPaint();
+      await this.atlas.generateAllAsync((done, total) => {
+        this.setLoadingProgress(18 + (done / total) * 28, `Generating Voxel Textures (${done}/${total})...`);
+      }, yieldToPaint, 14);
+
+      // Phase 3: GPU texture arrays, shadow maps & post-FX FBOs (46% -> 56%)
+      await this.renderer.uploadTexturesAndBuffersAsync((done, total, label) => {
+        this.setLoadingProgress(46 + (done / total) * 10, label);
+      }, yieldToPaint);
+
+      // Phase 4: Audio, Biomes, Recipes, Enchantments, Player & UI (56% -> 63%)
+      this.setLoadingProgress(58, 'Preparing Biomes, Recipes, Enchantments & Audio...');
+      await yieldToPaint();
+      this.audio = new SoundEngine();
+      this.world = new World(stringToSeed(this.seedStr));
+      this.inventory = new Inventory(false);
+      this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
+      this.difficulty = DIFFICULTY.NORMAL;
+      this.player.setDifficulty(DIFFICULTY.NORMAL);
+      this.world.difficulty = DIFFICULTY.NORMAL;
+
+      this.setLoadingProgress(61, 'Building HUD & Interface...');
+      await yieldToPaint();
+      this.ui = new UIManager(this);
+      this._wirePlayerCallbacks();
+      this._refreshSavedMetaAsync();
+      this._bindInput();
+
+      // Phase 5: Title-screen preview chunks, lighting & village meshes (63% -> 95%)
+      await this._primeSpawnChunksAsync(3, 63, 95, {
+        terrain: 'Generating Title Preview Chunks...',
+        light: 'Computing World Lighting...',
+        mesh: 'Building Village & Chunk Meshes...',
+      });
+
+      // Phase 6: Finalize live 3D Title Screen frame before revealing (95% -> 100%)
+      this.setLoadingProgress(97, 'Finalizing Title Scene...');
+      await yieldToPaint();
+      this._renderTitlePreviewFrame();
+
+      this.setLoadingProgress(100, 'Ready — Welcome to Aethercraft');
+      this.ready = true;
+      this._lastFrame = performance.now();
+      requestAnimationFrame((t) => this._loop(t));
+      await this._waitMs(140);
+      this.hideLoadingScreen();
+    } catch (err) {
+      console.error('AETHERCRAFT boot failed:', err);
+      const stageEl = document.getElementById('boot-stage');
+      if (stageEl) stageEl.textContent = `Startup Error: ${err?.message || err}`;
+    }
   }
 
   setDifficulty(mode, announce = false) {
@@ -34838,6 +35343,122 @@ class AethercraftGame {
     }
   }
 
+  async _primeSpawnChunksAsync(radius = 3, startPct = 24, endPct = 92, labels = {}) {
+    const pcx = Math.floor(this.player.x / CHUNK_SIZE);
+    const pcz = Math.floor(this.player.z / CHUNK_SIZE);
+    const coords = [];
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        coords.push({ cx: pcx + dx, cz: pcz + dz, d2: dx * dx + dz * dz });
+      }
+    }
+    coords.sort((a, b) => a.d2 - b.d2);
+    const total = coords.length || 1;
+    const span = Math.max(1, endPct - startPct);
+    const pGenEnd = startPct + span * 0.44;
+    const pLightEnd = startPct + span * 0.68;
+
+    const terrainLabel = labels.terrain || 'Generating Terrain & Biomes...';
+    const lightLabel = labels.light || 'Computing World Lighting...';
+    const meshLabel = labels.mesh || 'Building Chunk Meshes...';
+
+    // Stage 1: Generate terrain + structures per chunk batch
+    let generatedAny = false;
+    const genBatch = 4;
+    for (let i = 0; i < total; i++) {
+      const { cx, cz } = coords[i];
+      const existing = this.world.getChunk(cx, cz);
+      if (!existing || !existing.generated) {
+        this.world.generateChunk(cx, cz);
+        generatedAny = true;
+      }
+      const done = i + 1;
+      if ((generatedAny && (done % genBatch === 0 || done === total)) || (!generatedAny && (done === Math.ceil(total / 2) || done === total))) {
+        this.setLoadingProgress(startPct + (done / total) * (pGenEnd - startPct), `${terrainLabel} (${done}/${total})`);
+        await yieldToPaint();
+      }
+    }
+
+    // Stage 2: 2-pass skylight + cross-chunk neighbor lighting
+    const lightTotal = total * 2;
+    const lightBatch = 10;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < total; i++) {
+        const ch = this.world.getChunk(coords[i].cx, coords[i].cz);
+        if (ch && ch.generated) this.world.computeChunkLight(ch);
+        const done = pass * total + i + 1;
+        if (done % lightBatch === 0 || done === lightTotal) {
+          this.setLoadingProgress(pGenEnd + (done / lightTotal) * (pLightEnd - pGenEnd), `${lightLabel} (Pass ${pass + 1}/2)`);
+          await yieldToPaint();
+        }
+      }
+    }
+
+    // Stage 3: Build & upload chunk meshes
+    let builtAny = false;
+    const meshBatch = 4;
+    for (let i = 0; i < total; i++) {
+      const ch = this.world.getChunk(coords[i].cx, coords[i].cz);
+      if (ch && ch.dirtyMesh) {
+        this.renderer.uploadChunkMesh(ch, this.world.buildChunkMeshData(ch));
+        builtAny = true;
+      }
+      const done = i + 1;
+      if ((builtAny && (done % meshBatch === 0 || done === total)) || (!builtAny && (done === Math.ceil(total / 2) || done === total))) {
+        this.setLoadingProgress(pLightEnd + (done / total) * (endPct - pLightEnd), `${meshLabel} (${done}/${total})`);
+        await yieldToPaint();
+      }
+    }
+  }
+
+  _renderGameplayFrame() {
+    if (!this.renderer?.initialized || !this.world || !this.player) return;
+    this.renderer.render(this.world, null, {
+      pos: this.player.getEyePos(),
+      yaw: this.player.yaw,
+      pitch: this.player.pitch,
+      fov: this.renderer.settings.fov + this.player.fovOffset,
+      time: this.elapsedTime,
+      timeOfDay: this.timeOfDay,
+      underwater: this.player.headUnderwater,
+      respirationLvl: this.inventory.getMaxArmorEnchantLevel('respiration'),
+      heldItem: this.inventory.getHeld(),
+      offhandItem: this.inventory.offhand,
+      shieldBlocking: this.player.shieldBlocking,
+      crossbowLoaded: this.player.crossbowLoaded,
+      crossbowDrawing: this.player.crossbowDrawing,
+      crossbowCharge: this.player.crossbowCharge,
+      crossbowHand: this.player.crossbowHand,
+      bowDrawing: this.player.bowDrawing,
+      bowCharge: this.player.bowCharge,
+      bowHand: this.player.bowHand,
+      tridentDrawing: this.player.tridentDrawing,
+      tridentCharge: this.player.tridentCharge,
+      tridentHand: this.player.tridentHand,
+      riptideTimer: this.player.riptideTimer,
+      eating: this.player.eating,
+      shearsSnipTimer: this.player.shearsSnipTimer,
+      fishingBobber: this.player.fishingBobber,
+      primedTnt: this.player.primedTnt,
+      weather: this.world.weather,
+      lightningBolts: this.world.lightningBolts,
+      armor: this.inventory.armor,
+      nightVision: this.player.nightVisionLevel,
+      isInvisible: this.player.isInvisible,
+      moveSpeed: Math.hypot(this.player.vx, this.player.vz),
+      swingProg: this.player.swingProg,
+      walkBob: this.player.walkBob,
+      targetHit: this.player.targetHit,
+      breakProgress: this.player.breakProgress,
+      thirdPerson: this.thirdPerson,
+      cameraMode: this.player.cameraMode,
+      crouchOffset: this.player.crouchOffset,
+      crouching: this.player.crouching,
+      ridingHorse: this.player.ridingEntity,
+      hideHand: this.ui.hudHidden,
+    });
+  }
+
   _clearWorldGPU() {
     for (const ch of this.world.chunks.values()) {
       this.renderer.freeChunk(ch);
@@ -34847,65 +35468,105 @@ class AethercraftGame {
     this.renderer.entities = [];
   }
 
-  startNewWorld(seedStr, creative, quality, spawnOverride = null, difficultyOverride = null) {
-    // Request Fullscreen immediately inside the synchronous click/Enter user gesture on BOTH PC and Mobile!
+  async startNewWorld(seedStr, creative, quality, spawnOverride = null, difficultyOverride = null) {
+    if (!this.ready || this._isLoadingWorld) return;
+    // Request Fullscreen & unlock Audio synchronously inside the click/Enter user gesture on BOTH PC and Mobile!
     this.requestFullscreenMode();
     this.audio.unlock();
-    this.renderer.applyQualityPreset(quality);
-    if (seedStr !== this.seedStr) {
-      this._clearWorldGPU();
-      this.seedStr = seedStr;
-      this.world = new World(stringToSeed(seedStr));
-    }
-    this.inventory = new Inventory(creative);
-    this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
-    this.player.creative = creative;
-    // Strict 2-option Difficulty: always default to Normal on new world creation unless user explicitly toggled on Title!
-    const startDiff = difficultyOverride === DIFFICULTY.HARD ? DIFFICULTY.HARD : (difficultyOverride === DIFFICULTY.NORMAL ? DIFFICULTY.NORMAL : DIFFICULTY.NORMAL);
-    this.setDifficulty(startDiff, false);
-    const sp = spawnOverride || this._pendingSpawn;
-    if (sp) {
-      this.player.teleportTo(sp.x, sp.y, sp.z);
-      if (sp.tod != null) this.timeOfDay = sp.tod;
-      this._pendingSpawn = null;
-    }
-    this._wirePlayerCallbacks();
-    this._primeSpawnChunks(3);
+    this._isLoadingWorld = true;
 
-    this.onTitleScreen = false;
-    this.ui.lastBiomeId = -1;
-    this.ui.hideTitle();
-    this.ui.refreshHotbar();
-    this.ui.syncDifficultyUI?.();
-    this.ui.syncTouchControlsVisibility();
-    if (!this.isMobile) {
-      this.requestPointerLock();
-    }
+    try {
+      const targetSeed = seedStr || 'AETHER-2026';
+      this.showLoadingScreen(`Entering Seed · ${targetSeed}`, 'Configuring Graphics & Engine...', 4);
+      await yieldToPaint();
 
-    const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
-    // Seed nearby wildlife (including a rare Pink Sheep!) right in front of the player
-    if (this.renderer.entities.length < 4) {
-      const px = this.player.x, py = this.player.y, pz = this.player.z;
-      if (py < 28) {
-        this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
-        this.renderer.entities.push(this.renderer._makeMob('creeper', px - 5, 18, pz - 3));
-      } else {
-        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
-        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
-        const c3 = this.world.sampler.sampleColumn(Math.floor(px + 7), Math.floor(pz - 6));
-        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5, { woolColor: 'white' }));
-        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
-        if (c3.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 7.5, c3.height + 1, pz - 6.5, { woolColor: 'pink', name: 'Pink Sheep' }));
+      this.renderer.applyQualityPreset(quality);
+      this.setLoadingProgress(12, targetSeed !== this.seedStr ? `Seeding New World (${targetSeed})...` : 'Preparing World Terrain...');
+      await yieldToPaint();
+
+      if (targetSeed !== this.seedStr) {
+        this._clearWorldGPU();
+        this.seedStr = targetSeed;
+        this.world = new World(stringToSeed(targetSeed));
       }
+      this.inventory = new Inventory(creative);
+      this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
+      this.player.creative = creative;
+      // Strict 2-option Difficulty: always default to Normal on new world creation unless user explicitly toggled on Title!
+      const startDiff = difficultyOverride === DIFFICULTY.HARD ? DIFFICULTY.HARD : DIFFICULTY.NORMAL;
+      this.setDifficulty(startDiff, false);
+      const sp = spawnOverride || this._pendingSpawn;
+      if (sp) {
+        this.player.teleportTo(sp.x, sp.y, sp.z);
+        if (sp.tod != null) this.timeOfDay = sp.tod;
+        this._pendingSpawn = null;
+      }
+      this._wirePlayerCallbacks();
+
+      this.setLoadingProgress(22, 'Placing Villages & Structures...');
+      await yieldToPaint();
+
+      await this._primeSpawnChunksAsync(3, 24, 90, {
+        terrain: 'Generating Terrain...',
+        light: 'Computing World Lighting...',
+        mesh: 'Building Chunk Meshes...',
+      });
+
+      this.setLoadingProgress(93, 'Spawning World & Wildlife...');
+      await yieldToPaint();
+
+      this.onTitleScreen = false;
+      this.ui.lastBiomeId = -1;
+      this.ui.hideTitle();
+      this.ui.refreshHotbar();
+      this.ui.syncDifficultyUI?.();
+      this.ui.syncTouchControlsVisibility();
+
+      const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
+      // Seed nearby wildlife (including a rare Pink Sheep!) right in front of the player
+      if (this.renderer.entities.length < 4) {
+        const px = this.player.x, py = this.player.y, pz = this.player.z;
+        if (py < 28) {
+          this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
+          this.renderer.entities.push(this.renderer._makeMob('creeper', px - 5, 18, pz - 3));
+        } else {
+          const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
+          const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
+          const c3 = this.world.sampler.sampleColumn(Math.floor(px + 7), Math.floor(pz - 6));
+          if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5, { woolColor: 'white' }));
+          if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
+          if (c3.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 7.5, c3.height + 1, pz - 6.5, { woolColor: 'pink', name: 'Pink Sheep' }));
+        }
+      }
+
+      this.setLoadingProgress(97, 'Rendering First Frame...');
+      await yieldToPaint();
+      this._renderGameplayFrame();
+      this.ui.updateHUD(this.fps, this.timeOfDay);
+
+      this.setLoadingProgress(100, 'Spawning Into World...');
+      await this._waitMs(110);
+      this.hideLoadingScreen();
+      this._isLoadingWorld = false;
+
+      if (!this.isMobile) {
+        this.requestPointerLock();
+      }
+
+      setTimeout(() => {
+        this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
+        if (!creative) {
+          this.ui.showToast(this.touchControlsEnabled
+            ? 'Drag to Look · Tap Mob / HIT Attack · Explore Villages, Pyramids & Ocean Monuments!'
+            : 'LMB Break / Hit · RMB Place / Hold Eat / Shoot · Q Drop · X Off-Hand · V 3rd-Person');
+        }
+      }, 420);
+    } catch (err) {
+      console.error('World entry failed:', err);
+      this._isLoadingWorld = false;
+      this.hideLoadingScreen();
+      this.ui?.showToast(`Failed to enter world: ${err?.message || err}`);
     }
-    setTimeout(() => {
-      this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
-      if (!creative) {
-        this.ui.showToast(this.touchControlsEnabled
-          ? 'Drag to Look · Tap Mob / HIT Attack · Explore Villages, Pyramids & Ocean Monuments!'
-          : 'LMB Break / Hit · RMB Place / Hold Eat / Shoot · Q Drop · X Off-Hand · V 3rd-Person');
-      }
-    }, 500);
   }
 
   toggleThirdPerson() {
@@ -34982,52 +35643,87 @@ class AethercraftGame {
     WorldStorage.write(payload).catch(() => {});
   }
 
-  importWorldData(data, quality = null) {
+  async importWorldData(data, quality = null) {
     if (!data || typeof data !== 'object' || !data.world) {
       this.ui?.showToast('Invalid world save data');
       return;
     }
+    if (!this.ready || this._isLoadingWorld) return;
     this.requestFullscreenMode();
     this.audio.unlock();
-    if (quality) this.renderer.applyQualityPreset(quality);
-    this._clearWorldGPU();
-    this.seedStr = data.seedStr || 'AETHER-2026';
-    this.timeOfDay = data.timeOfDay ?? 0.37;
-    this.world = new World(stringToSeed(this.seedStr));
-    this.world.deserialize(data.world);
-    this.inventory = new Inventory(false);
-    this.inventory.deserialize(data.inv);
-    this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
-    this.player.deserialize(data.player);
-    // ALWAYS reset Difficulty to Normal on load/reload (never stickily persist Hard across launches!)
-    this.setDifficulty(DIFFICULTY.NORMAL, false);
-    this.thirdPerson = Boolean(this.player.thirdPerson);
-    this._wirePlayerCallbacks();
-    this._primeSpawnChunks(3);
+    this._isLoadingWorld = true;
 
-    this.onTitleScreen = false;
-    this.ui.lastBiomeId = -1;
-    this.ui.closeModal();
-    this.ui.hideTitle();
-    this.ui.refreshHotbar();
-    this.ui.syncDifficultyUI?.();
-    this.ui.syncTouchControlsVisibility();
-    this.ui.showToast('World Restored!');
-    if (!this.isMobile) {
-      this.requestPointerLock();
+    try {
+      const targetSeed = data.seedStr || 'AETHER-2026';
+      this.showLoadingScreen(`Restoring Save · ${targetSeed}`, 'Loading Saved World State...', 6);
+      await yieldToPaint();
+
+      if (quality) this.renderer.applyQualityPreset(quality);
+      this._clearWorldGPU();
+      this.seedStr = targetSeed;
+      this.timeOfDay = data.timeOfDay ?? 0.37;
+      this.world = new World(stringToSeed(this.seedStr));
+      this.setLoadingProgress(16, 'Applying Saved Terrain & Containers...');
+      await yieldToPaint();
+
+      this.world.deserialize(data.world);
+      this.inventory = new Inventory(false);
+      this.inventory.deserialize(data.inv);
+      this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
+      this.player.deserialize(data.player);
+      // ALWAYS reset Difficulty to Normal on load/reload (never stickily persist Hard across launches!)
+      this.setDifficulty(DIFFICULTY.NORMAL, false);
+      this.thirdPerson = Boolean(this.player.thirdPerson);
+      this._wirePlayerCallbacks();
+
+      await this._primeSpawnChunksAsync(3, 22, 92, {
+        terrain: 'Generating Saved Terrain...',
+        light: 'Computing World Lighting...',
+        mesh: 'Building Chunk Meshes...',
+      });
+
+      this.onTitleScreen = false;
+      this.ui.lastBiomeId = -1;
+      this.ui.closeModal();
+      this.ui.hideTitle();
+      this.ui.refreshHotbar();
+      this.ui.syncDifficultyUI?.();
+      this.ui.syncTouchControlsVisibility();
+
+      this.setLoadingProgress(97, 'Rendering Restored World...');
+      await yieldToPaint();
+      this._renderGameplayFrame();
+      this.ui.updateHUD(this.fps, this.timeOfDay);
+
+      this.setLoadingProgress(100, 'World Restored!');
+      await this._waitMs(110);
+      this.hideLoadingScreen();
+      this._isLoadingWorld = false;
+
+      this.ui.showToast('World Restored!');
+      if (!this.isMobile) {
+        this.requestPointerLock();
+      }
+    } catch (err) {
+      console.error('World restore failed:', err);
+      this._isLoadingWorld = false;
+      this.hideLoadingScreen();
+      this.ui?.showToast(`Failed to restore world: ${err?.message || err}`);
     }
   }
 
   async loadSavedWorld(quality) {
+    if (!this.ready || this._isLoadingWorld) return;
+    this.requestFullscreenMode();
     this.audio.unlock();
     this.renderer.applyQualityPreset(quality);
     try {
       const data = await WorldStorage.read();
-      if (!data) return this.startNewWorld(this.seedStr, false, quality);
-      this.importWorldData(data, quality);
+      if (!data) return await this.startNewWorld(this.seedStr, false, quality);
+      await this.importWorldData(data, quality);
       this.ui.showToast(`Saved World Restored (${this.seedStr})`);
     } catch {
-      this.startNewWorld(this.seedStr, false, quality);
+      await this.startNewWorld(this.seedStr, false, quality);
     }
   }
 
@@ -35068,6 +35764,7 @@ class AethercraftGame {
         closeHead,
         '<body>',
         '  <canvas id="game-canvas"></canvas>',
+        BOOT_LOADER_HTML,
         '  <script>',
         appJs,
         '  ' + closeScript,
@@ -35683,6 +36380,11 @@ class AethercraftGame {
   }
 
   _loop(now) {
+    if (!this.ready || this._isLoadingWorld || !this.renderer?.initialized) {
+      this._lastFrame = now;
+      requestAnimationFrame((t) => this._loop(t));
+      return;
+    }
     const rawDt = (now - this._lastFrame) / 1000;
     this._lastFrame = now;
     const dt = Math.min(rawDt, 0.06);
@@ -35767,50 +36469,7 @@ class AethercraftGame {
       }
 
       if (!uiOpen || !this.renderer.isSoftwareGPU || (this.renderer._frameCounter % 6 === 0)) {
-        this.renderer.render(this.world, null, {
-          pos: this.player.getEyePos(),
-          yaw: this.player.yaw,
-          pitch: this.player.pitch,
-          fov: this.renderer.settings.fov + this.player.fovOffset,
-          time: this.elapsedTime,
-          timeOfDay: this.timeOfDay,
-          underwater: this.player.headUnderwater,
-          respirationLvl: this.inventory.getMaxArmorEnchantLevel('respiration'),
-          heldItem: this.inventory.getHeld(),
-          offhandItem: this.inventory.offhand,
-          shieldBlocking: this.player.shieldBlocking,
-          crossbowLoaded: this.player.crossbowLoaded,
-          crossbowDrawing: this.player.crossbowDrawing,
-          crossbowCharge: this.player.crossbowCharge,
-          crossbowHand: this.player.crossbowHand,
-          bowDrawing: this.player.bowDrawing,
-          bowCharge: this.player.bowCharge,
-          bowHand: this.player.bowHand,
-          tridentDrawing: this.player.tridentDrawing,
-          tridentCharge: this.player.tridentCharge,
-          tridentHand: this.player.tridentHand,
-          riptideTimer: this.player.riptideTimer,
-          eating: this.player.eating,
-          shearsSnipTimer: this.player.shearsSnipTimer,
-          fishingBobber: this.player.fishingBobber,
-          primedTnt: this.player.primedTnt,
-          weather: this.world.weather,
-          lightningBolts: this.world.lightningBolts,
-          armor: this.inventory.armor,
-          nightVision: this.player.nightVisionLevel,
-          isInvisible: this.player.isInvisible,
-          moveSpeed: Math.hypot(this.player.vx, this.player.vz),
-          swingProg: this.player.swingProg,
-          walkBob: this.player.walkBob,
-          targetHit: this.player.targetHit,
-          breakProgress: this.player.breakProgress,
-          thirdPerson: this.thirdPerson,
-          cameraMode: this.player.cameraMode,
-          crouchOffset: this.player.crouchOffset,
-          crouching: this.player.crouching,
-          ridingHorse: this.player.ridingEntity,
-          hideHand: this.ui.hudHidden,
-        });
+        this._renderGameplayFrame();
       } else {
         this.renderer._frameCounter++;
       }
@@ -35828,7 +36487,10 @@ class AethercraftGame {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  window.__AETHERCRAFT__ = new AethercraftGame();
+  const game = new AethercraftGame();
+  window.__AETHERCRAFT__ = game;
+  // Allow frame 0 to paint #boot-loader cleanly before async WebGL2/texture/chunk startup runs!
+  requestAnimationFrame(() => setTimeout(() => game.bootAsync(), 0));
 });
 
 })();

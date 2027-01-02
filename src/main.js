@@ -144,15 +144,73 @@ const WorldStorage = {
   },
 };
 
+const LOADING_TIPS = [
+  'Tip: Hold RMB to eat food, draw Bows, charge Crossbows, or throw Tridents.',
+  'Tip: Surround an Enchanting Table with 15 Bookshelves to unlock Level 30 offers.',
+  'Tip: Drink a Milk Bucket to clear Mining Fatigue III and Cave Spider Poison.',
+  'Tip: Combine Enchanted Books or repair gear on the forged Anvil (up to 39 levels).',
+  'Tip: Blast Furnaces smelt ores at 2x speed; Smokers cook food at 2x speed.',
+  'Tip: Defeat Woodland Mansion Evokers to claim a guaranteed Totem of Undying.',
+  'Tip: Hold a Totem of Undying in either hand to survive fatal damage.',
+  'Tip: Place dry Sponges underwater to clear rooms inside Ocean Monuments.',
+];
+
+const BOOT_LOADER_HTML = `  <div id="boot-loader" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 50% 34%,#182438 0%,#0d121b 55%,#070a0f 100%);color:#f0f2f5;font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;transition:opacity 0.36s ease;opacity:1;">
+    <div class="boot-card" style="width:min(500px,100%);padding:34px 32px 28px;border-radius:16px;background:rgba(13,17,24,0.84);border:1px solid rgba(255,255,255,0.12);box-shadow:0 24px 70px rgba(0,0,0,0.62),inset 0 1px 0 rgba(255,255,255,0.07);text-align:center;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.28em;text-transform:uppercase;color:#e8b85c;margin-bottom:10px;">Open-World Voxel Sandbox</div>
+      <div style="font-size:clamp(30px,5.2vw,44px);font-weight:800;letter-spacing:0.14em;line-height:1.05;color:#ffffff;text-shadow:0 6px 26px rgba(232,184,92,0.22);margin-bottom:8px;">AETHERCRAFT</div>
+      <div id="boot-subtitle" style="font-size:13px;color:rgba(218,226,238,0.72);letter-spacing:0.04em;margin-bottom:24px;">Initializing PBR Voxel Engine</div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;">
+        <span id="boot-stage" style="font-size:12px;font-weight:600;color:rgba(236,241,248,0.88);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Starting engine...</span>
+        <span id="boot-pct" style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#f5c969;letter-spacing:0.02em;flex-shrink:0;">0%</span>
+      </div>
+      <div style="width:100%;height:11px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);overflow:hidden;box-shadow:inset 0 2px 6px rgba(0,0,0,0.5);">
+        <div id="boot-bar-fill" style="width:0%;height:100%;border-radius:999px;background:linear-gradient(90deg,#d9932e 0%,#f5c969 55%,#7ee2a8 100%);box-shadow:0 0 16px rgba(245,201,105,0.55);transition:width 0.14s ease-out;"></div>
+      </div>
+      <div id="boot-tip" style="margin-top:18px;font-size:11.5px;line-height:1.5;color:rgba(195,206,222,0.62);min-height:18px;">Tip: Hold RMB to eat food, charge Crossbows, draw Bows, or throw Tridents.</div>
+    </div>
+  </div>`;
+
+// Yield control past the next browser paint so progressive loading bars repaint smoothly!
+function yieldToPaint() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(finish, 0));
+      setTimeout(finish, 48);
+    } else {
+      setTimeout(finish, 0);
+    }
+  });
+}
+
 export class AethercraftGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.atlas = new TextureAtlas();
-    this.renderer = new Renderer(this.canvas, this.atlas);
-    this.audio = new SoundEngine();
+    this.atlas = null;
+    this.renderer = null;
+    this.audio = null;
+    this.world = null;
+    this.inventory = null;
+    this.player = null;
+    this.ui = null;
+
+    this.ready = false;
+    this._booted = false;
+    this._isLoadingWorld = false;
+    this._loaderPct = 0;
+    this._loaderHideTimer = null;
+    this._loadingProgressLog = [];
 
     // Parse shared world URL query parameters if opened via a shared link!
     const urlParams = new URLSearchParams(window.location.search || '');
+    this._urlParams = urlParams;
     this.seedStr = urlParams.get('seed') || 'AETHER-2026';
     this._sharedMode = urlParams.get('mode') === 'creative' ? 'creative' : 'survival';
     this._pendingSpawn = null;
@@ -163,20 +221,15 @@ export class AethercraftGame {
       }
     }
 
-    this.isMobile = this.renderer.isMobile || urlParams.get('touch') === '1';
+    this.isMobile = (typeof window !== 'undefined') && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0 || urlParams.get('touch') === '1');
     this.touchControlsEnabled = this.isMobile;
     this.deferredInstallPrompt = null;
     this.savedMeta = WorldStorage.readMetaSync();
     this.lastSaveTime = this.savedMeta?.savedAt || null;
     this._initPWA();
 
-    this.world = new World(stringToSeed(this.seedStr));
-    this.inventory = new Inventory(false);
-    this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
-
     // Strict 2-option Difficulty Mode (Normal / Hard ONLY) — ALWAYS defaults to Normal on fresh launch/reload!
     this.difficulty = DIFFICULTY.NORMAL;
-    this.player.setDifficulty(DIFFICULTY.NORMAL);
 
     this.onTitleScreen = true;
     this.thirdPerson = false;
@@ -208,16 +261,184 @@ export class AethercraftGame {
       mouseDownY: 0,
     };
 
-    this.ui = new UIManager(this);
-    this._wirePlayerCallbacks();
-    this._refreshSavedMetaAsync();
+    this._ensureLoaderDOM();
+  }
 
-    // Pre-generate immediate spawn & Frontier Village chunks synchronously so frame 1 is alive!
-    this._primeSpawnChunks(3);
-    this._bindInput();
+  _ensureLoaderDOM() {
+    let el = document.getElementById('boot-loader');
+    if (!el && document.body) {
+      document.body.insertAdjacentHTML('beforeend', BOOT_LOADER_HTML);
+      el = document.getElementById('boot-loader');
+    }
+    return el;
+  }
 
-    this._lastFrame = performance.now();
-    requestAnimationFrame((t) => this._loop(t));
+  showLoadingScreen(subtitle = 'Loading World...', stage = 'Initializing...', pct = 0) {
+    const el = this._ensureLoaderDOM();
+    if (!el) return;
+    if (this._loaderHideTimer) {
+      clearTimeout(this._loaderHideTimer);
+      this._loaderHideTimer = null;
+    }
+    this._loaderPct = 0;
+    this._loadingProgressLog = [];
+    el.classList.remove('boot-fade-out');
+    el.style.display = 'flex';
+    el.style.opacity = '1';
+    const subEl = document.getElementById('boot-subtitle');
+    if (subEl && subtitle) subEl.textContent = subtitle;
+    const tipEl = document.getElementById('boot-tip');
+    if (tipEl) {
+      tipEl.textContent = LOADING_TIPS[(Math.random() * LOADING_TIPS.length) | 0];
+    }
+    this.setLoadingProgress(pct, stage);
+  }
+
+  setLoadingProgress(pct, stage = null) {
+    const clamped = Math.max(this._loaderPct || 0, Math.min(100, Math.round(pct)));
+    this._loaderPct = clamped;
+    const pctEl = document.getElementById('boot-pct');
+    const fillEl = document.getElementById('boot-bar-fill');
+    const stageEl = document.getElementById('boot-stage');
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (fillEl) fillEl.style.width = `${clamped}%`;
+    if (stageEl && stage) stageEl.textContent = stage;
+    const last = this._loadingProgressLog[this._loadingProgressLog.length - 1];
+    if (!last || last.pct !== clamped || (stage && last.stage !== stage)) {
+      this._loadingProgressLog.push({ pct: clamped, stage: stage || last?.stage || '', t: performance.now() });
+    }
+  }
+
+  hideLoadingScreen() {
+    const el = document.getElementById('boot-loader');
+    if (!el) return;
+    el.classList.add('boot-fade-out');
+    if (this._loaderHideTimer) clearTimeout(this._loaderHideTimer);
+    this._loaderHideTimer = setTimeout(() => {
+      el.style.display = 'none';
+      this._loaderHideTimer = null;
+    }, 380);
+  }
+
+  _waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  _renderTitlePreviewFrame() {
+    if (!this.renderer?.initialized || !this.world) return;
+    const ang = this.elapsedTime * 0.11 + 3.65;
+    const orbitR = 30;
+    const lookX = 36, lookZ = 36;
+    const villageGround = this.world.sampler.sampleColumn(lookX, lookZ).height;
+    const lookY = Math.max(SEA_LEVEL + 6, villageGround + 5);
+    const camX = lookX + Math.cos(ang) * orbitR;
+    const camZ = lookZ + Math.sin(ang) * orbitR;
+    const camGround = this.world.sampler.sampleColumn(Math.floor(camX), Math.floor(camZ)).height;
+    const camY = Math.max(lookY + 12, camGround + 12) + Math.sin(ang * 1.4) * 2.2;
+    const dx = lookX - camX, dy = lookY - camY, dz = lookZ - camZ;
+    const yaw = Math.atan2(dx, dz);
+    const pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    this.renderer.render(this.world, null, {
+      pos: [camX, camY, camZ],
+      yaw,
+      pitch,
+      fov: 66,
+      time: this.elapsedTime,
+      timeOfDay: 0.37,
+      underwater: false,
+      heldItem: null,
+      offhandItem: null,
+      shieldBlocking: false,
+      crossbowLoaded: false,
+      crossbowCharge: 0,
+      armor: null,
+      nightVision: 0,
+      isInvisible: false,
+      moveSpeed: 0,
+      swingProg: 0,
+      walkBob: 0,
+      targetHit: null,
+      breakProgress: 0,
+      thirdPerson: false,
+      cameraMode: 0,
+      hideHand: true,
+      weather: this.world.weather,
+      lightningBolts: this.world.lightningBolts,
+    });
+  }
+
+  async bootAsync() {
+    if (this._booted) return;
+    this._booted = true;
+    try {
+      this.showLoadingScreen('Initializing PBR Voxel Engine', 'Initializing 3D WebGL2 Engine...', 2);
+      await yieldToPaint();
+
+      // Phase 1: WebGL2 context + shader programs (2% -> 18%)
+      this.atlas = new TextureAtlas({ lazy: true });
+      this.renderer = new Renderer(this.canvas, this.atlas, { lazy: true });
+      this.isMobile = this.renderer.isMobile || this._urlParams?.get('touch') === '1';
+      this.touchControlsEnabled = this.isMobile;
+      this.setLoadingProgress(4, 'Compiling WebGL2 Shaders...');
+      await yieldToPaint();
+
+      await this.renderer.initShadersAsync((done, total, label) => {
+        this.setLoadingProgress(4 + (done / total) * 14, `Compiling Shaders (${done}/${total}) · ${label}`);
+      }, yieldToPaint);
+
+      // Phase 2: Procedural PBR voxel textures & item tiles (18% -> 46%)
+      this.setLoadingProgress(18, 'Generating Procedural Voxel Textures...');
+      await yieldToPaint();
+      await this.atlas.generateAllAsync((done, total) => {
+        this.setLoadingProgress(18 + (done / total) * 28, `Generating Voxel Textures (${done}/${total})...`);
+      }, yieldToPaint, 14);
+
+      // Phase 3: GPU texture arrays, shadow maps & post-FX FBOs (46% -> 56%)
+      await this.renderer.uploadTexturesAndBuffersAsync((done, total, label) => {
+        this.setLoadingProgress(46 + (done / total) * 10, label);
+      }, yieldToPaint);
+
+      // Phase 4: Audio, Biomes, Recipes, Enchantments, Player & UI (56% -> 63%)
+      this.setLoadingProgress(58, 'Preparing Biomes, Recipes, Enchantments & Audio...');
+      await yieldToPaint();
+      this.audio = new SoundEngine();
+      this.world = new World(stringToSeed(this.seedStr));
+      this.inventory = new Inventory(false);
+      this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
+      this.difficulty = DIFFICULTY.NORMAL;
+      this.player.setDifficulty(DIFFICULTY.NORMAL);
+      this.world.difficulty = DIFFICULTY.NORMAL;
+
+      this.setLoadingProgress(61, 'Building HUD & Interface...');
+      await yieldToPaint();
+      this.ui = new UIManager(this);
+      this._wirePlayerCallbacks();
+      this._refreshSavedMetaAsync();
+      this._bindInput();
+
+      // Phase 5: Title-screen preview chunks, lighting & village meshes (63% -> 95%)
+      await this._primeSpawnChunksAsync(3, 63, 95, {
+        terrain: 'Generating Title Preview Chunks...',
+        light: 'Computing World Lighting...',
+        mesh: 'Building Village & Chunk Meshes...',
+      });
+
+      // Phase 6: Finalize live 3D Title Screen frame before revealing (95% -> 100%)
+      this.setLoadingProgress(97, 'Finalizing Title Scene...');
+      await yieldToPaint();
+      this._renderTitlePreviewFrame();
+
+      this.setLoadingProgress(100, 'Ready — Welcome to Aethercraft');
+      this.ready = true;
+      this._lastFrame = performance.now();
+      requestAnimationFrame((t) => this._loop(t));
+      await this._waitMs(140);
+      this.hideLoadingScreen();
+    } catch (err) {
+      console.error('AETHERCRAFT boot failed:', err);
+      const stageEl = document.getElementById('boot-stage');
+      if (stageEl) stageEl.textContent = `Startup Error: ${err?.message || err}`;
+    }
   }
 
   setDifficulty(mode, announce = false) {
@@ -406,6 +627,122 @@ export class AethercraftGame {
     }
   }
 
+  async _primeSpawnChunksAsync(radius = 3, startPct = 24, endPct = 92, labels = {}) {
+    const pcx = Math.floor(this.player.x / CHUNK_SIZE);
+    const pcz = Math.floor(this.player.z / CHUNK_SIZE);
+    const coords = [];
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        coords.push({ cx: pcx + dx, cz: pcz + dz, d2: dx * dx + dz * dz });
+      }
+    }
+    coords.sort((a, b) => a.d2 - b.d2);
+    const total = coords.length || 1;
+    const span = Math.max(1, endPct - startPct);
+    const pGenEnd = startPct + span * 0.44;
+    const pLightEnd = startPct + span * 0.68;
+
+    const terrainLabel = labels.terrain || 'Generating Terrain & Biomes...';
+    const lightLabel = labels.light || 'Computing World Lighting...';
+    const meshLabel = labels.mesh || 'Building Chunk Meshes...';
+
+    // Stage 1: Generate terrain + structures per chunk batch
+    let generatedAny = false;
+    const genBatch = 4;
+    for (let i = 0; i < total; i++) {
+      const { cx, cz } = coords[i];
+      const existing = this.world.getChunk(cx, cz);
+      if (!existing || !existing.generated) {
+        this.world.generateChunk(cx, cz);
+        generatedAny = true;
+      }
+      const done = i + 1;
+      if ((generatedAny && (done % genBatch === 0 || done === total)) || (!generatedAny && (done === Math.ceil(total / 2) || done === total))) {
+        this.setLoadingProgress(startPct + (done / total) * (pGenEnd - startPct), `${terrainLabel} (${done}/${total})`);
+        await yieldToPaint();
+      }
+    }
+
+    // Stage 2: 2-pass skylight + cross-chunk neighbor lighting
+    const lightTotal = total * 2;
+    const lightBatch = 10;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < total; i++) {
+        const ch = this.world.getChunk(coords[i].cx, coords[i].cz);
+        if (ch && ch.generated) this.world.computeChunkLight(ch);
+        const done = pass * total + i + 1;
+        if (done % lightBatch === 0 || done === lightTotal) {
+          this.setLoadingProgress(pGenEnd + (done / lightTotal) * (pLightEnd - pGenEnd), `${lightLabel} (Pass ${pass + 1}/2)`);
+          await yieldToPaint();
+        }
+      }
+    }
+
+    // Stage 3: Build & upload chunk meshes
+    let builtAny = false;
+    const meshBatch = 4;
+    for (let i = 0; i < total; i++) {
+      const ch = this.world.getChunk(coords[i].cx, coords[i].cz);
+      if (ch && ch.dirtyMesh) {
+        this.renderer.uploadChunkMesh(ch, this.world.buildChunkMeshData(ch));
+        builtAny = true;
+      }
+      const done = i + 1;
+      if ((builtAny && (done % meshBatch === 0 || done === total)) || (!builtAny && (done === Math.ceil(total / 2) || done === total))) {
+        this.setLoadingProgress(pLightEnd + (done / total) * (endPct - pLightEnd), `${meshLabel} (${done}/${total})`);
+        await yieldToPaint();
+      }
+    }
+  }
+
+  _renderGameplayFrame() {
+    if (!this.renderer?.initialized || !this.world || !this.player) return;
+    this.renderer.render(this.world, null, {
+      pos: this.player.getEyePos(),
+      yaw: this.player.yaw,
+      pitch: this.player.pitch,
+      fov: this.renderer.settings.fov + this.player.fovOffset,
+      time: this.elapsedTime,
+      timeOfDay: this.timeOfDay,
+      underwater: this.player.headUnderwater,
+      respirationLvl: this.inventory.getMaxArmorEnchantLevel('respiration'),
+      heldItem: this.inventory.getHeld(),
+      offhandItem: this.inventory.offhand,
+      shieldBlocking: this.player.shieldBlocking,
+      crossbowLoaded: this.player.crossbowLoaded,
+      crossbowDrawing: this.player.crossbowDrawing,
+      crossbowCharge: this.player.crossbowCharge,
+      crossbowHand: this.player.crossbowHand,
+      bowDrawing: this.player.bowDrawing,
+      bowCharge: this.player.bowCharge,
+      bowHand: this.player.bowHand,
+      tridentDrawing: this.player.tridentDrawing,
+      tridentCharge: this.player.tridentCharge,
+      tridentHand: this.player.tridentHand,
+      riptideTimer: this.player.riptideTimer,
+      eating: this.player.eating,
+      shearsSnipTimer: this.player.shearsSnipTimer,
+      fishingBobber: this.player.fishingBobber,
+      primedTnt: this.player.primedTnt,
+      weather: this.world.weather,
+      lightningBolts: this.world.lightningBolts,
+      armor: this.inventory.armor,
+      nightVision: this.player.nightVisionLevel,
+      isInvisible: this.player.isInvisible,
+      moveSpeed: Math.hypot(this.player.vx, this.player.vz),
+      swingProg: this.player.swingProg,
+      walkBob: this.player.walkBob,
+      targetHit: this.player.targetHit,
+      breakProgress: this.player.breakProgress,
+      thirdPerson: this.thirdPerson,
+      cameraMode: this.player.cameraMode,
+      crouchOffset: this.player.crouchOffset,
+      crouching: this.player.crouching,
+      ridingHorse: this.player.ridingEntity,
+      hideHand: this.ui.hudHidden,
+    });
+  }
+
   _clearWorldGPU() {
     for (const ch of this.world.chunks.values()) {
       this.renderer.freeChunk(ch);
@@ -415,65 +752,105 @@ export class AethercraftGame {
     this.renderer.entities = [];
   }
 
-  startNewWorld(seedStr, creative, quality, spawnOverride = null, difficultyOverride = null) {
-    // Request Fullscreen immediately inside the synchronous click/Enter user gesture on BOTH PC and Mobile!
+  async startNewWorld(seedStr, creative, quality, spawnOverride = null, difficultyOverride = null) {
+    if (!this.ready || this._isLoadingWorld) return;
+    // Request Fullscreen & unlock Audio synchronously inside the click/Enter user gesture on BOTH PC and Mobile!
     this.requestFullscreenMode();
     this.audio.unlock();
-    this.renderer.applyQualityPreset(quality);
-    if (seedStr !== this.seedStr) {
-      this._clearWorldGPU();
-      this.seedStr = seedStr;
-      this.world = new World(stringToSeed(seedStr));
-    }
-    this.inventory = new Inventory(creative);
-    this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
-    this.player.creative = creative;
-    // Strict 2-option Difficulty: always default to Normal on new world creation unless user explicitly toggled on Title!
-    const startDiff = difficultyOverride === DIFFICULTY.HARD ? DIFFICULTY.HARD : (difficultyOverride === DIFFICULTY.NORMAL ? DIFFICULTY.NORMAL : DIFFICULTY.NORMAL);
-    this.setDifficulty(startDiff, false);
-    const sp = spawnOverride || this._pendingSpawn;
-    if (sp) {
-      this.player.teleportTo(sp.x, sp.y, sp.z);
-      if (sp.tod != null) this.timeOfDay = sp.tod;
-      this._pendingSpawn = null;
-    }
-    this._wirePlayerCallbacks();
-    this._primeSpawnChunks(3);
+    this._isLoadingWorld = true;
 
-    this.onTitleScreen = false;
-    this.ui.lastBiomeId = -1;
-    this.ui.hideTitle();
-    this.ui.refreshHotbar();
-    this.ui.syncDifficultyUI?.();
-    this.ui.syncTouchControlsVisibility();
-    if (!this.isMobile) {
-      this.requestPointerLock();
-    }
+    try {
+      const targetSeed = seedStr || 'AETHER-2026';
+      this.showLoadingScreen(`Entering Seed · ${targetSeed}`, 'Configuring Graphics & Engine...', 4);
+      await yieldToPaint();
 
-    const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
-    // Seed nearby wildlife (including a rare Pink Sheep!) right in front of the player
-    if (this.renderer.entities.length < 4) {
-      const px = this.player.x, py = this.player.y, pz = this.player.z;
-      if (py < 28) {
-        this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
-        this.renderer.entities.push(this.renderer._makeMob('creeper', px - 5, 18, pz - 3));
-      } else {
-        const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
-        const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
-        const c3 = this.world.sampler.sampleColumn(Math.floor(px + 7), Math.floor(pz - 6));
-        if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5, { woolColor: 'white' }));
-        if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
-        if (c3.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 7.5, c3.height + 1, pz - 6.5, { woolColor: 'pink', name: 'Pink Sheep' }));
+      this.renderer.applyQualityPreset(quality);
+      this.setLoadingProgress(12, targetSeed !== this.seedStr ? `Seeding New World (${targetSeed})...` : 'Preparing World Terrain...');
+      await yieldToPaint();
+
+      if (targetSeed !== this.seedStr) {
+        this._clearWorldGPU();
+        this.seedStr = targetSeed;
+        this.world = new World(stringToSeed(targetSeed));
       }
+      this.inventory = new Inventory(creative);
+      this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
+      this.player.creative = creative;
+      // Strict 2-option Difficulty: always default to Normal on new world creation unless user explicitly toggled on Title!
+      const startDiff = difficultyOverride === DIFFICULTY.HARD ? DIFFICULTY.HARD : DIFFICULTY.NORMAL;
+      this.setDifficulty(startDiff, false);
+      const sp = spawnOverride || this._pendingSpawn;
+      if (sp) {
+        this.player.teleportTo(sp.x, sp.y, sp.z);
+        if (sp.tod != null) this.timeOfDay = sp.tod;
+        this._pendingSpawn = null;
+      }
+      this._wirePlayerCallbacks();
+
+      this.setLoadingProgress(22, 'Placing Villages & Structures...');
+      await yieldToPaint();
+
+      await this._primeSpawnChunksAsync(3, 24, 90, {
+        terrain: 'Generating Terrain...',
+        light: 'Computing World Lighting...',
+        mesh: 'Building Chunk Meshes...',
+      });
+
+      this.setLoadingProgress(93, 'Spawning World & Wildlife...');
+      await yieldToPaint();
+
+      this.onTitleScreen = false;
+      this.ui.lastBiomeId = -1;
+      this.ui.hideTitle();
+      this.ui.refreshHotbar();
+      this.ui.syncDifficultyUI?.();
+      this.ui.syncTouchControlsVisibility();
+
+      const bio = this.world.getBiomeAt(Math.floor(this.player.x), Math.floor(this.player.z));
+      // Seed nearby wildlife (including a rare Pink Sheep!) right in front of the player
+      if (this.renderer.entities.length < 4) {
+        const px = this.player.x, py = this.player.y, pz = this.player.z;
+        if (py < 28) {
+          this.renderer.entities.push(this.renderer._makeMob('zombie', px + 4, 18, pz - 4));
+          this.renderer.entities.push(this.renderer._makeMob('creeper', px - 5, 18, pz - 3));
+        } else {
+          const c1 = this.world.sampler.sampleColumn(Math.floor(px + 4), Math.floor(pz - 3));
+          const c2 = this.world.sampler.sampleColumn(Math.floor(px - 5), Math.floor(pz - 3));
+          const c3 = this.world.sampler.sampleColumn(Math.floor(px + 7), Math.floor(pz - 6));
+          if (c1.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 4.5, c1.height + 1, pz - 3.5, { woolColor: 'white' }));
+          if (c2.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('cow', px - 5.5, c2.height + 1, pz - 3.5));
+          if (c3.height > SEA_LEVEL) this.renderer.entities.push(this.renderer._makeMob('sheep', px + 7.5, c3.height + 1, pz - 6.5, { woolColor: 'pink', name: 'Pink Sheep' }));
+        }
+      }
+
+      this.setLoadingProgress(97, 'Rendering First Frame...');
+      await yieldToPaint();
+      this._renderGameplayFrame();
+      this.ui.updateHUD(this.fps, this.timeOfDay);
+
+      this.setLoadingProgress(100, 'Spawning Into World...');
+      await this._waitMs(110);
+      this.hideLoadingScreen();
+      this._isLoadingWorld = false;
+
+      if (!this.isMobile) {
+        this.requestPointerLock();
+      }
+
+      setTimeout(() => {
+        this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
+        if (!creative) {
+          this.ui.showToast(this.touchControlsEnabled
+            ? 'Drag to Look · Tap Mob / HIT Attack · Explore Villages, Pyramids & Ocean Monuments!'
+            : 'LMB Break / Hit · RMB Place / Hold Eat / Shoot · Q Drop · X Off-Hand · V 3rd-Person');
+        }
+      }, 420);
+    } catch (err) {
+      console.error('World entry failed:', err);
+      this._isLoadingWorld = false;
+      this.hideLoadingScreen();
+      this.ui?.showToast(`Failed to enter world: ${err?.message || err}`);
     }
-    setTimeout(() => {
-      this.ui.showDiscovery('Welcome to Aethercraft', bio.name, bio.subtitle);
-      if (!creative) {
-        this.ui.showToast(this.touchControlsEnabled
-          ? 'Drag to Look · Tap Mob / HIT Attack · Explore Villages, Pyramids & Ocean Monuments!'
-          : 'LMB Break / Hit · RMB Place / Hold Eat / Shoot · Q Drop · X Off-Hand · V 3rd-Person');
-      }
-    }, 500);
   }
 
   toggleThirdPerson() {
@@ -550,52 +927,87 @@ export class AethercraftGame {
     WorldStorage.write(payload).catch(() => {});
   }
 
-  importWorldData(data, quality = null) {
+  async importWorldData(data, quality = null) {
     if (!data || typeof data !== 'object' || !data.world) {
       this.ui?.showToast('Invalid world save data');
       return;
     }
+    if (!this.ready || this._isLoadingWorld) return;
     this.requestFullscreenMode();
     this.audio.unlock();
-    if (quality) this.renderer.applyQualityPreset(quality);
-    this._clearWorldGPU();
-    this.seedStr = data.seedStr || 'AETHER-2026';
-    this.timeOfDay = data.timeOfDay ?? 0.37;
-    this.world = new World(stringToSeed(this.seedStr));
-    this.world.deserialize(data.world);
-    this.inventory = new Inventory(false);
-    this.inventory.deserialize(data.inv);
-    this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
-    this.player.deserialize(data.player);
-    // ALWAYS reset Difficulty to Normal on load/reload (never stickily persist Hard across launches!)
-    this.setDifficulty(DIFFICULTY.NORMAL, false);
-    this.thirdPerson = Boolean(this.player.thirdPerson);
-    this._wirePlayerCallbacks();
-    this._primeSpawnChunks(3);
+    this._isLoadingWorld = true;
 
-    this.onTitleScreen = false;
-    this.ui.lastBiomeId = -1;
-    this.ui.closeModal();
-    this.ui.hideTitle();
-    this.ui.refreshHotbar();
-    this.ui.syncDifficultyUI?.();
-    this.ui.syncTouchControlsVisibility();
-    this.ui.showToast('World Restored!');
-    if (!this.isMobile) {
-      this.requestPointerLock();
+    try {
+      const targetSeed = data.seedStr || 'AETHER-2026';
+      this.showLoadingScreen(`Restoring Save · ${targetSeed}`, 'Loading Saved World State...', 6);
+      await yieldToPaint();
+
+      if (quality) this.renderer.applyQualityPreset(quality);
+      this._clearWorldGPU();
+      this.seedStr = targetSeed;
+      this.timeOfDay = data.timeOfDay ?? 0.37;
+      this.world = new World(stringToSeed(this.seedStr));
+      this.setLoadingProgress(16, 'Applying Saved Terrain & Containers...');
+      await yieldToPaint();
+
+      this.world.deserialize(data.world);
+      this.inventory = new Inventory(false);
+      this.inventory.deserialize(data.inv);
+      this.player = new Player(this.world, this.inventory, this.audio, this.renderer);
+      this.player.deserialize(data.player);
+      // ALWAYS reset Difficulty to Normal on load/reload (never stickily persist Hard across launches!)
+      this.setDifficulty(DIFFICULTY.NORMAL, false);
+      this.thirdPerson = Boolean(this.player.thirdPerson);
+      this._wirePlayerCallbacks();
+
+      await this._primeSpawnChunksAsync(3, 22, 92, {
+        terrain: 'Generating Saved Terrain...',
+        light: 'Computing World Lighting...',
+        mesh: 'Building Chunk Meshes...',
+      });
+
+      this.onTitleScreen = false;
+      this.ui.lastBiomeId = -1;
+      this.ui.closeModal();
+      this.ui.hideTitle();
+      this.ui.refreshHotbar();
+      this.ui.syncDifficultyUI?.();
+      this.ui.syncTouchControlsVisibility();
+
+      this.setLoadingProgress(97, 'Rendering Restored World...');
+      await yieldToPaint();
+      this._renderGameplayFrame();
+      this.ui.updateHUD(this.fps, this.timeOfDay);
+
+      this.setLoadingProgress(100, 'World Restored!');
+      await this._waitMs(110);
+      this.hideLoadingScreen();
+      this._isLoadingWorld = false;
+
+      this.ui.showToast('World Restored!');
+      if (!this.isMobile) {
+        this.requestPointerLock();
+      }
+    } catch (err) {
+      console.error('World restore failed:', err);
+      this._isLoadingWorld = false;
+      this.hideLoadingScreen();
+      this.ui?.showToast(`Failed to restore world: ${err?.message || err}`);
     }
   }
 
   async loadSavedWorld(quality) {
+    if (!this.ready || this._isLoadingWorld) return;
+    this.requestFullscreenMode();
     this.audio.unlock();
     this.renderer.applyQualityPreset(quality);
     try {
       const data = await WorldStorage.read();
-      if (!data) return this.startNewWorld(this.seedStr, false, quality);
-      this.importWorldData(data, quality);
+      if (!data) return await this.startNewWorld(this.seedStr, false, quality);
+      await this.importWorldData(data, quality);
       this.ui.showToast(`Saved World Restored (${this.seedStr})`);
     } catch {
-      this.startNewWorld(this.seedStr, false, quality);
+      await this.startNewWorld(this.seedStr, false, quality);
     }
   }
 
@@ -636,6 +1048,7 @@ export class AethercraftGame {
         closeHead,
         '<body>',
         '  <canvas id="game-canvas"></canvas>',
+        BOOT_LOADER_HTML,
         '  <script>',
         appJs,
         '  ' + closeScript,
@@ -1251,6 +1664,11 @@ export class AethercraftGame {
   }
 
   _loop(now) {
+    if (!this.ready || this._isLoadingWorld || !this.renderer?.initialized) {
+      this._lastFrame = now;
+      requestAnimationFrame((t) => this._loop(t));
+      return;
+    }
     const rawDt = (now - this._lastFrame) / 1000;
     this._lastFrame = now;
     const dt = Math.min(rawDt, 0.06);
@@ -1335,50 +1753,7 @@ export class AethercraftGame {
       }
 
       if (!uiOpen || !this.renderer.isSoftwareGPU || (this.renderer._frameCounter % 6 === 0)) {
-        this.renderer.render(this.world, null, {
-          pos: this.player.getEyePos(),
-          yaw: this.player.yaw,
-          pitch: this.player.pitch,
-          fov: this.renderer.settings.fov + this.player.fovOffset,
-          time: this.elapsedTime,
-          timeOfDay: this.timeOfDay,
-          underwater: this.player.headUnderwater,
-          respirationLvl: this.inventory.getMaxArmorEnchantLevel('respiration'),
-          heldItem: this.inventory.getHeld(),
-          offhandItem: this.inventory.offhand,
-          shieldBlocking: this.player.shieldBlocking,
-          crossbowLoaded: this.player.crossbowLoaded,
-          crossbowDrawing: this.player.crossbowDrawing,
-          crossbowCharge: this.player.crossbowCharge,
-          crossbowHand: this.player.crossbowHand,
-          bowDrawing: this.player.bowDrawing,
-          bowCharge: this.player.bowCharge,
-          bowHand: this.player.bowHand,
-          tridentDrawing: this.player.tridentDrawing,
-          tridentCharge: this.player.tridentCharge,
-          tridentHand: this.player.tridentHand,
-          riptideTimer: this.player.riptideTimer,
-          eating: this.player.eating,
-          shearsSnipTimer: this.player.shearsSnipTimer,
-          fishingBobber: this.player.fishingBobber,
-          primedTnt: this.player.primedTnt,
-          weather: this.world.weather,
-          lightningBolts: this.world.lightningBolts,
-          armor: this.inventory.armor,
-          nightVision: this.player.nightVisionLevel,
-          isInvisible: this.player.isInvisible,
-          moveSpeed: Math.hypot(this.player.vx, this.player.vz),
-          swingProg: this.player.swingProg,
-          walkBob: this.player.walkBob,
-          targetHit: this.player.targetHit,
-          breakProgress: this.player.breakProgress,
-          thirdPerson: this.thirdPerson,
-          cameraMode: this.player.cameraMode,
-          crouchOffset: this.player.crouchOffset,
-          crouching: this.player.crouching,
-          ridingHorse: this.player.ridingEntity,
-          hideHand: this.ui.hudHidden,
-        });
+        this._renderGameplayFrame();
       } else {
         this.renderer._frameCounter++;
       }
@@ -1396,5 +1771,8 @@ export class AethercraftGame {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  window.__AETHERCRAFT__ = new AethercraftGame();
+  const game = new AethercraftGame();
+  window.__AETHERCRAFT__ = game;
+  // Allow frame 0 to paint #boot-loader cleanly before async WebGL2/texture/chunk startup runs!
+  requestAnimationFrame(() => setTimeout(() => game.bootAsync(), 0));
 });

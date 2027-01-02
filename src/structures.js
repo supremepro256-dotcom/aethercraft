@@ -1430,14 +1430,9 @@ export class StructureManager {
       return st;
     }
     if (rx === 0 && rz === -1) {
-      const wx = 26, wz = -28;
-      const col = this.sampler.sampleColumn(wx, wz);
-      const st = {
-        rx, rz, x: wx, y: Math.max(SEA_LEVEL + 2, col.height), z: wz,
-        type: STRUCT_TYPE.PILLAGER_OUTPOST, biomeId: col.biomeId, radius: 20, clearRadius: 20,
-      };
-      this.regionCache.set(key, st);
-      return st;
+      // Keep starter Spawn & Frontier Village surroundings peaceful (Raider Outposts must stay >= 160m from spawn & >= 120m from every Village!)
+      this.regionCache.set(key, null);
+      return null;
     }
     if (rx === -1 && rz === 0) {
       const wx = -30, wz = 18;
@@ -1621,9 +1616,64 @@ export class StructureManager {
       else { type = STRUCT_TYPE.WAYSTONE; radius = 12; clearRadius = 12; }
     }
 
+    // Strict spacing guard: Pillager Outposts must stay >= 160m from Spawn and >= 120m from EVERY Village!
+    if (type === STRUCT_TYPE.PILLAGER_OUTPOST && !this._isSafeOutpostSite(rx, rz, wx, wz)) {
+      type = STRUCT_TYPE.TRAIL_RUINS;
+      radius = 14;
+      clearRadius = 14;
+    }
+
     const st = { rx, rz, x: wx, y, z: wz, type, biomeId: col.biomeId, radius, clearRadius, ...extra };
     this.regionCache.set(key, st);
     return st;
+  }
+
+  // Deterministic non-recursive spacing verifier for Pillager Outposts (>=160m from Spawn, >=120m from any Village)
+  _isSafeOutpostSite(rx, rz, wx, wz) {
+    if (Math.hypot(wx, wz) < 160) return false;
+    // Always guard starter Frontier Village at (38, 38)
+    if (Math.hypot(wx - 38, wz - 38) < 120) return false;
+    const span = REGION_CHUNKS * CHUNK_SIZE;
+    for (let drz = -2; drz <= 2; drz++) {
+      for (let drx = -2; drx <= 2; drx++) {
+        if (drx === 0 && drz === 0) continue;
+        const nrx = rx + drx;
+        const nrz = rz + drz;
+        const nKey = `${nrx},${nrz}`;
+        const cached = this.regionCache.get(nKey);
+        if (cached !== undefined) {
+          if (cached && (cached.type === STRUCT_TYPE.VILLAGE || cached.type === STRUCT_TYPE.DESERT_VILLAGE)) {
+            if (Math.hypot(wx - cached.x, wz - cached.z) < 120) return false;
+          }
+          continue;
+        }
+        // Check deterministic macro-cell winner without recursing back into getRegionStructure
+        const nmx = Math.floor(nrx / 2), nmz = Math.floor(nrz / 2);
+        const nWin = Math.floor(hashCoords(this.seed, nmx, nmz, 613) * 4) & 3;
+        const nSlot = ((nrx & 1) | ((nrz & 1) << 1));
+        if (nSlot !== nWin) continue;
+        if (hashCoords(this.seed, nrx, nrz, 777) > 0.64) continue;
+        const nox = Math.floor(hashCoords(this.seed, nrx, nrz, 101) * (span - 44)) + 22;
+        const noz = Math.floor(hashCoords(this.seed, nrx, nrz, 202) * (span - 44)) + 22;
+        const nwx = nrx * span + nox;
+        const nwz = nrz * span + noz;
+        if (Math.hypot(wx - nwx, wz - nwz) >= 120) continue;
+        const ncol = this.sampler.sampleColumn(nwx, nwz);
+        const np = hashCoords(this.seed, nrx, nrz, 303);
+        if (np > 0.87 || ncol.height <= SEA_LEVEL - 2) continue;
+        const b = ncol.biomeId;
+        const isVil = (b === BIOME.DESERT && np >= 0.62 && np < 0.82)
+          || (b === BIOME.HIGHLANDS && np >= 0.24 && np < 0.56)
+          || (b === BIOME.LAGOON && !(ncol.height <= SEA_LEVEL + 2 && np < 0.32) && np >= 0.64 && np < 0.80)
+          || (b === BIOME.SWAMP && np >= 0.78)
+          || (b === BIOME.ALPINE && np >= 0.46 && np < 0.68)
+          || (b === BIOME.SAVANNA && np >= 0.30 && np < 0.64)
+          || (b === BIOME.AUTUMN && np >= 0.34 && np < 0.66)
+          || (b === BIOME.SAKURA && np >= 0.44 && np < 0.72);
+        if (isVil) return false;
+      }
+    }
+    return true;
   }
 
   getNearbyStructures(wx, wz, regionRadius = 4) {
