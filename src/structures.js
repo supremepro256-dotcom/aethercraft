@@ -154,11 +154,12 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     const countFilled = () => slots.reduce((n, s) => n + (s ? 1 : 0), 0);
 
     if (prof === 'weaponsmith') {
-      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, low Diamond/Emerald (never free Emerald gear!)
+      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples/Hearty Meat, rare Obsidian/Gold, low Diamond/Emerald (never free Emerald gear!)
       addUnique(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
       addUnique(ITEM.COAL, 5 + ((rand() * 7) | 0));
       addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
       addUnique(ITEM.APPLE, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.65) addUnique(pick([ITEM.STEAK, ITEM.COOKED_PORKCHOP, ITEM.COOKED_MUTTON]), 2 + ((rand() * 3) | 0));
       addUnique(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
       if (rand() < 0.45) addUnique(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
       if (rand() < 0.45) addUnique(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
@@ -197,9 +198,11 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
       addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
       addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0));
       addUnique(ITEM.POTATO, 3 + ((rand() * 5) | 0));
+      addUnique(pick([ITEM.BAKED_POTATO, ITEM.APPLE, ITEM.MELON_SLICE]), 2 + ((rand() * 4) | 0));
       addUnique(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
       addUnique(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
       addUnique(ITEM.WOOD_HOE, 1);
+      if (rand() < 0.18) addUnique(ITEM.GOLDEN_CARROT, 1 + ((rand() * 2) | 0));
     } else if (prof === 'fletcher') {
       addUnique(ITEM.STICK, 6 + ((rand() * 8) | 0));
       addUnique(ITEM.FLINT, 3 + ((rand() * 5) | 0));
@@ -209,10 +212,10 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
       if (rand() < 0.50) addUnique(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
     } else if (prof === 'butcher') {
       addUnique(ITEM.COAL, 4 + ((rand() * 5) | 0));
-      addUnique(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
-      addUnique(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
-      addUnique(ITEM.STEAK, 2 + ((rand() * 4) | 0));
-      addUnique(ITEM.COOKED_MUTTON, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.RAW_PORKCHOP, 2 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.RAW_MEAT, ITEM.RAW_MUTTON]), 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.COOKED_PORKCHOP, 2 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.STEAK, ITEM.COOKED_MUTTON]), 2 + ((rand() * 3) | 0));
       addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0));
     } else if (prof === 'fisherman') {
       addUnique(ITEM.FISHING_ROD, 1);
@@ -250,12 +253,16 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
       addUnique(ITEM.WHEAT, 4 + ((rand() * 5) | 0));
       if (rand() < 0.45) addUnique(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
     } else {
+      // Residential village cottages: warm pantry staples + rare Golden Apple treat
       addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
       addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.CARROT, ITEM.POTATO, ITEM.BAKED_POTATO]), 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.COOKED_PORKCHOP, ITEM.STEAK, ITEM.COOKED_MUTTON, ITEM.COOKIE]), 2 + ((rand() * 3) | 0));
       addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
       addUnique(B.TORCH, 6 + ((rand() * 8) | 0));
       addUnique(ITEM.COAL, 3 + ((rand() * 5) | 0));
       addUnique(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+      if (rand() < 0.08) addUnique(ITEM.GOLDEN_APPLE, 1);
     }
 
     // Curated Survival Village Staples: top up every village chest reliably to 9–12 varied stacks (strictly 8–13 range, balanced!)
@@ -264,7 +271,8 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
       () => addUnique(B.TORCH, 5 + ((rand() * 8) | 0)),
       () => addUnique(ITEM.BREAD, 2 + ((rand() * 4) | 0)),
       () => addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0)),
-      () => addUnique(pick([ITEM.STEAK, ITEM.COOKED_MUTTON, ITEM.COOKED_FISH, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0)),
+      () => addUnique(pick([ITEM.STEAK, ITEM.COOKED_PORKCHOP, ITEM.COOKED_MUTTON, ITEM.COOKED_FISH, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0)),
+      () => addUnique(pick([ITEM.CARROT, ITEM.POTATO, ITEM.MELON_SLICE, ITEM.COOKIE]), 3 + ((rand() * 4) | 0)),
       () => addUnique(rand() < 0.5 ? ITEM.COAL : ITEM.CHARCOAL, 3 + ((rand() * 6) | 0)),
       () => addUnique(B.OAK_PLANKS, 6 + ((rand() * 10) | 0)),
       () => addUnique(ITEM.STICK, 4 + ((rand() * 8) | 0)),
@@ -274,7 +282,6 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
       () => addUnique(ITEM.PAPER, 3 + ((rand() * 6) | 0)),
       () => addUnique(ITEM.EMERALD, 1 + ((rand() * 3) | 0)),
       () => addUnique(ITEM.STRING, 2 + ((rand() * 4) | 0)),
-      () => addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0)),
       () => addUnique(B.LANTERN, 1 + ((rand() * 2) | 0)),
     ];
     // Shuffle staple pool deterministically
@@ -285,9 +292,12 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     for (let i = 0; i < staplePool.length && countFilled() < targetStacks; i++) {
       staplePool[i]();
     }
-    // Occasional balanced bonus: 1 Iron piece OR weighted Enchanted Book (never free Diamond/Emerald full sets!)
+    // Occasional balanced bonus: 1 Iron piece, rare Golden treat, OR weighted Enchanted Book (strictly <= 13 stacks!)
     if (countFilled() < 13 && rand() < 0.24) {
       addUnique(pick([ITEM.IRON_HELMET, ITEM.IRON_BOOTS, ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.SHIELD]), 1);
+    }
+    if (countFilled() < 13 && rand() < 0.08) {
+      addUnique(rand() < 0.65 ? ITEM.GOLDEN_CARROT : ITEM.GOLDEN_APPLE, 1);
     }
     if (countFilled() < 13 && rand() < 0.18) {
       addWeightedBook();
@@ -302,6 +312,7 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
   if (type === STRUCT_TYPE.VILLAGE || type === STRUCT_TYPE.DESERT_VILLAGE) {
     addItem(ITEM.CARROT, 4 + ((rand() * 6) | 0));
     addItem(ITEM.POTATO, 4 + ((rand() * 6) | 0));
+    addItem(pick([ITEM.COOKED_PORKCHOP, ITEM.STEAK, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0));
     addItem(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
     addItem(pick([ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b0e13" />
-  <meta name="aethercraft-build" content="af5759e8" />
+  <meta name="aethercraft-build" content="1f4efa70" />
   <title>AETHERCRAFT</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -2043,6 +2043,79 @@ html, body {
   0%, 100% { filter: brightness(1); }
   50% { filter: brightness(1.45) drop-shadow(0 0 8px rgba(251, 191, 36, 0.7)); }
 }
+@keyframes hungerEatBounce {
+  0% { transform: scaleY(1); filter: brightness(1); }
+  38% { transform: scaleY(1.16); filter: brightness(1.38) drop-shadow(0 0 8px rgba(255, 216, 77, 0.78)); }
+  100% { transform: scaleY(1); filter: brightness(1); }
+}
+@keyframes satBorderPulse {
+  0% { box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60); }
+  45% { box-shadow: 0 0 0 1px rgba(120, 62, 6, 0.95), 0 0 12px rgba(255, 224, 96, 0.95), inset 0 0 0 1px rgba(154, 82, 10, 0.75); }
+  100% { box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60); }
+}
+#food-track .food-bar-outer {
+  position: relative;
+  overflow: visible;
+}
+#food-track .food-bar-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+#food-track .bar-fill.food {
+  border-radius: 2px;
+  transition: none;
+}
+#food-track .food-dividers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+#food-track .food-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(10, 14, 22, 0.22);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+#food-track.near-lock .food-tick-lock {
+  width: 2px;
+  margin-left: -0.5px;
+  background: rgba(255, 206, 86, 0.88);
+  box-shadow: 0 0 4px rgba(245, 158, 11, 0.82);
+}
+#food-track.low-hunger .food-tick-lock,
+#food-track.starving .food-tick-lock {
+  width: 2px;
+  margin-left: -0.5px;
+  background: rgba(255, 118, 84, 0.94);
+  box-shadow: 0 0 5px rgba(239, 68, 68, 0.85);
+}
+#food-track .food-sat-border {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: -1px;
+  max-width: calc(100% + 2px);
+  border-radius: 4px;
+  border: 1.5px solid #ffd84d;
+  background: transparent;
+  box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60);
+  pointer-events: none;
+  z-index: 4;
+  display: none;
+  opacity: 0;
+  transition: none;
+}
+#food-track .food-sat-border.active {
+  display: block;
+  opacity: 1;
+  min-width: 4px;
+}
 #food-track.starving {
   animation: hungerShake 0.28s infinite;
 }
@@ -2053,8 +2126,11 @@ html, body {
 #food-track.low-hunger {
   animation: hungerPulse 0.95s infinite;
 }
-#food-track.ate-pulse {
-  animation: hungerPulse 0.35s 2;
+#food-track.ate-pulse .food-bar-outer {
+  animation: hungerEatBounce 0.34s ease-out 1;
+}
+#food-track.ate-pulse .food-sat-border.active {
+  animation: satBorderPulse 0.42s ease-out 1;
 }
 
 #bow-charge-wrap.crossbow #bow-charge-fill {
@@ -2638,7 +2714,7 @@ html, body {
   <script>
 (() => {
 'use strict';
-window.__AETHERCRAFT_BUILD__ = 'af5759e8';
+window.__AETHERCRAFT_BUILD__ = '1f4efa70';
 
 // ---------------- constants.js ----------------
 // ============================================================================
@@ -3026,6 +3102,23 @@ const ITEM = {
   BOAT_CHEST: 382,
   HONEYCOMB: 383,
   HONEY_BOTTLE: 384,
+  RAW_PORKCHOP: 385,
+  COOKED_PORKCHOP: 386,
+};
+
+// Hunger & Saturation Configuration (Option A drain rates, 20% sprint lockout, discrete 1-pt / 5% steps)
+const HUNGER_CONFIG = {
+  maxHunger: 20,
+  maxSaturation: 8.0,
+  sprintLockThreshold: 4.0,     // 20% (2 segments): sprint locked & low-hunger pulse at <= 4
+  notchEmphasisThreshold: 6.0,  // Emphasize the 20% sprint-lock divider tick when hunger <= 6
+  regenMinHunger: 18,           // Natural HP regen at hunger >= 18
+  stepSize: 1.0,                // Discrete 1-point (5%) visible hunger step
+  drainSprint: 14 / 60,         // ~0.2333/s -> 1 pt per ~4.29s, 20->4 in ~68.6s
+  drainWalk: 14 / 180,          // ~0.0778/s (strictly 1/3 sprint) -> 1 pt per ~12.86s, 20->4 in ~205.7s, 4->0 in ~51.4s, 20->0 in ~257.1s
+  drainSwim: 0.10,              // 0.10/s swimming exertion
+  drainJump: 0.05,              // Jump exertion cost on top of movement
+  drainIdle: 0.0,               // Standing still / rowing boat / riding horse
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -3641,10 +3734,12 @@ defItem(ITEM.LAPIS, 'Lapis Lazuli', { icon: 'gem', color: '#2a5be0', accent: '#1
 defItem(ITEM.EMERALD, 'Emerald', { icon: 'diamond', color: '#39e66f', accent: '#128a3d' });
 defItem(ITEM.STRING, 'Cobweb String', { icon: 'string', color: '#e6ebf0', accent: '#aeb8c2' });
 defItem(ITEM.BONE, 'Bone', { icon: 'bone', color: '#f2efe6', accent: '#beb8a8' });
-defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 1.5, heal: 2, category: 'food' });
+defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 2.5, heal: 2, category: 'food' });
 defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 5, saturation: 3.0, heal: 3, category: 'food' });
 defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, saturation: 1.5, heal: 1, category: 'food' });
 defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, saturation: 6.0, heal: 6, category: 'food' });
+defItem(ITEM.RAW_PORKCHOP, 'Raw Porkchop', { icon: 'porkchop', color: '#f28c92', accent: '#ffd8dc', food: 3, saturation: 1.5, heal: 1, category: 'food' });
+defItem(ITEM.COOKED_PORKCHOP, 'Cooked Porkchop', { icon: 'porkchop', color: '#c47240', accent: '#f2c18d', food: 8, saturation: 6.0, heal: 6, category: 'food' });
 defItem(ITEM.RAW_MUTTON, 'Raw Mutton', { icon: 'meat', color: '#e06b6b', accent: '#f8d0d0', food: 2, saturation: 1.2, heal: 1, category: 'food' });
 defItem(ITEM.COOKED_MUTTON, 'Cooked Mutton', { icon: 'meat', color: '#9c542d', accent: '#d68952', food: 6, saturation: 4.5, heal: 4, category: 'food' });
 defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 2, saturation: 1.0, heal: 1, category: 'food' });
@@ -3653,8 +3748,8 @@ defItem(ITEM.COOKED_FISH, 'Cooked Cod', { icon: 'fish', color: '#c4894d', accent
 defItem(ITEM.COOKIE, 'Cookie', { icon: 'cookie', color: '#c88c4b', accent: '#4e2c14', food: 2, saturation: 1.0, heal: 1, category: 'food' });
 defItem(ITEM.DRIED_KELP, 'Dried Kelp', { icon: 'kelp', color: '#2e4a2b', accent: '#507846', food: 1, saturation: 0.8, eatTime: 0.8, heal: 0, category: 'food' });
 defItem(ITEM.ROTTEN_FLESH, 'Rotten Flesh', { icon: 'rotten_flesh', color: '#6b5e36', accent: '#4b6b2f', food: 4, saturation: 0.5, heal: 0, category: 'food' });
-defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 6.0, alwaysEdible: true, heal: 4, category: 'food' });
-defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 6.0, alwaysEdible: true, heal: 8, category: 'food' });
+defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 7.0, alwaysEdible: true, heal: 4, category: 'food' });
+defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 8.0, alwaysEdible: true, heal: 8, category: 'food' });
 defItem(ITEM.HONEYCOMB, 'Honeycomb', { icon: 'honeycomb', color: '#f5b82e', accent: '#c97a12', category: 'materials' });
 defItem(ITEM.HONEY_BOTTLE, 'Honey Bottle', { icon: 'honey_bottle', special: 'honey_bottle', stackSize: 16, color: '#f5a623', accent: '#ffd966', food: 6, saturation: 2.0, alwaysEdible: true, heal: 2, category: 'food' });
 defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
@@ -3670,14 +3765,14 @@ defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special
 
 // Village Crops, Foods & Crafting Materials
 defItem(ITEM.WHEAT, 'Golden Wheat', { icon: 'wheat', color: '#ebd064', accent: '#a88428', plantBlock: B.CROP_WHEAT, category: 'food' });
-defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 1.8, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
+defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 2.5, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
 defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 1, saturation: 0.8, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
 defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 5, saturation: 3.5, heal: 4, category: 'food' });
 defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 1, saturation: 1.0, heal: 1, plantBlock: B.CROP_BEETROOT, category: 'food' });
 defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, saturation: 1.0, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
 defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 7, saturation: 4.5, heal: 5, category: 'food' });
 defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 6, saturation: 4.0, heal: 5, category: 'food' });
-defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 6.0, heal: 5, category: 'alchemy' });
+defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 7.0, heal: 5, category: 'alchemy' });
 defItem(ITEM.SUGAR, 'Cane Sugar', { icon: 'powder', color: '#f5f7fa', accent: '#c8d2de', category: 'alchemy' });
 defItem(ITEM.LEATHER, 'Cured Leather', { icon: 'leather', color: '#a86438', accent: '#6e3d1e', category: 'materials' });
 
@@ -4720,9 +4815,10 @@ const SMELT_RECIPES = {
   [ITEM.GOLD_LEGGINGS]:   { out: ITEM.GOLD_NUGGET, count: 1, xp: 0.1, category: 'ore' },
   [ITEM.GOLD_BOOTS]:      { out: ITEM.GOLD_NUGGET, count: 1, xp: 0.1, category: 'ore' },
   // Food (Furnace + Smoker)
-  [ITEM.RAW_MEAT]:     { out: ITEM.STEAK,         count: 1, xp: 0.35, category: 'food' },
-  [ITEM.RAW_MUTTON]:   { out: ITEM.COOKED_MUTTON, count: 1, xp: 0.35, category: 'food' },
-  [ITEM.RAW_FISH]:     { out: ITEM.COOKED_FISH,   count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_MEAT]:     { out: ITEM.STEAK,           count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_PORKCHOP]: { out: ITEM.COOKED_PORKCHOP, count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_MUTTON]:   { out: ITEM.COOKED_MUTTON,   count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_FISH]:     { out: ITEM.COOKED_FISH,     count: 1, xp: 0.35, category: 'food' },
   [ITEM.POTATO]:       { out: ITEM.BAKED_POTATO,  count: 1, xp: 0.35, category: 'food' },
   [B.BAMBOO]:          { out: ITEM.DRIED_KELP,    count: 1, xp: 0.1,  category: 'food' },
   // Blocks, Charcoal & Wet Sponge (Furnace ONLY)
@@ -5448,11 +5544,19 @@ function buildSingleVillagerOffers(rand, professionId) {
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'butcher': {
-      const t1 = [
+      const rawMeatBuys = pickUniqueSubset(rand, [
         mkOffer(1, ITEM.RAW_MEAT, randRange(rand, 7, 11), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.RAW_PORKCHOP, randRange(rand, 6, 10), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.RAW_MUTTON, randRange(rand, 8, 12), ITEM.EMERALD, 1, 16, 2),
+      ], 2);
+      const cookedMeatSells = pickUniqueSubset(rand, [
         mkOffer(1, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_PORKCHOP, randRange(rand, 4, 6), 16, 2),
         mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_MUTTON, randRange(rand, 5, 7), 16, 2),
+      ], 2);
+      const t1 = [
+        ...rawMeatBuys,
+        ...cookedMeatSells,
       ];
       addSupplements(t1, 1, [
         mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
@@ -5460,7 +5564,7 @@ function buildSingleVillagerOffers(rand, professionId) {
         mkOffer(1, ITEM.EMERALD, 1, ITEM.LEATHER, randRange(rand, 3, 5), 16, 2),
       ], 1);
       const t2 = [
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, rand() < 0.5 ? ITEM.COOKED_PORKCHOP : ITEM.BREAD, randRange(rand, 5, 7), 16, 5),
         mkOffer(2, ITEM.EMERALD, 2, B.SMOKER, 1, 6, 10),
       ];
       const t3 = [
@@ -5469,7 +5573,7 @@ function buildSingleVillagerOffers(rand, professionId) {
       ];
       const t4 = [
         mkOffer(4, ITEM.EMERALD, 2, ITEM.MILK_BUCKET, 1, 8, 15),
-        mkOffer(4, ITEM.EMERALD, 2, ITEM.STEAK, 12, 12, 15),
+        mkOffer(4, ITEM.EMERALD, 2, rand() < 0.5 ? ITEM.COOKED_PORKCHOP : ITEM.STEAK, 12, 12, 15),
       ];
       const t5 = [
         mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 9), ITEM.GOLDEN_APPLE, 1, 6, 30),
@@ -9531,6 +9635,30 @@ class TextureAtlas {
         ctx.beginPath(); ctx.ellipse(19, 22, 3.2, 2.2, -0.3, 0, Math.PI * 2); ctx.fill();
         break;
       }
+      case 'porkchop': {
+        // Distinct curved Porkchop cut with pale fat rim, rich marbling, and small ivory bone tab
+        ctx.fillStyle = '#5c2c24';
+        ctx.beginPath();
+        ctx.ellipse(23, 25, 16, 11.5, -0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.ellipse(23, 24.5, 14.2, 9.8, -0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.ellipse(24, 25.5, 11.5, 7.6, -0.38, 0, Math.PI * 2);
+        ctx.fill();
+        // Creamy marbling streaks & crisp bone end on upper-left
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(19, 21, 5, 2.2);
+        ctx.fillRect(25, 25, 6, 2.2);
+        ctx.fillStyle = '#faf3e6';
+        ctx.beginPath();
+        ctx.roundRect(10, 27, 7, 5, 2);
+        ctx.fill();
+        break;
+      }
       case 'melon': {
         ctx.fillStyle = it.accent;
         ctx.beginPath(); ctx.arc(24, 28, 16, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();
@@ -11007,11 +11135,12 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
     const countFilled = () => slots.reduce((n, s) => n + (s ? 1 : 0), 0);
 
     if (prof === 'weaponsmith') {
-      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples, rare Obsidian/Gold, low Diamond/Emerald (never free Emerald gear!)
+      // Balanced Forge Chest: Iron Ingots, Coal, occasional Iron Sword/Pickaxe/Armor, Bread/Apples/Hearty Meat, rare Obsidian/Gold, low Diamond/Emerald (never free Emerald gear!)
       addUnique(ITEM.IRON_INGOT, 3 + ((rand() * 5) | 0));
       addUnique(ITEM.COAL, 5 + ((rand() * 7) | 0));
       addUnique(ITEM.BREAD, 2 + ((rand() * 3) | 0));
       addUnique(ITEM.APPLE, 2 + ((rand() * 3) | 0));
+      if (rand() < 0.65) addUnique(pick([ITEM.STEAK, ITEM.COOKED_PORKCHOP, ITEM.COOKED_MUTTON]), 2 + ((rand() * 3) | 0));
       addUnique(pick([ITEM.IRON_SWORD, ITEM.IRON_PICKAXE, ITEM.IRON_HELMET, ITEM.IRON_CHESTPLATE, ITEM.IRON_BOOTS]), 1);
       if (rand() < 0.45) addUnique(B.OBSIDIAN, 2 + ((rand() * 3) | 0));
       if (rand() < 0.45) addUnique(ITEM.GOLD_INGOT, 1 + ((rand() * 3) | 0));
@@ -11050,9 +11179,11 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
       addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
       addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0));
       addUnique(ITEM.POTATO, 3 + ((rand() * 5) | 0));
+      addUnique(pick([ITEM.BAKED_POTATO, ITEM.APPLE, ITEM.MELON_SLICE]), 2 + ((rand() * 4) | 0));
       addUnique(ITEM.BEETROOT, 2 + ((rand() * 4) | 0));
       addUnique(ITEM.MELON_SEEDS, 2 + ((rand() * 3) | 0));
       addUnique(ITEM.WOOD_HOE, 1);
+      if (rand() < 0.18) addUnique(ITEM.GOLDEN_CARROT, 1 + ((rand() * 2) | 0));
     } else if (prof === 'fletcher') {
       addUnique(ITEM.STICK, 6 + ((rand() * 8) | 0));
       addUnique(ITEM.FLINT, 3 + ((rand() * 5) | 0));
@@ -11062,10 +11193,10 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
       if (rand() < 0.50) addUnique(pick([ITEM.BOW, ITEM.CROSSBOW]), 1);
     } else if (prof === 'butcher') {
       addUnique(ITEM.COAL, 4 + ((rand() * 5) | 0));
-      addUnique(ITEM.RAW_MEAT, 2 + ((rand() * 4) | 0));
-      addUnique(ITEM.RAW_MUTTON, 2 + ((rand() * 3) | 0));
-      addUnique(ITEM.STEAK, 2 + ((rand() * 4) | 0));
-      addUnique(ITEM.COOKED_MUTTON, 2 + ((rand() * 3) | 0));
+      addUnique(ITEM.RAW_PORKCHOP, 2 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.RAW_MEAT, ITEM.RAW_MUTTON]), 2 + ((rand() * 4) | 0));
+      addUnique(ITEM.COOKED_PORKCHOP, 2 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.STEAK, ITEM.COOKED_MUTTON]), 2 + ((rand() * 3) | 0));
       addUnique(ITEM.LEATHER, 2 + ((rand() * 4) | 0));
     } else if (prof === 'fisherman') {
       addUnique(ITEM.FISHING_ROD, 1);
@@ -11103,12 +11234,16 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
       addUnique(ITEM.WHEAT, 4 + ((rand() * 5) | 0));
       if (rand() < 0.45) addUnique(pick([ITEM.BED_WHITE, B.BED_FOOT, ITEM.BED_PINK, ITEM.BED_BLUE]), 1);
     } else {
+      // Residential village cottages: warm pantry staples + rare Golden Apple treat
       addUnique(ITEM.BREAD, 3 + ((rand() * 4) | 0));
       addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.CARROT, ITEM.POTATO, ITEM.BAKED_POTATO]), 3 + ((rand() * 4) | 0));
+      addUnique(pick([ITEM.COOKED_PORKCHOP, ITEM.STEAK, ITEM.COOKED_MUTTON, ITEM.COOKIE]), 2 + ((rand() * 3) | 0));
       addUnique(ITEM.EMERALD, 1 + ((rand() * 2) | 0));
       addUnique(B.TORCH, 6 + ((rand() * 8) | 0));
       addUnique(ITEM.COAL, 3 + ((rand() * 5) | 0));
       addUnique(B.OAK_PLANKS, 6 + ((rand() * 8) | 0));
+      if (rand() < 0.08) addUnique(ITEM.GOLDEN_APPLE, 1);
     }
 
     // Curated Survival Village Staples: top up every village chest reliably to 9–12 varied stacks (strictly 8–13 range, balanced!)
@@ -11117,7 +11252,8 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
       () => addUnique(B.TORCH, 5 + ((rand() * 8) | 0)),
       () => addUnique(ITEM.BREAD, 2 + ((rand() * 4) | 0)),
       () => addUnique(ITEM.APPLE, 2 + ((rand() * 4) | 0)),
-      () => addUnique(pick([ITEM.STEAK, ITEM.COOKED_MUTTON, ITEM.COOKED_FISH, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0)),
+      () => addUnique(pick([ITEM.STEAK, ITEM.COOKED_PORKCHOP, ITEM.COOKED_MUTTON, ITEM.COOKED_FISH, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0)),
+      () => addUnique(pick([ITEM.CARROT, ITEM.POTATO, ITEM.MELON_SLICE, ITEM.COOKIE]), 3 + ((rand() * 4) | 0)),
       () => addUnique(rand() < 0.5 ? ITEM.COAL : ITEM.CHARCOAL, 3 + ((rand() * 6) | 0)),
       () => addUnique(B.OAK_PLANKS, 6 + ((rand() * 10) | 0)),
       () => addUnique(ITEM.STICK, 4 + ((rand() * 8) | 0)),
@@ -11127,7 +11263,6 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
       () => addUnique(ITEM.PAPER, 3 + ((rand() * 6) | 0)),
       () => addUnique(ITEM.EMERALD, 1 + ((rand() * 3) | 0)),
       () => addUnique(ITEM.STRING, 2 + ((rand() * 4) | 0)),
-      () => addUnique(ITEM.CARROT, 3 + ((rand() * 5) | 0)),
       () => addUnique(B.LANTERN, 1 + ((rand() * 2) | 0)),
     ];
     // Shuffle staple pool deterministically
@@ -11138,9 +11273,12 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
     for (let i = 0; i < staplePool.length && countFilled() < targetStacks; i++) {
       staplePool[i]();
     }
-    // Occasional balanced bonus: 1 Iron piece OR weighted Enchanted Book (never free Diamond/Emerald full sets!)
+    // Occasional balanced bonus: 1 Iron piece, rare Golden treat, OR weighted Enchanted Book (strictly <= 13 stacks!)
     if (countFilled() < 13 && rand() < 0.24) {
       addUnique(pick([ITEM.IRON_HELMET, ITEM.IRON_BOOTS, ITEM.IRON_PICKAXE, ITEM.IRON_AXE, ITEM.IRON_SHOVEL, ITEM.SHIELD]), 1);
+    }
+    if (countFilled() < 13 && rand() < 0.08) {
+      addUnique(rand() < 0.65 ? ITEM.GOLDEN_CARROT : ITEM.GOLDEN_APPLE, 1);
     }
     if (countFilled() < 13 && rand() < 0.18) {
       addWeightedBook();
@@ -11155,6 +11293,7 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
   if (type === STRUCT_TYPE.VILLAGE || type === STRUCT_TYPE.DESERT_VILLAGE) {
     addItem(ITEM.CARROT, 4 + ((rand() * 6) | 0));
     addItem(ITEM.POTATO, 4 + ((rand() * 6) | 0));
+    addItem(pick([ITEM.COOKED_PORKCHOP, ITEM.STEAK, ITEM.BAKED_POTATO]), 2 + ((rand() * 3) | 0));
     addItem(ITEM.WHEAT, 6 + ((rand() * 6) | 0));
     addItem(ITEM.EMERALD, 2 + ((rand() * 3) | 0));
     addItem(pick([ITEM.LEATHER_CHESTPLATE, ITEM.IRON_HELMET, ITEM.IRON_BOOTS]), 1);
@@ -15475,7 +15614,7 @@ class World {
     const maxStack = def?.stackSize || 64;
     const count = Math.max(1, itemStack.count | 0);
     const hasUniqueMeta = !!(itemStack.enchants && Object.keys(itemStack.enchants).length > 0) ||
-      itemStack.dur != null || itemStack.customName || itemStack.charged || itemStack.priorWorkCount;
+      itemStack.dur != null || itemStack.durability != null || itemStack.customName || itemStack.charged || itemStack.priorWorkCount;
 
     // Attempt merge into an existing nearby matching physical drop (only for clean stackable items)
     if (!hasUniqueMeta && maxStack > 1 && !opts.noMerge) {
@@ -15483,7 +15622,7 @@ class World {
         const d = this.droppedItems[i];
         if (!d || !d.item || d.pulling) continue;
         if (d.item.id !== itemStack.id) continue;
-        if (d.item.enchants || d.item.dur != null || d.item.customName || d.item.charged) continue;
+        if (d.item.enchants || d.item.dur != null || d.item.durability != null || d.item.customName || d.item.charged) continue;
         if (d.item.count >= maxStack) continue;
         const distSq = (d.x - x) ** 2 + (d.y - y) ** 2 + (d.z - z) ** 2;
         if (distSq < 1.45 * 1.45) {
@@ -22583,31 +22722,46 @@ class Renderer {
             e.y += mdt * 8.0;
           }
 
-          // Lit Campfire Burn Damage for Mobs
+          // Lit Campfire, Fire & Lava Burn Damage for Mobs (ignites burnTimer & routes through _damageMob for cooked drops!)
           if (e.campfireCooldown <= 0) {
             const cfMinX = Math.floor(e.x - physR), cfMaxX = Math.floor(e.x + physR);
             const cfMinZ = Math.floor(e.z - physR), cfMaxZ = Math.floor(e.z + physR);
             const cfY0 = Math.floor(e.y - 0.12), cfY1 = Math.floor(e.y + 0.35);
             let onLitCampfire = false;
-            for (let cy = cfY0; cy <= cfY1 && !onLitCampfire; cy++) {
-              for (let cz = cfMinZ; cz <= cfMaxZ && !onLitCampfire; cz++) {
-                for (let cx = cfMinX; cx <= cfMaxX && !onLitCampfire; cx++) {
-                  if (world.getBlock(cx, cy, cz) === B.CAMPFIRE && world.getMeta(cx, cy, cz) === 0 && e.y <= cy + 0.58) {
+            let inFire = false;
+            let inLava = false;
+            for (let cy = cfY0; cy <= cfY1 && !inLava; cy++) {
+              for (let cz = cfMinZ; cz <= cfMaxZ && !inLava; cz++) {
+                for (let cx = cfMinX; cx <= cfMaxX && !inLava; cx++) {
+                  const bid = world.getBlock(cx, cy, cz);
+                  if (bid === B.LAVA) {
+                    inLava = true;
+                  } else if (bid === B.FIRE) {
+                    inFire = true;
+                  } else if (bid === B.CAMPFIRE && world.getMeta(cx, cy, cz) === 0 && e.y <= cy + 0.58) {
                     onLitCampfire = true;
                   }
                 }
               }
             }
-            if (onLitCampfire) {
-              const fDmg = Math.max(0.5, 1.0 * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
-              e.hp = Math.max(0, e.hp - fDmg);
-              e.campfireCooldown = 0.5;
-              e.hurtTimer = 0.34;
+            if (inLava || inFire || onLitCampfire) {
+              const baseBurnDmg = inLava ? 4.0 : (inFire ? 1.5 : 1.0);
+              const fDmg = Math.max(0.5, baseBurnDmg * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
+              const fireSec = inLava ? 4.0 : (inFire ? 3.0 : 2.0);
+              e.burnTimer = Math.max(e.burnTimer || 0, fireSec);
+              e.campfireCooldown = inLava ? 0.55 : 0.5;
               if (!e.hostile) e.fleeTimer = 2.0;
               this.spawnHitParticles(e.x, e.y + 0.45, e.z, [1.0, 0.52, 0.14], 6);
-              if (e.hp <= 0) {
-                this.entities.splice(i, 1);
-                continue;
+              if (player?._damageMob) {
+                player._damageMob(e, fDmg, false, 0, 0, 0, { fireSeconds: fireSec, environmental: true });
+                if (e.hp <= 0) continue;
+              } else {
+                e.hp = Math.max(0, e.hp - fDmg);
+                e.hurtTimer = 0.34;
+                if (e.hp <= 0) {
+                  this.entities.splice(i, 1);
+                  continue;
+                }
               }
             }
           }
@@ -25356,11 +25510,15 @@ class Renderer {
       const ic = def.color ? hexToRgb(def.color) : [0.82, 0.80, 0.72];
       const ac = def.accent ? hexToRgb(def.accent) : [0.55, 0.52, 0.48];
       const icon = def.icon || '';
-      if (icon === 'apple') {
-        parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.20, 0.22], col: ic, mat: MAT_FABRIC });
-        parts.push({ pos: [0, 0.0, 0], scale: [0.245, 0.14, 0.18], col: ic, mat: MAT_FABRIC });
+      if (icon === 'apple' || icon === 'golden_apple' || icon === 'enchanted_golden_apple') {
+        const isGold = icon !== 'apple';
+        const isEnch = icon === 'enchanted_golden_apple';
+        const appleMat = isGold ? MAT_GOLD : MAT_FABRIC;
+        const em = isEnch ? 0.24 : (isGold ? 0.08 : 0.0);
+        parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.20, 0.22], col: ic, mat: appleMat, em });
+        parts.push({ pos: [0, 0.0, 0], scale: [0.245, 0.14, 0.18], col: ic, mat: appleMat, em });
         parts.push({ pos: [0, 0.13, 0], scale: [0.032, 0.08, 0.032], col: [0.44, 0.26, 0.12], mat: MAT_WOOD });
-        parts.push({ pos: [0.06, 0.145, 0.02], scale: [0.09, 0.035, 0.05], col: ac, rotZ: -0.25, mat: MAT_FABRIC });
+        parts.push({ pos: [0.06, 0.145, 0.02], scale: [0.09, 0.035, 0.05], col: isGold ? [0.96, 0.84, 0.30] : ac, rotZ: -0.25, mat: appleMat, em: isEnch ? 0.2 : 0 });
       } else if (icon === 'bread') {
         parts.push({ pos: [0, -0.02, 0], scale: [0.28, 0.14, 0.18], col: ic, mat: MAT_FABRIC });
         parts.push({ pos: [0, 0.04, 0], scale: [0.24, 0.08, 0.15], col: [0.90, 0.68, 0.34], mat: MAT_FABRIC });
@@ -25370,6 +25528,26 @@ class Renderer {
         parts.push({ pos: [0, 0.0, 0], scale: [0.26, 0.18, 0.085], col: ic, mat: MAT_FABRIC });
         parts.push({ pos: [0.04, 0.03, 0.015], scale: [0.16, 0.10, 0.078], col: ac, mat: MAT_FABRIC });
         parts.push({ pos: [-0.08, -0.03, 0.01], scale: [0.08, 0.07, 0.082], col: [0.94, 0.90, 0.84], mat: MAT_STONE });
+      } else if (icon === 'porkchop') {
+        // Curved sculpted 3D Porkchop cut: bold meat core, slim pale fat rim along top edge & small ivory bone tab
+        parts.push({ pos: [0.01, -0.005, 0], scale: [0.26, 0.16, 0.072], col: ic, rotZ: -0.18, mat: MAT_FABRIC });
+        parts.push({ pos: [0.02, 0.075, 0.0], scale: [0.22, 0.036, 0.074], col: ac, rotZ: -0.18, mat: MAT_FABRIC });
+        parts.push({ pos: [0.04, 0.005, 0.018], scale: [0.10, 0.036, 0.052], col: ac, rotZ: -0.18, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.115, -0.05, 0.0], scale: [0.072, 0.044, 0.060], col: [0.96, 0.93, 0.87], rotZ: -0.18, mat: MAT_STONE });
+      } else if (icon === 'cookie') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.24, 0.22, 0.052], col: ic, mat: MAT_FABRIC });
+        parts.push({ pos: [0, 0.0, 0], scale: [0.26, 0.15, 0.048], col: ic, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.05, 0.04, 0.028], scale: [0.04, 0.04, 0.018], col: ac, mat: MAT_STONE });
+        parts.push({ pos: [0.05, 0.02, 0.028], scale: [0.04, 0.04, 0.018], col: ac, mat: MAT_STONE });
+        parts.push({ pos: [-0.02, -0.05, 0.028], scale: [0.04, 0.04, 0.018], col: ac, mat: MAT_STONE });
+      } else if (icon === 'kelp') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.21, 0.25, 0.055], col: ic, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.04, 0.01, 0.02], scale: [0.055, 0.21, 0.042], col: ac, mat: MAT_FABRIC });
+        parts.push({ pos: [0.045, -0.01, 0.02], scale: [0.05, 0.19, 0.042], col: ac, mat: MAT_FABRIC });
+      } else if (icon === 'rotten_flesh') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.25, 0.17, 0.072], col: ic, rotZ: 0.12, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.05, 0.03, 0.018], scale: [0.09, 0.065, 0.065], col: ac, mat: MAT_FABRIC });
+        parts.push({ pos: [0.06, -0.03, 0.018], scale: [0.08, 0.055, 0.065], col: ac, mat: MAT_FABRIC });
       } else if (icon === 'carrot') {
         parts.push({ pos: [0, 0.04, 0], scale: [0.11, 0.14, 0.11], col: ic, mat: MAT_FABRIC });
         parts.push({ pos: [0, -0.06, 0], scale: [0.08, 0.12, 0.08], col: ic, mat: MAT_FABRIC });
@@ -27595,6 +27773,168 @@ const EFFECT_META = {
 const UNDEAD_KINDS = new Set(['zombie', 'zombie_villager', 'baby_zombie', 'drowned', 'skeleton']);
 const ARTHROPOD_KINDS = new Set(['spider', 'cave_spider', 'bee']);
 const AQUATIC_KINDS = new Set(['guardian', 'elder_guardian', 'fish', 'drowned']);
+
+const SHEEP_WOOL_BY_COLOR = {
+  white: B.WOOL_WHITE,
+  pink: B.WOOL_PINK,
+  red: B.WOOL_RED,
+  blue: B.WOOL_BLUE,
+  yellow: B.WOOL_YELLOW,
+  green: B.WOOL_GREEN,
+  black: B.WOOL_BLACK,
+};
+
+// Audited unified mob drop table (all 25 entity kinds, burn-cooked conversion, Looting scaling & accurate gear durability)
+function rollMobDrops(entity, { wasPlayerKill = true, lootingLvl = 0, cooked = false, rng = Math.random } = {}) {
+  const effLooting = Math.max(0, lootingLvl | 0);
+  const bonus = () => (effLooting > 0 ? Math.floor(rng() * (effLooting + 1)) : 0);
+  const rareAdd = effLooting * 0.01;
+  const drops = [];
+  if (!entity || !entity.kind) return drops;
+
+  switch (entity.kind) {
+    case 'sheep': {
+      if (!entity.sheared) {
+        const woolId = SHEEP_WOOL_BY_COLOR[entity.woolColor] || B.WOOL_WHITE;
+        drops.push({ id: woolId, count: 1 + bonus() });
+      }
+      drops.push({ id: cooked ? ITEM.COOKED_MUTTON : ITEM.RAW_MUTTON, count: 1 + Math.floor(rng() * 2) + bonus() });
+      break;
+    }
+    case 'horse': {
+      drops.push({ id: ITEM.LEATHER, count: 1 + Math.floor(rng() * 2) + bonus() });
+      if (entity.saddled) drops.push({ id: ITEM.SADDLE, count: 1 });
+      break;
+    }
+    case 'cow':
+    case 'deer': {
+      drops.push({ id: cooked ? ITEM.STEAK : ITEM.RAW_MEAT, count: 1 + Math.floor(rng() * 2) + bonus() });
+      const leatherQty = Math.floor(rng() * 2) + bonus();
+      if (leatherQty > 0) drops.push({ id: ITEM.LEATHER, count: leatherQty });
+      break;
+    }
+    case 'pig': {
+      // Wild Pig drops Raw Porkchop (or Cooked Porkchop when killed on fire) ONLY — never Beef!
+      drops.push({ id: cooked ? ITEM.COOKED_PORKCHOP : ITEM.RAW_PORKCHOP, count: 1 + Math.floor(rng() * 3) + bonus() });
+      break;
+    }
+    case 'fish': {
+      drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
+      break;
+    }
+    case 'bird': {
+      drops.push({ id: ITEM.FEATHER, count: 1 + Math.floor(rng() * 2) + bonus() });
+      break;
+    }
+    case 'creeper': {
+      drops.push({ id: ITEM.GUNPOWDER, count: 1 + Math.floor(rng() * 2) + bonus() });
+      break;
+    }
+    case 'zombie':
+    case 'zombie_villager':
+    case 'baby_zombie': {
+      drops.push({ id: ITEM.ROTTEN_FLESH, count: 1 + Math.floor(rng() * 2) + bonus() });
+      if (wasPlayerKill && rng() < 0.08 + rareAdd) {
+        const rarePool = [ITEM.IRON_INGOT, ITEM.CARROT, ITEM.POTATO];
+        drops.push({ id: rarePool[Math.floor(rng() * rarePool.length)], count: 1 });
+      }
+      break;
+    }
+    case 'drowned': {
+      const rfQty = Math.floor(rng() * 3) + bonus();
+      if (rfQty > 0) drops.push({ id: ITEM.ROTTEN_FLESH, count: rfQty });
+      if (wasPlayerKill && rng() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
+      // Fair Survival Trident drop from Trident-wielding Drowned (~15% + 3% per Looting level)
+      if (wasPlayerKill && entity.hasTrident && rng() < 0.15 + effLooting * 0.03) {
+        const maxD = getEffectiveMaxDurability(ITEM.TRIDENT) || 250;
+        const randDur = Math.max(12, Math.floor(maxD * (0.18 + rng() * 0.65)));
+        drops.push({ id: ITEM.TRIDENT, count: 1, durability: randDur });
+      }
+      break;
+    }
+    case 'spider':
+    case 'cave_spider': {
+      const strQty = Math.floor(rng() * 3) + bonus();
+      if (strQty > 0) drops.push({ id: ITEM.STRING, count: strQty });
+      if (wasPlayerKill && rng() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
+      break;
+    }
+    case 'skeleton': {
+      drops.push({ id: ITEM.BONE, count: 1 + Math.floor(rng() * 2) + bonus() });
+      const arrQty = Math.floor(rng() * 3) + bonus();
+      if (arrQty > 0) drops.push({ id: ITEM.ARROW, count: arrQty });
+      break;
+    }
+    case 'raider': {
+      // Outpost Raider drops: 0-2 Arrows, rare Emerald or damaged Heavy Crossbow (NEVER Skeleton Bones!)
+      const arrowQty = Math.floor(rng() * 3) + bonus();
+      if (arrowQty > 0) drops.push({ id: ITEM.ARROW, count: arrowQty });
+      if (wasPlayerKill && rng() < 0.25 + rareAdd * 4) {
+        drops.push({ id: ITEM.EMERALD, count: 1 });
+      }
+      if (wasPlayerKill && rng() < 0.085 + rareAdd) {
+        const maxCb = getEffectiveMaxDurability(ITEM.CROSSBOW) || 65;
+        const randDur = Math.max(8, Math.floor(maxCb * (0.22 + rng() * 0.52)));
+        drops.push({ id: ITEM.CROSSBOW, count: 1, durability: randDur });
+      }
+      break;
+    }
+    case 'witch': {
+      const potPool = [ITEM.POTION_HASTE, ITEM.POTION_SPEED, ITEM.POTION_NIGHT_VISION, ITEM.POTION_INVIS, ITEM.POTION_HEAL];
+      drops.push(
+        { id: ITEM.SWAMP_WART_ITEM, count: 1 + bonus() },
+        { id: ITEM.GLOW_DUST, count: 1 + bonus() },
+        { id: ITEM.GLASS_BOTTLE, count: 1 },
+      );
+      if (wasPlayerKill && rng() < 0.35 + rareAdd) {
+        drops.push({ id: potPool[Math.floor(rng() * potPool.length)], count: 1 });
+      }
+      break;
+    }
+    case 'vindicator': {
+      if (wasPlayerKill && rng() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+      if (wasPlayerKill && rng() < 0.085 + rareAdd) {
+        const maxAx = getEffectiveMaxDurability(ITEM.IRON_AXE) || 30;
+        const axDur = Math.max(6, Math.floor(maxAx * (0.30 + rng() * 0.55)));
+        drops.push({ id: ITEM.IRON_AXE, count: 1, durability: axDur });
+      }
+      break;
+    }
+    case 'evoker': {
+      // GUARANTEED 100% Totem of Undying drop!
+      drops.push({ id: ITEM.TOTEM_OF_UNDYING, count: 1 });
+      if (wasPlayerKill && rng() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+      break;
+    }
+    case 'elder_guardian': {
+      // GUARANTEED 100% Wet Sponge drop!
+      drops.push({ id: B.WET_SPONGE, count: 1 });
+      const shards = Math.floor(rng() * 3) + bonus();
+      if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
+      if (rng() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
+      else if (rng() < 0.5) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
+      break;
+    }
+    case 'guardian': {
+      const shards = Math.floor(rng() * 3) + bonus();
+      if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
+      if (rng() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
+      if (rng() < 0.40) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
+      break;
+    }
+    case 'boat': {
+      drops.push({ id: entity.hasChest ? ITEM.BOAT_CHEST : ITEM.BOAT, count: 1 });
+      break;
+    }
+    case 'vex':
+    case 'bee':
+    case 'villager':
+    default:
+      // Vex (3 XP), Bee (1-3 XP), Villager (0 XP): intentionally drop 0 items
+      break;
+  }
+  return drops;
+}
 class Player {
   constructor(world, inventory, audio, renderer) {
     this.world = world;
@@ -27640,10 +27980,11 @@ class Player {
     this.health = 20;
     this.maxHealth = 20;
     this.absorption = 0;
-    this.hunger = 20;
-    this.maxHunger = 20;
+    this.hunger = HUNGER_CONFIG.maxHunger;
+    this.maxHunger = HUNGER_CONFIG.maxHunger;
     this.saturation = 0.0;
-    this.exhaustion = 0;
+    this.hungerDrainAcc = 0.0;
+    this.exhaustion = 0.0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
     this.oxygen = 10;
@@ -27745,11 +28086,20 @@ class Player {
     if (this.saturation > 0) {
       const absorb = Math.min(this.saturation, amount);
       this.saturation = Math.max(0, this.saturation - absorb);
+      if (this.saturation < 1e-6) this.saturation = 0;
       amount -= absorb;
     }
-    if (amount > 0) {
-      this.hunger = Math.max(0, this.hunger - amount);
-      if (this.hunger <= 6.0001) this.sprinting = false;
+    if (amount > 0 && this.hunger > 0) {
+      const step = HUNGER_CONFIG.stepSize || 1.0;
+      this.hungerDrainAcc = (this.hungerDrainAcc || 0) + amount;
+      if (this.hungerDrainAcc >= step - 1e-9) {
+        const steps = Math.floor((this.hungerDrainAcc + 1e-9) / step);
+        this.hungerDrainAcc = Math.max(0, this.hungerDrainAcc - steps * step);
+        this.hunger = Math.max(0, this.hunger - steps * step);
+        if (this.hunger <= 0) this.hungerDrainAcc = 0;
+        if (this.hunger <= HUNGER_CONFIG.sprintLockThreshold + 1e-4) this.sprinting = false;
+      }
+      this.exhaustion = this.hungerDrainAcc;
     }
   }
 
@@ -28702,91 +29052,8 @@ class Player {
       }
       if (wasPlayerKill) this.audio?.playMobDefeat?.();
 
-      const bonus = () => (effLooting > 0 ? Math.floor(Math.random() * (effLooting + 1)) : 0);
-      const rareAdd = effLooting * 0.01;
       const cooked = (entity.burnTimer || 0) > 0 || (opts.fireSeconds || 0) > 0;
-      const drops = [];
-
-      if (entity.kind === 'sheep') {
-        if (!entity.sheared) {
-          drops.push({ id: entity.woolColor === 'pink' ? B.WOOL_PINK : B.WOOL_WHITE, count: 1 + bonus() });
-        }
-        drops.push({ id: cooked ? ITEM.COOKED_MUTTON : ITEM.RAW_MUTTON, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'horse') {
-        drops.push({ id: ITEM.LEATHER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        if (entity.saddled) drops.push({ id: ITEM.SADDLE, count: 1 });
-      } else if (entity.kind === 'cow' || entity.kind === 'deer') {
-        drops.push({ id: cooked ? ITEM.STEAK : ITEM.RAW_MEAT, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        drops.push({ id: ITEM.LEATHER, count: Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'pig') {
-        drops.push({ id: cooked ? ITEM.STEAK : ITEM.RAW_MEAT, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'fish') {
-        drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
-      } else if (entity.kind === 'bird') {
-        drops.push({ id: ITEM.FEATHER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'creeper') {
-        drops.push({ id: ITEM.GUNPOWDER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'zombie' || entity.kind === 'zombie_villager' || entity.kind === 'baby_zombie') {
-        drops.push({ id: ITEM.ROTTEN_FLESH, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        if (wasPlayerKill && Math.random() < 0.08 + rareAdd) drops.push({ id: ITEM.IRON_INGOT, count: 1 });
-      } else if (entity.kind === 'drowned') {
-        drops.push({ id: ITEM.ROTTEN_FLESH, count: Math.floor(Math.random() * 3) + bonus() });
-        if (wasPlayerKill && Math.random() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
-        // Fair Survival Trident drop from Trident-wielding Drowned (~15% + 3% per Looting level)
-        if (wasPlayerKill && entity.hasTrident && Math.random() < 0.15 + effLooting * 0.03) {
-          const maxD = ITEMS[ITEM.TRIDENT]?.durability || 250;
-          const randDur = Math.max(18, Math.floor(maxD * (0.18 + Math.random() * 0.65)));
-          drops.push({ id: ITEM.TRIDENT, count: 1, dur: randDur });
-        }
-      } else if (entity.kind === 'spider' || entity.kind === 'cave_spider') {
-        drops.push({ id: ITEM.STRING, count: Math.floor(Math.random() * 3) + bonus() });
-        if (wasPlayerKill && Math.random() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
-      } else if (entity.kind === 'skeleton') {
-        drops.push({ id: ITEM.BONE, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        drops.push({ id: ITEM.ARROW, count: Math.floor(Math.random() * 3) + bonus() });
-      } else if (entity.kind === 'raider') {
-        // Authentic Pillager / Outpost Raider drops: 0-2 Arrows, rare Emerald or damaged Heavy Crossbow (NEVER Skeleton Bones!)
-        const arrowQty = Math.floor(Math.random() * 3) + bonus();
-        if (arrowQty > 0) drops.push({ id: ITEM.ARROW, count: arrowQty });
-        if (wasPlayerKill && Math.random() < 0.25 + rareAdd * 4) {
-          drops.push({ id: ITEM.EMERALD, count: 1 });
-        }
-        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
-          const maxCb = ITEMS[ITEM.CROSSBOW]?.durability || 465;
-          const randDur = Math.max(25, Math.floor(maxCb * (0.22 + Math.random() * 0.52)));
-          drops.push({ id: ITEM.CROSSBOW, count: 1, dur: randDur });
-        }
-      } else if (entity.kind === 'witch') {
-        const potPool = [ITEM.POTION_HASTE, ITEM.POTION_SPEED, ITEM.POTION_NIGHT_VISION, ITEM.POTION_INVIS, ITEM.POTION_HEAL];
-        drops.push({ id: ITEM.SWAMP_WART_ITEM, count: 1 + bonus() }, { id: ITEM.GLOW_DUST, count: 1 + bonus() }, { id: ITEM.GLASS_BOTTLE, count: 1 });
-        if (wasPlayerKill && Math.random() < 0.35 + rareAdd) drops.push({ id: potPool[(Math.random() * potPool.length) | 0], count: 1 });
-      } else if (entity.kind === 'vindicator') {
-        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
-        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
-          const axDur = Math.max(20, Math.floor((ITEMS[ITEM.IRON_AXE]?.durability || 250) * (0.3 + Math.random() * 0.55)));
-          drops.push({ id: ITEM.IRON_AXE, count: 1, dur: axDur });
-        }
-      } else if (entity.kind === 'evoker') {
-        // GUARANTEED 100% Totem of Undying drop!
-        drops.push({ id: ITEM.TOTEM_OF_UNDYING, count: 1 });
-        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
-      } else if (entity.kind === 'vex') {
-        // Vexes drop 0 items, 3 XP
-      } else if (entity.kind === 'bee') {
-        // Bees drop 0 items, 1-3 XP
-      } else if (entity.kind === 'elder_guardian') {
-        // GUARANTEED 100% Wet Sponge drop!
-        drops.push({ id: B.WET_SPONGE, count: 1 });
-        const shards = Math.floor(Math.random() * 3) + bonus();
-        if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
-        if (Math.random() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
-        else if (Math.random() < 0.5) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 });
-      } else if (entity.kind === 'guardian') {
-        const shards = Math.floor(Math.random() * 3) + bonus();
-        if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
-        if (Math.random() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
-        if (Math.random() < 0.40) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 });
-      }
+      const drops = rollMobDrops(entity, { wasPlayerKill, lootingLvl: effLooting, cooked });
 
       // Only award XP orbs & kill credit toast if the player actually contributed to killing this mob!
       let xpAmt = 0;
@@ -29329,7 +29596,7 @@ class Player {
     if (!this._canConsumeStack(stack)) return false;
     const def = getDef(stack.id);
     const isDrink = Boolean(def.potionEffect || def.special === 'milk_bucket' || def.special === 'honey_bottle');
-    const duration = stack.id === ITEM.DRIED_KELP ? 0.8 : 1.6;
+    const duration = def.eatTime || (stack.id === ITEM.DRIED_KELP ? 0.8 : 1.6);
     this.eating = {
       hand,
       slot: this.inv.selected,
@@ -29366,8 +29633,8 @@ class Player {
         this.audio?.playEatCrunch?.();
         const [ex, ey, ez] = this.getEyePos();
         const [fx, fy, fz] = this.getForward();
-        const col = e.itemId === ITEM.APPLE || e.itemId === ITEM.RAW_MEAT ? [0.85, 0.24, 0.22]
-          : (e.itemId === ITEM.GOLDEN_APPLE || e.itemId === ITEM.ENCHANTED_GOLDEN_APPLE ? [1.0, 0.86, 0.22]
+        const col = e.itemId === ITEM.APPLE || e.itemId === ITEM.RAW_MEAT || e.itemId === ITEM.RAW_PORKCHOP || e.itemId === ITEM.RAW_MUTTON ? [0.88, 0.30, 0.28]
+          : (e.itemId === ITEM.GOLDEN_APPLE || e.itemId === ITEM.ENCHANTED_GOLDEN_APPLE || e.itemId === ITEM.GOLDEN_CARROT ? [1.0, 0.86, 0.22]
           : (e.itemId === ITEM.DRIED_KELP ? [0.22, 0.42, 0.24] : [0.78, 0.56, 0.32]));
         this.renderer?.spawnHitParticles?.(ex + fx * 0.45, ey - 0.18 + fy * 0.35, ez + fz * 0.45, col, 3);
       }
@@ -29411,8 +29678,10 @@ class Player {
       // Standard, Golden & Honey Bottle foods/drinks
       const foodGain = def.food || 2;
       const satGain = def.saturation != null ? def.saturation : Math.min(2.0, foodGain * 0.4);
-      this.hunger = Math.min(this.maxHunger, this.hunger + foodGain);
-      this.saturation = Math.min(6.0, Math.min(this.hunger, this.saturation + satGain));
+      this.hunger = Math.min(this.maxHunger, Math.floor(this.hunger + 1e-6) + foodGain);
+      this.saturation = Math.min(HUNGER_CONFIG.maxSaturation, Math.min(this.hunger, this.saturation + satGain));
+      this.hungerDrainAcc = 0;
+      this.exhaustion = 0;
       this.hungerPulseTimer = 0.65;
 
       if (e.itemId === ITEM.HONEY_BOTTLE) {
@@ -30543,9 +30812,9 @@ class Player {
     const wantBlock = !uiOpen && Boolean(activeShield) && !this.eating && (wantCrouch || Boolean(input.blocking));
     this.shieldBlocking = wantBlock;
 
-    // Authentic Minecraft sprint gate: disabled at hunger <= 6 (3 shanks), eating, drawing, blocking, crouching, or cobwebs!
+    // Sprint gate: disabled at hunger <= 4 (20% / 2 segments), eating, drawing, blocking, crouching, or cobwebs!
     const busyDrawing = Boolean(this.bowDrawing || this.crossbowDrawing || this.tridentDrawing || this.eating);
-    const canSprintHunger = this.creative || this.hunger > 6.0001;
+    const canSprintHunger = this.creative || this.hunger > HUNGER_CONFIG.sprintLockThreshold + 1e-4;
     const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) &&
       moveF > 0.25 && !wantCrouch && !wantBlock && !busyDrawing && !inCobweb && canSprintHunger;
     this.sprinting = wantSprint;
@@ -30773,7 +31042,7 @@ class Player {
       if (wantJump && this.onGround) {
         this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (!this.creative && !mounted) this._drainHunger(0.05);
+        if (!this.creative && !mounted) this._drainHunger(HUNGER_CONFIG.drainJump);
       }
     }
 
@@ -31107,23 +31376,23 @@ class Player {
         this.fireDmgTimer = 0;
       }
 
-      // Calibrated Snappy Survival Hunger Drain:
-      // Sprint = 14/60 (0.2333/s -> 20.0 to 6.0 walk-lock in EXACTLY 60s!)
-      // Walk   = 14/180 (0.0778/s = strictly 1/3 of Sprint -> 20->6 in 180s, 6->0 in 77s, 20->0 in 257s!)
-      // Swim   = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
+      // Option A Survival Hunger Drain (discrete 1-pt / 5% steps, 20% / 4.0 sprint lockout):
+      // Sprint = 14/60 (~0.2333/s -> 1 pt per ~4.29s, 20->4 lockout in ~68.6s)
+      // Walk   = 14/180 (~0.0778/s, strictly 1/3 Sprint -> 1 pt per ~12.86s, 20->4 in ~205.7s, 4->0 in ~51.4s, 20->0 in ~257.1s)
+      // Sprint 20->4 + Walk 4->0 combined = 120.0s flat! Swim = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
       const inVehicle = Boolean(this.ridingEntity);
       if (!inVehicle && !this.flying) {
         if (this.sprinting && horizSpeed > 1.5) {
-          this._drainHunger((14 / 60) * clampedDt);
+          this._drainHunger(HUNGER_CONFIG.drainSprint * clampedDt);
         } else if (this.inWater && horizSpeed > 0.35) {
-          this._drainHunger(0.10 * clampedDt);
+          this._drainHunger(HUNGER_CONFIG.drainSwim * clampedDt);
         } else if (horizSpeed > 0.35) {
-          this._drainHunger((14 / 180) * clampedDt);
+          this._drainHunger(HUNGER_CONFIG.drainWalk * clampedDt);
         }
       }
 
-      // Natural Health Regeneration when Hunger >= 18 (9 shanks)
-      if (this.hunger >= 18 && this.health < this.maxHealth && !this.headUnderwater) {
+      // Natural Health Regeneration when Hunger >= 18 (90%)
+      if (this.hunger >= HUNGER_CONFIG.regenMinHunger && this.health < this.maxHealth && !this.headUnderwater) {
         this.regenTimer += clampedDt;
         if (this.regenTimer >= 3.5) {
           this.regenTimer = 0;
@@ -32467,7 +32736,8 @@ class Player {
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
       this.saturation = 0.0;
-      this.exhaustion = 0;
+      this.hungerDrainAcc = 0.0;
+      this.exhaustion = 0.0;
       this.oxygen = this.maxOxygen;
 
       if (this.onInventoryChanged) this.onInventoryChanged();
@@ -32489,6 +32759,7 @@ class Player {
       yaw: this.yaw, pitch: this.pitch,
       health: this.health, hunger: this.hunger,
       saturation: this.saturation,
+      hungerDrainAcc: this.hungerDrainAcc || 0,
       absorption: this.absorption,
       xpLevel: this.xpLevel, xpProgress: this.xpProgress,
       respawnPoint: this.respawnPoint,
@@ -32507,8 +32778,13 @@ class Player {
     this.yaw = d.yaw ?? this.yaw;
     this.pitch = d.pitch ?? this.pitch;
     this.health = d.health ?? 20;
-    this.hunger = d.hunger ?? 20;
-    this.saturation = d.saturation ?? 0.0;
+    const rawHunger = Math.max(0, Math.min(this.maxHunger, d.hunger ?? HUNGER_CONFIG.maxHunger));
+    const ceilHunger = Math.ceil(rawHunger - 1e-6);
+    this.hunger = Math.max(0, Math.min(this.maxHunger, ceilHunger));
+    const legacyDebt = Math.max(0, ceilHunger - rawHunger);
+    this.hungerDrainAcc = Math.max(0, Math.min(0.9999, d.hungerDrainAcc ?? legacyDebt));
+    this.exhaustion = this.hungerDrainAcc;
+    this.saturation = Math.max(0, Math.min(this.hunger, d.saturation ?? 0.0));
     this.absorption = d.absorption ?? 0;
     this.xpLevel = Math.max(0, Math.min(MAX_XP_LEVEL, d.xpLevel | 0));
     this.xpProgress = Math.max(0, d.xpProgress || 0);
@@ -32794,7 +33070,23 @@ class UIManager {
               <div class="bar-outer" style="width:84px"><div class="bar-fill oxy" id="oxy-fill" style="width:100%"></div></div>
             </div>
             <div class="vital-track" id="food-track">
-              <div class="bar-outer"><div class="bar-fill food" id="food-fill" style="width:100%"></div></div>
+              <div class="bar-outer food-bar-outer">
+                <div class="food-bar-clip">
+                  <div class="bar-fill food" id="food-fill" style="width:100%"></div>
+                  <div class="food-dividers" id="food-dividers" aria-hidden="true">
+                    <span class="food-tick" style="left:10%"></span>
+                    <span class="food-tick food-tick-lock" style="left:20%"></span>
+                    <span class="food-tick" style="left:30%"></span>
+                    <span class="food-tick" style="left:40%"></span>
+                    <span class="food-tick" style="left:50%"></span>
+                    <span class="food-tick" style="left:60%"></span>
+                    <span class="food-tick" style="left:70%"></span>
+                    <span class="food-tick" style="left:80%"></span>
+                    <span class="food-tick" style="left:90%"></span>
+                  </div>
+                </div>
+                <div class="food-sat-border" id="food-sat-border" style="width:0%"></div>
+              </div>
               <span style="color:#efb752">HUNGER</span>
             </div>
           </div>
@@ -33396,6 +33688,7 @@ class UIManager {
         absFill: document.getElementById('abs-fill'),
         foodTrack: document.getElementById('food-track'),
         foodFill: document.getElementById('food-fill'),
+        foodSatBorder: document.getElementById('food-sat-border'),
         oxyTrack: document.getElementById('oxy-track'),
         oxyFill: document.getElementById('oxy-fill'),
         cross: document.getElementById('crosshair'),
@@ -33416,7 +33709,8 @@ class UIManager {
       };
       this._hudCache = {
         modeStr: '', camMode: null, teleStr: '', biomeStr: '', ctxHtml: '',
-        hpW: '', absW: '', poisoned: false, foodW: '', foodCls: '', oxyW: '',
+        hpW: '', absW: '', poisoned: false, foodW: '', foodCls: '', foodNearLock: false,
+        satW: '', satActive: false, oxyW: '',
         xpKey: '', armorKey: '', effKey: '', mobKey: '',
         blockState: false, cbKey: '', chargeKey: '', totemOn: false, curseOn: false,
         lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9, lastDeathKey: '',
@@ -33585,15 +33879,38 @@ class UIManager {
         if (c.absW !== absW) { c.absW = absW; el.absFill.style.width = absW; }
       }
 
-      const foodW = `${Math.max(0, Math.min(100, Math.round((p.hunger / p.maxHunger) * 100)))}%`;
+      const hungerSteps = Math.max(0, Math.min(p.maxHunger, Math.floor(p.hunger + 1e-6)));
+      const foodPct = Math.round((hungerSteps / p.maxHunger) * 100);
+      const foodW = `${foodPct}%`;
       if (c.foodW !== foodW) { c.foodW = foodW; el.foodFill.style.width = foodW; }
       if (el.foodTrack) {
-        const foodCls = p.hunger <= 0 ? 'starving' : (p.hunger <= 6 ? 'low-hunger' : (p.hungerPulseTimer > 0 ? 'ate-pulse' : ''));
+        const lockThresh = HUNGER_CONFIG.sprintLockThreshold;
+        const nearThresh = HUNGER_CONFIG.notchEmphasisThreshold;
+        const foodCls = hungerSteps <= 0 ? 'starving' : (hungerSteps <= lockThresh ? 'low-hunger' : (p.hungerPulseTimer > 0 ? 'ate-pulse' : ''));
         if (c.foodCls !== foodCls) {
           c.foodCls = foodCls;
           el.foodTrack.classList.toggle('starving', foodCls === 'starving');
           el.foodTrack.classList.toggle('low-hunger', foodCls === 'low-hunger');
           el.foodTrack.classList.toggle('ate-pulse', foodCls === 'ate-pulse');
+        }
+        const nearLock = hungerSteps <= nearThresh;
+        if (c.foodNearLock !== nearLock) {
+          c.foodNearLock = nearLock;
+          el.foodTrack.classList.toggle('near-lock', nearLock);
+        }
+      }
+      if (el.foodSatBorder) {
+        const satClamped = Math.max(0, Math.min(hungerSteps, p.saturation || 0));
+        const satActive = satClamped > 0.01;
+        const satPct = satActive ? Math.max(0, Math.min(100, (satClamped / p.maxHunger) * 100)) : 0;
+        const satW = satActive ? `calc(${satPct.toFixed(2)}% + 2px)` : '0%';
+        if (c.satActive !== satActive) {
+          c.satActive = satActive;
+          el.foodSatBorder.classList.toggle('active', satActive);
+        }
+        if (c.satW !== satW) {
+          c.satW = satW;
+          el.foodSatBorder.style.width = satW;
         }
       }
 
@@ -33832,8 +34149,9 @@ class UIManager {
       promptHtml = `<span class="key-cap">${capUse}</span>Equip ${heldDef.name} (+${heldDef.armor} Armor)`;
     } else if (!promptHtml && heldDef?.potionEffect) {
       promptHtml = `<span class="key-cap">Hold ${capUse}</span>Drink ${heldDef.name}`;
-    } else if (!promptHtml && heldDef?.food && (p.hunger < p.maxHunger || held?.id === ITEM.GOLDEN_APPLE || held?.id === ITEM.ENCHANTED_GOLDEN_APPLE)) {
-      promptHtml = `<span class="key-cap">Hold ${capUse}</span>Eat ${heldDef.name}`;
+    } else if (!promptHtml && heldDef?.food && (p.hunger < p.maxHunger || heldDef.alwaysEdible || held?.id === ITEM.GOLDEN_APPLE || held?.id === ITEM.ENCHANTED_GOLDEN_APPLE)) {
+      const verb = heldDef.special === 'honey_bottle' ? 'Drink' : 'Eat';
+      promptHtml = `<span class="key-cap">Hold ${capUse}</span>${verb} ${heldDef.name}`;
     }
 
     if (c.ctxHtml !== promptHtml) {
@@ -36387,7 +36705,9 @@ class UIManager {
     this.elModal.querySelector('#dev-heal-full').addEventListener('click', () => {
       p.health = p.maxHealth;
       p.hunger = p.maxHunger;
-      p.saturation = 10;
+      p.saturation = HUNGER_CONFIG.maxSaturation;
+      p.hungerDrainAcc = 0;
+      p.exhaustion = 0;
       p.clearAllEffects?.();
       this.showToast('Restored Full HP, Hunger & Cleared Effects');
       this.renderModal();

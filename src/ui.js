@@ -11,7 +11,7 @@ import {
   isItemEnchanted, formatEnchantLabel, formatItemDisplayName,
   getEnchantGlintColor, canApplyEnchantToItem, getItemEquipKind,
   generateEnchantTableOffers, computeAnvilOperation, rollWeightedEnchantBook,
-  DIFFICULTY, DIFFICULTY_INFO, getDifficultyConfig, BED_COLORS,
+  DIFFICULTY, DIFFICULTY_INFO, getDifficultyConfig, BED_COLORS, HUNGER_CONFIG,
 } from './constants.js';
 import { BIOME_INFO } from './biomes.js';
 import { STRUCT_TYPE, STRUCT_META } from './structures.js';
@@ -289,7 +289,23 @@ export class UIManager {
               <div class="bar-outer" style="width:84px"><div class="bar-fill oxy" id="oxy-fill" style="width:100%"></div></div>
             </div>
             <div class="vital-track" id="food-track">
-              <div class="bar-outer"><div class="bar-fill food" id="food-fill" style="width:100%"></div></div>
+              <div class="bar-outer food-bar-outer">
+                <div class="food-bar-clip">
+                  <div class="bar-fill food" id="food-fill" style="width:100%"></div>
+                  <div class="food-dividers" id="food-dividers" aria-hidden="true">
+                    <span class="food-tick" style="left:10%"></span>
+                    <span class="food-tick food-tick-lock" style="left:20%"></span>
+                    <span class="food-tick" style="left:30%"></span>
+                    <span class="food-tick" style="left:40%"></span>
+                    <span class="food-tick" style="left:50%"></span>
+                    <span class="food-tick" style="left:60%"></span>
+                    <span class="food-tick" style="left:70%"></span>
+                    <span class="food-tick" style="left:80%"></span>
+                    <span class="food-tick" style="left:90%"></span>
+                  </div>
+                </div>
+                <div class="food-sat-border" id="food-sat-border" style="width:0%"></div>
+              </div>
               <span style="color:#efb752">HUNGER</span>
             </div>
           </div>
@@ -891,6 +907,7 @@ export class UIManager {
         absFill: document.getElementById('abs-fill'),
         foodTrack: document.getElementById('food-track'),
         foodFill: document.getElementById('food-fill'),
+        foodSatBorder: document.getElementById('food-sat-border'),
         oxyTrack: document.getElementById('oxy-track'),
         oxyFill: document.getElementById('oxy-fill'),
         cross: document.getElementById('crosshair'),
@@ -911,7 +928,8 @@ export class UIManager {
       };
       this._hudCache = {
         modeStr: '', camMode: null, teleStr: '', biomeStr: '', ctxHtml: '',
-        hpW: '', absW: '', poisoned: false, foodW: '', foodCls: '', oxyW: '',
+        hpW: '', absW: '', poisoned: false, foodW: '', foodCls: '', foodNearLock: false,
+        satW: '', satActive: false, oxyW: '',
         xpKey: '', armorKey: '', effKey: '', mobKey: '',
         blockState: false, cbKey: '', chargeKey: '', totemOn: false, curseOn: false,
         lastSlowTick: 0, nearby: [], lastYaw: 1e9, lastCx: 1e9, lastCz: 1e9, lastDeathKey: '',
@@ -1080,15 +1098,38 @@ export class UIManager {
         if (c.absW !== absW) { c.absW = absW; el.absFill.style.width = absW; }
       }
 
-      const foodW = `${Math.max(0, Math.min(100, Math.round((p.hunger / p.maxHunger) * 100)))}%`;
+      const hungerSteps = Math.max(0, Math.min(p.maxHunger, Math.floor(p.hunger + 1e-6)));
+      const foodPct = Math.round((hungerSteps / p.maxHunger) * 100);
+      const foodW = `${foodPct}%`;
       if (c.foodW !== foodW) { c.foodW = foodW; el.foodFill.style.width = foodW; }
       if (el.foodTrack) {
-        const foodCls = p.hunger <= 0 ? 'starving' : (p.hunger <= 6 ? 'low-hunger' : (p.hungerPulseTimer > 0 ? 'ate-pulse' : ''));
+        const lockThresh = HUNGER_CONFIG.sprintLockThreshold;
+        const nearThresh = HUNGER_CONFIG.notchEmphasisThreshold;
+        const foodCls = hungerSteps <= 0 ? 'starving' : (hungerSteps <= lockThresh ? 'low-hunger' : (p.hungerPulseTimer > 0 ? 'ate-pulse' : ''));
         if (c.foodCls !== foodCls) {
           c.foodCls = foodCls;
           el.foodTrack.classList.toggle('starving', foodCls === 'starving');
           el.foodTrack.classList.toggle('low-hunger', foodCls === 'low-hunger');
           el.foodTrack.classList.toggle('ate-pulse', foodCls === 'ate-pulse');
+        }
+        const nearLock = hungerSteps <= nearThresh;
+        if (c.foodNearLock !== nearLock) {
+          c.foodNearLock = nearLock;
+          el.foodTrack.classList.toggle('near-lock', nearLock);
+        }
+      }
+      if (el.foodSatBorder) {
+        const satClamped = Math.max(0, Math.min(hungerSteps, p.saturation || 0));
+        const satActive = satClamped > 0.01;
+        const satPct = satActive ? Math.max(0, Math.min(100, (satClamped / p.maxHunger) * 100)) : 0;
+        const satW = satActive ? `calc(${satPct.toFixed(2)}% + 2px)` : '0%';
+        if (c.satActive !== satActive) {
+          c.satActive = satActive;
+          el.foodSatBorder.classList.toggle('active', satActive);
+        }
+        if (c.satW !== satW) {
+          c.satW = satW;
+          el.foodSatBorder.style.width = satW;
         }
       }
 
@@ -1327,8 +1368,9 @@ export class UIManager {
       promptHtml = `<span class="key-cap">${capUse}</span>Equip ${heldDef.name} (+${heldDef.armor} Armor)`;
     } else if (!promptHtml && heldDef?.potionEffect) {
       promptHtml = `<span class="key-cap">Hold ${capUse}</span>Drink ${heldDef.name}`;
-    } else if (!promptHtml && heldDef?.food && (p.hunger < p.maxHunger || held?.id === ITEM.GOLDEN_APPLE || held?.id === ITEM.ENCHANTED_GOLDEN_APPLE)) {
-      promptHtml = `<span class="key-cap">Hold ${capUse}</span>Eat ${heldDef.name}`;
+    } else if (!promptHtml && heldDef?.food && (p.hunger < p.maxHunger || heldDef.alwaysEdible || held?.id === ITEM.GOLDEN_APPLE || held?.id === ITEM.ENCHANTED_GOLDEN_APPLE)) {
+      const verb = heldDef.special === 'honey_bottle' ? 'Drink' : 'Eat';
+      promptHtml = `<span class="key-cap">Hold ${capUse}</span>${verb} ${heldDef.name}`;
     }
 
     if (c.ctxHtml !== promptHtml) {
@@ -3882,7 +3924,9 @@ export class UIManager {
     this.elModal.querySelector('#dev-heal-full').addEventListener('click', () => {
       p.health = p.maxHealth;
       p.hunger = p.maxHunger;
-      p.saturation = 10;
+      p.saturation = HUNGER_CONFIG.maxSaturation;
+      p.hungerDrainAcc = 0;
+      p.exhaustion = 0;
       p.clearAllEffects?.();
       this.showToast('Restored Full HP, Hunger & Cleared Effects');
       this.renderModal();

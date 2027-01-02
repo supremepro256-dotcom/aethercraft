@@ -427,7 +427,7 @@ export class World {
     const maxStack = def?.stackSize || 64;
     const count = Math.max(1, itemStack.count | 0);
     const hasUniqueMeta = !!(itemStack.enchants && Object.keys(itemStack.enchants).length > 0) ||
-      itemStack.dur != null || itemStack.customName || itemStack.charged || itemStack.priorWorkCount;
+      itemStack.dur != null || itemStack.durability != null || itemStack.customName || itemStack.charged || itemStack.priorWorkCount;
 
     // Attempt merge into an existing nearby matching physical drop (only for clean stackable items)
     if (!hasUniqueMeta && maxStack > 1 && !opts.noMerge) {
@@ -435,7 +435,7 @@ export class World {
         const d = this.droppedItems[i];
         if (!d || !d.item || d.pulling) continue;
         if (d.item.id !== itemStack.id) continue;
-        if (d.item.enchants || d.item.dur != null || d.item.customName || d.item.charged) continue;
+        if (d.item.enchants || d.item.dur != null || d.item.durability != null || d.item.customName || d.item.charged) continue;
         if (d.item.count >= maxStack) continue;
         const distSq = (d.x - x) ** 2 + (d.y - y) ** 2 + (d.z - z) ** 2;
         if (distSq < 1.45 * 1.45) {

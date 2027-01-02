@@ -2983,31 +2983,46 @@ export class Renderer {
             e.y += mdt * 8.0;
           }
 
-          // Lit Campfire Burn Damage for Mobs
+          // Lit Campfire, Fire & Lava Burn Damage for Mobs (ignites burnTimer & routes through _damageMob for cooked drops!)
           if (e.campfireCooldown <= 0) {
             const cfMinX = Math.floor(e.x - physR), cfMaxX = Math.floor(e.x + physR);
             const cfMinZ = Math.floor(e.z - physR), cfMaxZ = Math.floor(e.z + physR);
             const cfY0 = Math.floor(e.y - 0.12), cfY1 = Math.floor(e.y + 0.35);
             let onLitCampfire = false;
-            for (let cy = cfY0; cy <= cfY1 && !onLitCampfire; cy++) {
-              for (let cz = cfMinZ; cz <= cfMaxZ && !onLitCampfire; cz++) {
-                for (let cx = cfMinX; cx <= cfMaxX && !onLitCampfire; cx++) {
-                  if (world.getBlock(cx, cy, cz) === B.CAMPFIRE && world.getMeta(cx, cy, cz) === 0 && e.y <= cy + 0.58) {
+            let inFire = false;
+            let inLava = false;
+            for (let cy = cfY0; cy <= cfY1 && !inLava; cy++) {
+              for (let cz = cfMinZ; cz <= cfMaxZ && !inLava; cz++) {
+                for (let cx = cfMinX; cx <= cfMaxX && !inLava; cx++) {
+                  const bid = world.getBlock(cx, cy, cz);
+                  if (bid === B.LAVA) {
+                    inLava = true;
+                  } else if (bid === B.FIRE) {
+                    inFire = true;
+                  } else if (bid === B.CAMPFIRE && world.getMeta(cx, cy, cz) === 0 && e.y <= cy + 0.58) {
                     onLitCampfire = true;
                   }
                 }
               }
             }
-            if (onLitCampfire) {
-              const fDmg = Math.max(0.5, 1.0 * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
-              e.hp = Math.max(0, e.hp - fDmg);
-              e.campfireCooldown = 0.5;
-              e.hurtTimer = 0.34;
+            if (inLava || inFire || onLitCampfire) {
+              const baseBurnDmg = inLava ? 4.0 : (inFire ? 1.5 : 1.0);
+              const fDmg = Math.max(0.5, baseBurnDmg * (BALANCE_CONFIG.hazardDamageMultiplier || 1.0));
+              const fireSec = inLava ? 4.0 : (inFire ? 3.0 : 2.0);
+              e.burnTimer = Math.max(e.burnTimer || 0, fireSec);
+              e.campfireCooldown = inLava ? 0.55 : 0.5;
               if (!e.hostile) e.fleeTimer = 2.0;
               this.spawnHitParticles(e.x, e.y + 0.45, e.z, [1.0, 0.52, 0.14], 6);
-              if (e.hp <= 0) {
-                this.entities.splice(i, 1);
-                continue;
+              if (player?._damageMob) {
+                player._damageMob(e, fDmg, false, 0, 0, 0, { fireSeconds: fireSec, environmental: true });
+                if (e.hp <= 0) continue;
+              } else {
+                e.hp = Math.max(0, e.hp - fDmg);
+                e.hurtTimer = 0.34;
+                if (e.hp <= 0) {
+                  this.entities.splice(i, 1);
+                  continue;
+                }
               }
             }
           }
@@ -5756,11 +5771,15 @@ export class Renderer {
       const ic = def.color ? hexToRgb(def.color) : [0.82, 0.80, 0.72];
       const ac = def.accent ? hexToRgb(def.accent) : [0.55, 0.52, 0.48];
       const icon = def.icon || '';
-      if (icon === 'apple') {
-        parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.20, 0.22], col: ic, mat: MAT_FABRIC });
-        parts.push({ pos: [0, 0.0, 0], scale: [0.245, 0.14, 0.18], col: ic, mat: MAT_FABRIC });
+      if (icon === 'apple' || icon === 'golden_apple' || icon === 'enchanted_golden_apple') {
+        const isGold = icon !== 'apple';
+        const isEnch = icon === 'enchanted_golden_apple';
+        const appleMat = isGold ? MAT_GOLD : MAT_FABRIC;
+        const em = isEnch ? 0.24 : (isGold ? 0.08 : 0.0);
+        parts.push({ pos: [0, 0.0, 0], scale: [0.22, 0.20, 0.22], col: ic, mat: appleMat, em });
+        parts.push({ pos: [0, 0.0, 0], scale: [0.245, 0.14, 0.18], col: ic, mat: appleMat, em });
         parts.push({ pos: [0, 0.13, 0], scale: [0.032, 0.08, 0.032], col: [0.44, 0.26, 0.12], mat: MAT_WOOD });
-        parts.push({ pos: [0.06, 0.145, 0.02], scale: [0.09, 0.035, 0.05], col: ac, rotZ: -0.25, mat: MAT_FABRIC });
+        parts.push({ pos: [0.06, 0.145, 0.02], scale: [0.09, 0.035, 0.05], col: isGold ? [0.96, 0.84, 0.30] : ac, rotZ: -0.25, mat: appleMat, em: isEnch ? 0.2 : 0 });
       } else if (icon === 'bread') {
         parts.push({ pos: [0, -0.02, 0], scale: [0.28, 0.14, 0.18], col: ic, mat: MAT_FABRIC });
         parts.push({ pos: [0, 0.04, 0], scale: [0.24, 0.08, 0.15], col: [0.90, 0.68, 0.34], mat: MAT_FABRIC });
@@ -5770,6 +5789,26 @@ export class Renderer {
         parts.push({ pos: [0, 0.0, 0], scale: [0.26, 0.18, 0.085], col: ic, mat: MAT_FABRIC });
         parts.push({ pos: [0.04, 0.03, 0.015], scale: [0.16, 0.10, 0.078], col: ac, mat: MAT_FABRIC });
         parts.push({ pos: [-0.08, -0.03, 0.01], scale: [0.08, 0.07, 0.082], col: [0.94, 0.90, 0.84], mat: MAT_STONE });
+      } else if (icon === 'porkchop') {
+        // Curved sculpted 3D Porkchop cut: bold meat core, slim pale fat rim along top edge & small ivory bone tab
+        parts.push({ pos: [0.01, -0.005, 0], scale: [0.26, 0.16, 0.072], col: ic, rotZ: -0.18, mat: MAT_FABRIC });
+        parts.push({ pos: [0.02, 0.075, 0.0], scale: [0.22, 0.036, 0.074], col: ac, rotZ: -0.18, mat: MAT_FABRIC });
+        parts.push({ pos: [0.04, 0.005, 0.018], scale: [0.10, 0.036, 0.052], col: ac, rotZ: -0.18, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.115, -0.05, 0.0], scale: [0.072, 0.044, 0.060], col: [0.96, 0.93, 0.87], rotZ: -0.18, mat: MAT_STONE });
+      } else if (icon === 'cookie') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.24, 0.22, 0.052], col: ic, mat: MAT_FABRIC });
+        parts.push({ pos: [0, 0.0, 0], scale: [0.26, 0.15, 0.048], col: ic, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.05, 0.04, 0.028], scale: [0.04, 0.04, 0.018], col: ac, mat: MAT_STONE });
+        parts.push({ pos: [0.05, 0.02, 0.028], scale: [0.04, 0.04, 0.018], col: ac, mat: MAT_STONE });
+        parts.push({ pos: [-0.02, -0.05, 0.028], scale: [0.04, 0.04, 0.018], col: ac, mat: MAT_STONE });
+      } else if (icon === 'kelp') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.21, 0.25, 0.055], col: ic, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.04, 0.01, 0.02], scale: [0.055, 0.21, 0.042], col: ac, mat: MAT_FABRIC });
+        parts.push({ pos: [0.045, -0.01, 0.02], scale: [0.05, 0.19, 0.042], col: ac, mat: MAT_FABRIC });
+      } else if (icon === 'rotten_flesh') {
+        parts.push({ pos: [0, 0.0, 0], scale: [0.25, 0.17, 0.072], col: ic, rotZ: 0.12, mat: MAT_FABRIC });
+        parts.push({ pos: [-0.05, 0.03, 0.018], scale: [0.09, 0.065, 0.065], col: ac, mat: MAT_FABRIC });
+        parts.push({ pos: [0.06, -0.03, 0.018], scale: [0.08, 0.055, 0.065], col: ac, mat: MAT_FABRIC });
       } else if (icon === 'carrot') {
         parts.push({ pos: [0, 0.04, 0], scale: [0.11, 0.14, 0.11], col: ic, mat: MAT_FABRIC });
         parts.push({ pos: [0, -0.06, 0], scale: [0.08, 0.12, 0.08], col: ic, mat: MAT_FABRIC });

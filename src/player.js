@@ -5,6 +5,7 @@
 import {
   B, ITEM, BLOCKS, ITEMS, MAT, SEA_LEVEL, CHUNK_HEIGHT,
   MAX_XP_LEVEL, MAX_ARMOR_POINTS, BALANCE_CONFIG, DIFFICULTY, getDifficultyConfig,
+  HUNGER_CONFIG,
   xpForNextLevel, getEnchantLevel, getItemEffectiveDamage, getEffectiveMaxDurability,
   getDef, isSolidBlock, isOpaqueBlock, isDoorBlock, isStairBlock, isBedBlock,
   isBedItem, getBedColorByItemId, getBedColorByMeta,
@@ -48,6 +49,168 @@ const EFFECT_META = {
 const UNDEAD_KINDS = new Set(['zombie', 'zombie_villager', 'baby_zombie', 'drowned', 'skeleton']);
 const ARTHROPOD_KINDS = new Set(['spider', 'cave_spider', 'bee']);
 const AQUATIC_KINDS = new Set(['guardian', 'elder_guardian', 'fish', 'drowned']);
+
+const SHEEP_WOOL_BY_COLOR = {
+  white: B.WOOL_WHITE,
+  pink: B.WOOL_PINK,
+  red: B.WOOL_RED,
+  blue: B.WOOL_BLUE,
+  yellow: B.WOOL_YELLOW,
+  green: B.WOOL_GREEN,
+  black: B.WOOL_BLACK,
+};
+
+// Audited unified mob drop table (all 25 entity kinds, burn-cooked conversion, Looting scaling & accurate gear durability)
+export function rollMobDrops(entity, { wasPlayerKill = true, lootingLvl = 0, cooked = false, rng = Math.random } = {}) {
+  const effLooting = Math.max(0, lootingLvl | 0);
+  const bonus = () => (effLooting > 0 ? Math.floor(rng() * (effLooting + 1)) : 0);
+  const rareAdd = effLooting * 0.01;
+  const drops = [];
+  if (!entity || !entity.kind) return drops;
+
+  switch (entity.kind) {
+    case 'sheep': {
+      if (!entity.sheared) {
+        const woolId = SHEEP_WOOL_BY_COLOR[entity.woolColor] || B.WOOL_WHITE;
+        drops.push({ id: woolId, count: 1 + bonus() });
+      }
+      drops.push({ id: cooked ? ITEM.COOKED_MUTTON : ITEM.RAW_MUTTON, count: 1 + Math.floor(rng() * 2) + bonus() });
+      break;
+    }
+    case 'horse': {
+      drops.push({ id: ITEM.LEATHER, count: 1 + Math.floor(rng() * 2) + bonus() });
+      if (entity.saddled) drops.push({ id: ITEM.SADDLE, count: 1 });
+      break;
+    }
+    case 'cow':
+    case 'deer': {
+      drops.push({ id: cooked ? ITEM.STEAK : ITEM.RAW_MEAT, count: 1 + Math.floor(rng() * 2) + bonus() });
+      const leatherQty = Math.floor(rng() * 2) + bonus();
+      if (leatherQty > 0) drops.push({ id: ITEM.LEATHER, count: leatherQty });
+      break;
+    }
+    case 'pig': {
+      // Wild Pig drops Raw Porkchop (or Cooked Porkchop when killed on fire) ONLY — never Beef!
+      drops.push({ id: cooked ? ITEM.COOKED_PORKCHOP : ITEM.RAW_PORKCHOP, count: 1 + Math.floor(rng() * 3) + bonus() });
+      break;
+    }
+    case 'fish': {
+      drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
+      break;
+    }
+    case 'bird': {
+      drops.push({ id: ITEM.FEATHER, count: 1 + Math.floor(rng() * 2) + bonus() });
+      break;
+    }
+    case 'creeper': {
+      drops.push({ id: ITEM.GUNPOWDER, count: 1 + Math.floor(rng() * 2) + bonus() });
+      break;
+    }
+    case 'zombie':
+    case 'zombie_villager':
+    case 'baby_zombie': {
+      drops.push({ id: ITEM.ROTTEN_FLESH, count: 1 + Math.floor(rng() * 2) + bonus() });
+      if (wasPlayerKill && rng() < 0.08 + rareAdd) {
+        const rarePool = [ITEM.IRON_INGOT, ITEM.CARROT, ITEM.POTATO];
+        drops.push({ id: rarePool[Math.floor(rng() * rarePool.length)], count: 1 });
+      }
+      break;
+    }
+    case 'drowned': {
+      const rfQty = Math.floor(rng() * 3) + bonus();
+      if (rfQty > 0) drops.push({ id: ITEM.ROTTEN_FLESH, count: rfQty });
+      if (wasPlayerKill && rng() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
+      // Fair Survival Trident drop from Trident-wielding Drowned (~15% + 3% per Looting level)
+      if (wasPlayerKill && entity.hasTrident && rng() < 0.15 + effLooting * 0.03) {
+        const maxD = getEffectiveMaxDurability(ITEM.TRIDENT) || 250;
+        const randDur = Math.max(12, Math.floor(maxD * (0.18 + rng() * 0.65)));
+        drops.push({ id: ITEM.TRIDENT, count: 1, durability: randDur });
+      }
+      break;
+    }
+    case 'spider':
+    case 'cave_spider': {
+      const strQty = Math.floor(rng() * 3) + bonus();
+      if (strQty > 0) drops.push({ id: ITEM.STRING, count: strQty });
+      if (wasPlayerKill && rng() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
+      break;
+    }
+    case 'skeleton': {
+      drops.push({ id: ITEM.BONE, count: 1 + Math.floor(rng() * 2) + bonus() });
+      const arrQty = Math.floor(rng() * 3) + bonus();
+      if (arrQty > 0) drops.push({ id: ITEM.ARROW, count: arrQty });
+      break;
+    }
+    case 'raider': {
+      // Outpost Raider drops: 0-2 Arrows, rare Emerald or damaged Heavy Crossbow (NEVER Skeleton Bones!)
+      const arrowQty = Math.floor(rng() * 3) + bonus();
+      if (arrowQty > 0) drops.push({ id: ITEM.ARROW, count: arrowQty });
+      if (wasPlayerKill && rng() < 0.25 + rareAdd * 4) {
+        drops.push({ id: ITEM.EMERALD, count: 1 });
+      }
+      if (wasPlayerKill && rng() < 0.085 + rareAdd) {
+        const maxCb = getEffectiveMaxDurability(ITEM.CROSSBOW) || 65;
+        const randDur = Math.max(8, Math.floor(maxCb * (0.22 + rng() * 0.52)));
+        drops.push({ id: ITEM.CROSSBOW, count: 1, durability: randDur });
+      }
+      break;
+    }
+    case 'witch': {
+      const potPool = [ITEM.POTION_HASTE, ITEM.POTION_SPEED, ITEM.POTION_NIGHT_VISION, ITEM.POTION_INVIS, ITEM.POTION_HEAL];
+      drops.push(
+        { id: ITEM.SWAMP_WART_ITEM, count: 1 + bonus() },
+        { id: ITEM.GLOW_DUST, count: 1 + bonus() },
+        { id: ITEM.GLASS_BOTTLE, count: 1 },
+      );
+      if (wasPlayerKill && rng() < 0.35 + rareAdd) {
+        drops.push({ id: potPool[Math.floor(rng() * potPool.length)], count: 1 });
+      }
+      break;
+    }
+    case 'vindicator': {
+      if (wasPlayerKill && rng() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+      if (wasPlayerKill && rng() < 0.085 + rareAdd) {
+        const maxAx = getEffectiveMaxDurability(ITEM.IRON_AXE) || 30;
+        const axDur = Math.max(6, Math.floor(maxAx * (0.30 + rng() * 0.55)));
+        drops.push({ id: ITEM.IRON_AXE, count: 1, durability: axDur });
+      }
+      break;
+    }
+    case 'evoker': {
+      // GUARANTEED 100% Totem of Undying drop!
+      drops.push({ id: ITEM.TOTEM_OF_UNDYING, count: 1 });
+      if (wasPlayerKill && rng() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
+      break;
+    }
+    case 'elder_guardian': {
+      // GUARANTEED 100% Wet Sponge drop!
+      drops.push({ id: B.WET_SPONGE, count: 1 });
+      const shards = Math.floor(rng() * 3) + bonus();
+      if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
+      if (rng() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
+      else if (rng() < 0.5) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
+      break;
+    }
+    case 'guardian': {
+      const shards = Math.floor(rng() * 3) + bonus();
+      if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
+      if (rng() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
+      if (rng() < 0.40) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
+      break;
+    }
+    case 'boat': {
+      drops.push({ id: entity.hasChest ? ITEM.BOAT_CHEST : ITEM.BOAT, count: 1 });
+      break;
+    }
+    case 'vex':
+    case 'bee':
+    case 'villager':
+    default:
+      // Vex (3 XP), Bee (1-3 XP), Villager (0 XP): intentionally drop 0 items
+      break;
+  }
+  return drops;
+}
 
 export class Player {
   constructor(world, inventory, audio, renderer) {
@@ -94,10 +257,11 @@ export class Player {
     this.health = 20;
     this.maxHealth = 20;
     this.absorption = 0;
-    this.hunger = 20;
-    this.maxHunger = 20;
+    this.hunger = HUNGER_CONFIG.maxHunger;
+    this.maxHunger = HUNGER_CONFIG.maxHunger;
     this.saturation = 0.0;
-    this.exhaustion = 0;
+    this.hungerDrainAcc = 0.0;
+    this.exhaustion = 0.0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
     this.oxygen = 10;
@@ -199,11 +363,20 @@ export class Player {
     if (this.saturation > 0) {
       const absorb = Math.min(this.saturation, amount);
       this.saturation = Math.max(0, this.saturation - absorb);
+      if (this.saturation < 1e-6) this.saturation = 0;
       amount -= absorb;
     }
-    if (amount > 0) {
-      this.hunger = Math.max(0, this.hunger - amount);
-      if (this.hunger <= 6.0001) this.sprinting = false;
+    if (amount > 0 && this.hunger > 0) {
+      const step = HUNGER_CONFIG.stepSize || 1.0;
+      this.hungerDrainAcc = (this.hungerDrainAcc || 0) + amount;
+      if (this.hungerDrainAcc >= step - 1e-9) {
+        const steps = Math.floor((this.hungerDrainAcc + 1e-9) / step);
+        this.hungerDrainAcc = Math.max(0, this.hungerDrainAcc - steps * step);
+        this.hunger = Math.max(0, this.hunger - steps * step);
+        if (this.hunger <= 0) this.hungerDrainAcc = 0;
+        if (this.hunger <= HUNGER_CONFIG.sprintLockThreshold + 1e-4) this.sprinting = false;
+      }
+      this.exhaustion = this.hungerDrainAcc;
     }
   }
 
@@ -1156,91 +1329,8 @@ export class Player {
       }
       if (wasPlayerKill) this.audio?.playMobDefeat?.();
 
-      const bonus = () => (effLooting > 0 ? Math.floor(Math.random() * (effLooting + 1)) : 0);
-      const rareAdd = effLooting * 0.01;
       const cooked = (entity.burnTimer || 0) > 0 || (opts.fireSeconds || 0) > 0;
-      const drops = [];
-
-      if (entity.kind === 'sheep') {
-        if (!entity.sheared) {
-          drops.push({ id: entity.woolColor === 'pink' ? B.WOOL_PINK : B.WOOL_WHITE, count: 1 + bonus() });
-        }
-        drops.push({ id: cooked ? ITEM.COOKED_MUTTON : ITEM.RAW_MUTTON, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'horse') {
-        drops.push({ id: ITEM.LEATHER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        if (entity.saddled) drops.push({ id: ITEM.SADDLE, count: 1 });
-      } else if (entity.kind === 'cow' || entity.kind === 'deer') {
-        drops.push({ id: cooked ? ITEM.STEAK : ITEM.RAW_MEAT, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        drops.push({ id: ITEM.LEATHER, count: Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'pig') {
-        drops.push({ id: cooked ? ITEM.STEAK : ITEM.RAW_MEAT, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'fish') {
-        drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 + bonus() });
-      } else if (entity.kind === 'bird') {
-        drops.push({ id: ITEM.FEATHER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'creeper') {
-        drops.push({ id: ITEM.GUNPOWDER, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-      } else if (entity.kind === 'zombie' || entity.kind === 'zombie_villager' || entity.kind === 'baby_zombie') {
-        drops.push({ id: ITEM.ROTTEN_FLESH, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        if (wasPlayerKill && Math.random() < 0.08 + rareAdd) drops.push({ id: ITEM.IRON_INGOT, count: 1 });
-      } else if (entity.kind === 'drowned') {
-        drops.push({ id: ITEM.ROTTEN_FLESH, count: Math.floor(Math.random() * 3) + bonus() });
-        if (wasPlayerKill && Math.random() < 0.11 + rareAdd) drops.push({ id: ITEM.GOLD_INGOT, count: 1 });
-        // Fair Survival Trident drop from Trident-wielding Drowned (~15% + 3% per Looting level)
-        if (wasPlayerKill && entity.hasTrident && Math.random() < 0.15 + effLooting * 0.03) {
-          const maxD = ITEMS[ITEM.TRIDENT]?.durability || 250;
-          const randDur = Math.max(18, Math.floor(maxD * (0.18 + Math.random() * 0.65)));
-          drops.push({ id: ITEM.TRIDENT, count: 1, dur: randDur });
-        }
-      } else if (entity.kind === 'spider' || entity.kind === 'cave_spider') {
-        drops.push({ id: ITEM.STRING, count: Math.floor(Math.random() * 3) + bonus() });
-        if (wasPlayerKill && Math.random() < 0.34 + rareAdd) drops.push({ id: ITEM.SPIDER_EYE, count: 1 + bonus() });
-      } else if (entity.kind === 'skeleton') {
-        drops.push({ id: ITEM.BONE, count: 1 + Math.floor(Math.random() * 2) + bonus() });
-        drops.push({ id: ITEM.ARROW, count: Math.floor(Math.random() * 3) + bonus() });
-      } else if (entity.kind === 'raider') {
-        // Authentic Pillager / Outpost Raider drops: 0-2 Arrows, rare Emerald or damaged Heavy Crossbow (NEVER Skeleton Bones!)
-        const arrowQty = Math.floor(Math.random() * 3) + bonus();
-        if (arrowQty > 0) drops.push({ id: ITEM.ARROW, count: arrowQty });
-        if (wasPlayerKill && Math.random() < 0.25 + rareAdd * 4) {
-          drops.push({ id: ITEM.EMERALD, count: 1 });
-        }
-        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
-          const maxCb = ITEMS[ITEM.CROSSBOW]?.durability || 465;
-          const randDur = Math.max(25, Math.floor(maxCb * (0.22 + Math.random() * 0.52)));
-          drops.push({ id: ITEM.CROSSBOW, count: 1, dur: randDur });
-        }
-      } else if (entity.kind === 'witch') {
-        const potPool = [ITEM.POTION_HASTE, ITEM.POTION_SPEED, ITEM.POTION_NIGHT_VISION, ITEM.POTION_INVIS, ITEM.POTION_HEAL];
-        drops.push({ id: ITEM.SWAMP_WART_ITEM, count: 1 + bonus() }, { id: ITEM.GLOW_DUST, count: 1 + bonus() }, { id: ITEM.GLASS_BOTTLE, count: 1 });
-        if (wasPlayerKill && Math.random() < 0.35 + rareAdd) drops.push({ id: potPool[(Math.random() * potPool.length) | 0], count: 1 });
-      } else if (entity.kind === 'vindicator') {
-        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
-        if (wasPlayerKill && Math.random() < 0.085 + rareAdd) {
-          const axDur = Math.max(20, Math.floor((ITEMS[ITEM.IRON_AXE]?.durability || 250) * (0.3 + Math.random() * 0.55)));
-          drops.push({ id: ITEM.IRON_AXE, count: 1, dur: axDur });
-        }
-      } else if (entity.kind === 'evoker') {
-        // GUARANTEED 100% Totem of Undying drop!
-        drops.push({ id: ITEM.TOTEM_OF_UNDYING, count: 1 });
-        if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
-      } else if (entity.kind === 'vex') {
-        // Vexes drop 0 items, 3 XP
-      } else if (entity.kind === 'bee') {
-        // Bees drop 0 items, 1-3 XP
-      } else if (entity.kind === 'elder_guardian') {
-        // GUARANTEED 100% Wet Sponge drop!
-        drops.push({ id: B.WET_SPONGE, count: 1 });
-        const shards = Math.floor(Math.random() * 3) + bonus();
-        if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
-        if (Math.random() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
-        else if (Math.random() < 0.5) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 });
-      } else if (entity.kind === 'guardian') {
-        const shards = Math.floor(Math.random() * 3) + bonus();
-        if (shards > 0) drops.push({ id: ITEM.PRISMARINE_SHARD, count: shards });
-        if (Math.random() < 0.40 + rareAdd * 3) drops.push({ id: ITEM.PRISMARINE_CRYSTALS, count: 1 + bonus() });
-        if (Math.random() < 0.40) drops.push({ id: cooked ? ITEM.COOKED_FISH : ITEM.RAW_FISH, count: 1 });
-      }
+      const drops = rollMobDrops(entity, { wasPlayerKill, lootingLvl: effLooting, cooked });
 
       // Only award XP orbs & kill credit toast if the player actually contributed to killing this mob!
       let xpAmt = 0;
@@ -1783,7 +1873,7 @@ export class Player {
     if (!this._canConsumeStack(stack)) return false;
     const def = getDef(stack.id);
     const isDrink = Boolean(def.potionEffect || def.special === 'milk_bucket' || def.special === 'honey_bottle');
-    const duration = stack.id === ITEM.DRIED_KELP ? 0.8 : 1.6;
+    const duration = def.eatTime || (stack.id === ITEM.DRIED_KELP ? 0.8 : 1.6);
     this.eating = {
       hand,
       slot: this.inv.selected,
@@ -1820,8 +1910,8 @@ export class Player {
         this.audio?.playEatCrunch?.();
         const [ex, ey, ez] = this.getEyePos();
         const [fx, fy, fz] = this.getForward();
-        const col = e.itemId === ITEM.APPLE || e.itemId === ITEM.RAW_MEAT ? [0.85, 0.24, 0.22]
-          : (e.itemId === ITEM.GOLDEN_APPLE || e.itemId === ITEM.ENCHANTED_GOLDEN_APPLE ? [1.0, 0.86, 0.22]
+        const col = e.itemId === ITEM.APPLE || e.itemId === ITEM.RAW_MEAT || e.itemId === ITEM.RAW_PORKCHOP || e.itemId === ITEM.RAW_MUTTON ? [0.88, 0.30, 0.28]
+          : (e.itemId === ITEM.GOLDEN_APPLE || e.itemId === ITEM.ENCHANTED_GOLDEN_APPLE || e.itemId === ITEM.GOLDEN_CARROT ? [1.0, 0.86, 0.22]
           : (e.itemId === ITEM.DRIED_KELP ? [0.22, 0.42, 0.24] : [0.78, 0.56, 0.32]));
         this.renderer?.spawnHitParticles?.(ex + fx * 0.45, ey - 0.18 + fy * 0.35, ez + fz * 0.45, col, 3);
       }
@@ -1865,8 +1955,10 @@ export class Player {
       // Standard, Golden & Honey Bottle foods/drinks
       const foodGain = def.food || 2;
       const satGain = def.saturation != null ? def.saturation : Math.min(2.0, foodGain * 0.4);
-      this.hunger = Math.min(this.maxHunger, this.hunger + foodGain);
-      this.saturation = Math.min(6.0, Math.min(this.hunger, this.saturation + satGain));
+      this.hunger = Math.min(this.maxHunger, Math.floor(this.hunger + 1e-6) + foodGain);
+      this.saturation = Math.min(HUNGER_CONFIG.maxSaturation, Math.min(this.hunger, this.saturation + satGain));
+      this.hungerDrainAcc = 0;
+      this.exhaustion = 0;
       this.hungerPulseTimer = 0.65;
 
       if (e.itemId === ITEM.HONEY_BOTTLE) {
@@ -2997,9 +3089,9 @@ export class Player {
     const wantBlock = !uiOpen && Boolean(activeShield) && !this.eating && (wantCrouch || Boolean(input.blocking));
     this.shieldBlocking = wantBlock;
 
-    // Authentic Minecraft sprint gate: disabled at hunger <= 6 (3 shanks), eating, drawing, blocking, crouching, or cobwebs!
+    // Sprint gate: disabled at hunger <= 4 (20% / 2 segments), eating, drawing, blocking, crouching, or cobwebs!
     const busyDrawing = Boolean(this.bowDrawing || this.crossbowDrawing || this.tridentDrawing || this.eating);
-    const canSprintHunger = this.creative || this.hunger > 6.0001;
+    const canSprintHunger = this.creative || this.hunger > HUNGER_CONFIG.sprintLockThreshold + 1e-4;
     const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) &&
       moveF > 0.25 && !wantCrouch && !wantBlock && !busyDrawing && !inCobweb && canSprintHunger;
     this.sprinting = wantSprint;
@@ -3227,7 +3319,7 @@ export class Player {
       if (wantJump && this.onGround) {
         this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (!this.creative && !mounted) this._drainHunger(0.05);
+        if (!this.creative && !mounted) this._drainHunger(HUNGER_CONFIG.drainJump);
       }
     }
 
@@ -3561,23 +3653,23 @@ export class Player {
         this.fireDmgTimer = 0;
       }
 
-      // Calibrated Snappy Survival Hunger Drain:
-      // Sprint = 14/60 (0.2333/s -> 20.0 to 6.0 walk-lock in EXACTLY 60s!)
-      // Walk   = 14/180 (0.0778/s = strictly 1/3 of Sprint -> 20->6 in 180s, 6->0 in 77s, 20->0 in 257s!)
-      // Swim   = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
+      // Option A Survival Hunger Drain (discrete 1-pt / 5% steps, 20% / 4.0 sprint lockout):
+      // Sprint = 14/60 (~0.2333/s -> 1 pt per ~4.29s, 20->4 lockout in ~68.6s)
+      // Walk   = 14/180 (~0.0778/s, strictly 1/3 Sprint -> 1 pt per ~12.86s, 20->4 in ~205.7s, 4->0 in ~51.4s, 20->0 in ~257.1s)
+      // Sprint 20->4 + Walk 4->0 combined = 120.0s flat! Swim = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
       const inVehicle = Boolean(this.ridingEntity);
       if (!inVehicle && !this.flying) {
         if (this.sprinting && horizSpeed > 1.5) {
-          this._drainHunger((14 / 60) * clampedDt);
+          this._drainHunger(HUNGER_CONFIG.drainSprint * clampedDt);
         } else if (this.inWater && horizSpeed > 0.35) {
-          this._drainHunger(0.10 * clampedDt);
+          this._drainHunger(HUNGER_CONFIG.drainSwim * clampedDt);
         } else if (horizSpeed > 0.35) {
-          this._drainHunger((14 / 180) * clampedDt);
+          this._drainHunger(HUNGER_CONFIG.drainWalk * clampedDt);
         }
       }
 
-      // Natural Health Regeneration when Hunger >= 18 (9 shanks)
-      if (this.hunger >= 18 && this.health < this.maxHealth && !this.headUnderwater) {
+      // Natural Health Regeneration when Hunger >= 18 (90%)
+      if (this.hunger >= HUNGER_CONFIG.regenMinHunger && this.health < this.maxHealth && !this.headUnderwater) {
         this.regenTimer += clampedDt;
         if (this.regenTimer >= 3.5) {
           this.regenTimer = 0;
@@ -4921,7 +5013,8 @@ export class Player {
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
       this.saturation = 0.0;
-      this.exhaustion = 0;
+      this.hungerDrainAcc = 0.0;
+      this.exhaustion = 0.0;
       this.oxygen = this.maxOxygen;
 
       if (this.onInventoryChanged) this.onInventoryChanged();
@@ -4943,6 +5036,7 @@ export class Player {
       yaw: this.yaw, pitch: this.pitch,
       health: this.health, hunger: this.hunger,
       saturation: this.saturation,
+      hungerDrainAcc: this.hungerDrainAcc || 0,
       absorption: this.absorption,
       xpLevel: this.xpLevel, xpProgress: this.xpProgress,
       respawnPoint: this.respawnPoint,
@@ -4961,8 +5055,13 @@ export class Player {
     this.yaw = d.yaw ?? this.yaw;
     this.pitch = d.pitch ?? this.pitch;
     this.health = d.health ?? 20;
-    this.hunger = d.hunger ?? 20;
-    this.saturation = d.saturation ?? 0.0;
+    const rawHunger = Math.max(0, Math.min(this.maxHunger, d.hunger ?? HUNGER_CONFIG.maxHunger));
+    const ceilHunger = Math.ceil(rawHunger - 1e-6);
+    this.hunger = Math.max(0, Math.min(this.maxHunger, ceilHunger));
+    const legacyDebt = Math.max(0, ceilHunger - rawHunger);
+    this.hungerDrainAcc = Math.max(0, Math.min(0.9999, d.hungerDrainAcc ?? legacyDebt));
+    this.exhaustion = this.hungerDrainAcc;
+    this.saturation = Math.max(0, Math.min(this.hunger, d.saturation ?? 0.0));
     this.absorption = d.absorption ?? 0;
     this.xpLevel = Math.max(0, Math.min(MAX_XP_LEVEL, d.xpLevel | 0));
     this.xpProgress = Math.max(0, d.xpProgress || 0);

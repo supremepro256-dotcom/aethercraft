@@ -2026,6 +2026,79 @@ html, body {
   0%, 100% { filter: brightness(1); }
   50% { filter: brightness(1.45) drop-shadow(0 0 8px rgba(251, 191, 36, 0.7)); }
 }
+@keyframes hungerEatBounce {
+  0% { transform: scaleY(1); filter: brightness(1); }
+  38% { transform: scaleY(1.16); filter: brightness(1.38) drop-shadow(0 0 8px rgba(255, 216, 77, 0.78)); }
+  100% { transform: scaleY(1); filter: brightness(1); }
+}
+@keyframes satBorderPulse {
+  0% { box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60); }
+  45% { box-shadow: 0 0 0 1px rgba(120, 62, 6, 0.95), 0 0 12px rgba(255, 224, 96, 0.95), inset 0 0 0 1px rgba(154, 82, 10, 0.75); }
+  100% { box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60); }
+}
+#food-track .food-bar-outer {
+  position: relative;
+  overflow: visible;
+}
+#food-track .food-bar-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+#food-track .bar-fill.food {
+  border-radius: 2px;
+  transition: none;
+}
+#food-track .food-dividers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+#food-track .food-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(10, 14, 22, 0.22);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+#food-track.near-lock .food-tick-lock {
+  width: 2px;
+  margin-left: -0.5px;
+  background: rgba(255, 206, 86, 0.88);
+  box-shadow: 0 0 4px rgba(245, 158, 11, 0.82);
+}
+#food-track.low-hunger .food-tick-lock,
+#food-track.starving .food-tick-lock {
+  width: 2px;
+  margin-left: -0.5px;
+  background: rgba(255, 118, 84, 0.94);
+  box-shadow: 0 0 5px rgba(239, 68, 68, 0.85);
+}
+#food-track .food-sat-border {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: -1px;
+  max-width: calc(100% + 2px);
+  border-radius: 4px;
+  border: 1.5px solid #ffd84d;
+  background: transparent;
+  box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60);
+  pointer-events: none;
+  z-index: 4;
+  display: none;
+  opacity: 0;
+  transition: none;
+}
+#food-track .food-sat-border.active {
+  display: block;
+  opacity: 1;
+  min-width: 4px;
+}
 #food-track.starving {
   animation: hungerShake 0.28s infinite;
 }
@@ -2036,8 +2109,11 @@ html, body {
 #food-track.low-hunger {
   animation: hungerPulse 0.95s infinite;
 }
-#food-track.ate-pulse {
-  animation: hungerPulse 0.35s 2;
+#food-track.ate-pulse .food-bar-outer {
+  animation: hungerEatBounce 0.34s ease-out 1;
+}
+#food-track.ate-pulse .food-sat-border.active {
+  animation: satBorderPulse 0.42s ease-out 1;
 }
 
 #bow-charge-wrap.crossbow #bow-charge-fill {

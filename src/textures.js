@@ -3785,6 +3785,30 @@ export class TextureAtlas {
         ctx.beginPath(); ctx.ellipse(19, 22, 3.2, 2.2, -0.3, 0, Math.PI * 2); ctx.fill();
         break;
       }
+      case 'porkchop': {
+        // Distinct curved Porkchop cut with pale fat rim, rich marbling, and small ivory bone tab
+        ctx.fillStyle = '#5c2c24';
+        ctx.beginPath();
+        ctx.ellipse(23, 25, 16, 11.5, -0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = it.accent;
+        ctx.beginPath();
+        ctx.ellipse(23, 24.5, 14.2, 9.8, -0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.ellipse(24, 25.5, 11.5, 7.6, -0.38, 0, Math.PI * 2);
+        ctx.fill();
+        // Creamy marbling streaks & crisp bone end on upper-left
+        ctx.fillStyle = it.accent;
+        ctx.fillRect(19, 21, 5, 2.2);
+        ctx.fillRect(25, 25, 6, 2.2);
+        ctx.fillStyle = '#faf3e6';
+        ctx.beginPath();
+        ctx.roundRect(10, 27, 7, 5, 2);
+        ctx.fill();
+        break;
+      }
       case 'melon': {
         ctx.fillStyle = it.accent;
         ctx.beginPath(); ctx.arc(24, 28, 16, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();

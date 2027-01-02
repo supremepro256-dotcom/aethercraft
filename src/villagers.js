@@ -434,11 +434,19 @@ function buildSingleVillagerOffers(rand, professionId) {
       return [...t1, ...t2, ...t3, ...t4, ...t5];
     }
     case 'butcher': {
-      const t1 = [
+      const rawMeatBuys = pickUniqueSubset(rand, [
         mkOffer(1, ITEM.RAW_MEAT, randRange(rand, 7, 11), ITEM.EMERALD, 1, 16, 2),
+        mkOffer(1, ITEM.RAW_PORKCHOP, randRange(rand, 6, 10), ITEM.EMERALD, 1, 16, 2),
         mkOffer(1, ITEM.RAW_MUTTON, randRange(rand, 8, 12), ITEM.EMERALD, 1, 16, 2),
+      ], 2);
+      const cookedMeatSells = pickUniqueSubset(rand, [
         mkOffer(1, ITEM.EMERALD, 1, ITEM.STEAK, randRange(rand, 4, 6), 16, 2),
+        mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_PORKCHOP, randRange(rand, 4, 6), 16, 2),
         mkOffer(1, ITEM.EMERALD, 1, ITEM.COOKED_MUTTON, randRange(rand, 5, 7), 16, 2),
+      ], 2);
+      const t1 = [
+        ...rawMeatBuys,
+        ...cookedMeatSells,
       ];
       addSupplements(t1, 1, [
         mkOffer(1, ITEM.COAL, randRange(rand, 13, 17), ITEM.EMERALD, 1, 16, 2),
@@ -446,7 +454,7 @@ function buildSingleVillagerOffers(rand, professionId) {
         mkOffer(1, ITEM.EMERALD, 1, ITEM.LEATHER, randRange(rand, 3, 5), 16, 2),
       ], 1);
       const t2 = [
-        mkOffer(2, ITEM.EMERALD, 1, ITEM.BREAD, randRange(rand, 5, 7), 16, 5),
+        mkOffer(2, ITEM.EMERALD, 1, rand() < 0.5 ? ITEM.COOKED_PORKCHOP : ITEM.BREAD, randRange(rand, 5, 7), 16, 5),
         mkOffer(2, ITEM.EMERALD, 2, B.SMOKER, 1, 6, 10),
       ];
       const t3 = [
@@ -455,7 +463,7 @@ function buildSingleVillagerOffers(rand, professionId) {
       ];
       const t4 = [
         mkOffer(4, ITEM.EMERALD, 2, ITEM.MILK_BUCKET, 1, 8, 15),
-        mkOffer(4, ITEM.EMERALD, 2, ITEM.STEAK, 12, 12, 15),
+        mkOffer(4, ITEM.EMERALD, 2, rand() < 0.5 ? ITEM.COOKED_PORKCHOP : ITEM.STEAK, 12, 12, 15),
       ];
       const t5 = [
         mkOffer(5, ITEM.EMERALD, randRange(rand, 6, 9), ITEM.GOLDEN_APPLE, 1, 6, 30),

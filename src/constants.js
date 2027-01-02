@@ -385,6 +385,23 @@ export const ITEM = {
   BOAT_CHEST: 382,
   HONEYCOMB: 383,
   HONEY_BOTTLE: 384,
+  RAW_PORKCHOP: 385,
+  COOKED_PORKCHOP: 386,
+};
+
+// Hunger & Saturation Configuration (Option A drain rates, 20% sprint lockout, discrete 1-pt / 5% steps)
+export const HUNGER_CONFIG = {
+  maxHunger: 20,
+  maxSaturation: 8.0,
+  sprintLockThreshold: 4.0,     // 20% (2 segments): sprint locked & low-hunger pulse at <= 4
+  notchEmphasisThreshold: 6.0,  // Emphasize the 20% sprint-lock divider tick when hunger <= 6
+  regenMinHunger: 18,           // Natural HP regen at hunger >= 18
+  stepSize: 1.0,                // Discrete 1-point (5%) visible hunger step
+  drainSprint: 14 / 60,         // ~0.2333/s -> 1 pt per ~4.29s, 20->4 in ~68.6s
+  drainWalk: 14 / 180,          // ~0.0778/s (strictly 1/3 sprint) -> 1 pt per ~12.86s, 20->4 in ~205.7s, 4->0 in ~51.4s, 20->0 in ~257.1s
+  drainSwim: 0.10,              // 0.10/s swimming exertion
+  drainJump: 0.05,              // Jump exertion cost on top of movement
+  drainIdle: 0.0,               // Standing still / rowing boat / riding horse
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -1002,10 +1019,12 @@ defItem(ITEM.LAPIS, 'Lapis Lazuli', { icon: 'gem', color: '#2a5be0', accent: '#1
 defItem(ITEM.EMERALD, 'Emerald', { icon: 'diamond', color: '#39e66f', accent: '#128a3d' });
 defItem(ITEM.STRING, 'Cobweb String', { icon: 'string', color: '#e6ebf0', accent: '#aeb8c2' });
 defItem(ITEM.BONE, 'Bone', { icon: 'bone', color: '#f2efe6', accent: '#beb8a8' });
-defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 1.5, heal: 2, category: 'food' });
+defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 2.5, heal: 2, category: 'food' });
 defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 5, saturation: 3.0, heal: 3, category: 'food' });
 defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, saturation: 1.5, heal: 1, category: 'food' });
 defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, saturation: 6.0, heal: 6, category: 'food' });
+defItem(ITEM.RAW_PORKCHOP, 'Raw Porkchop', { icon: 'porkchop', color: '#f28c92', accent: '#ffd8dc', food: 3, saturation: 1.5, heal: 1, category: 'food' });
+defItem(ITEM.COOKED_PORKCHOP, 'Cooked Porkchop', { icon: 'porkchop', color: '#c47240', accent: '#f2c18d', food: 8, saturation: 6.0, heal: 6, category: 'food' });
 defItem(ITEM.RAW_MUTTON, 'Raw Mutton', { icon: 'meat', color: '#e06b6b', accent: '#f8d0d0', food: 2, saturation: 1.2, heal: 1, category: 'food' });
 defItem(ITEM.COOKED_MUTTON, 'Cooked Mutton', { icon: 'meat', color: '#9c542d', accent: '#d68952', food: 6, saturation: 4.5, heal: 4, category: 'food' });
 defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 2, saturation: 1.0, heal: 1, category: 'food' });
@@ -1014,8 +1033,8 @@ defItem(ITEM.COOKED_FISH, 'Cooked Cod', { icon: 'fish', color: '#c4894d', accent
 defItem(ITEM.COOKIE, 'Cookie', { icon: 'cookie', color: '#c88c4b', accent: '#4e2c14', food: 2, saturation: 1.0, heal: 1, category: 'food' });
 defItem(ITEM.DRIED_KELP, 'Dried Kelp', { icon: 'kelp', color: '#2e4a2b', accent: '#507846', food: 1, saturation: 0.8, eatTime: 0.8, heal: 0, category: 'food' });
 defItem(ITEM.ROTTEN_FLESH, 'Rotten Flesh', { icon: 'rotten_flesh', color: '#6b5e36', accent: '#4b6b2f', food: 4, saturation: 0.5, heal: 0, category: 'food' });
-defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 6.0, alwaysEdible: true, heal: 4, category: 'food' });
-defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 6.0, alwaysEdible: true, heal: 8, category: 'food' });
+defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 7.0, alwaysEdible: true, heal: 4, category: 'food' });
+defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 8.0, alwaysEdible: true, heal: 8, category: 'food' });
 defItem(ITEM.HONEYCOMB, 'Honeycomb', { icon: 'honeycomb', color: '#f5b82e', accent: '#c97a12', category: 'materials' });
 defItem(ITEM.HONEY_BOTTLE, 'Honey Bottle', { icon: 'honey_bottle', special: 'honey_bottle', stackSize: 16, color: '#f5a623', accent: '#ffd966', food: 6, saturation: 2.0, alwaysEdible: true, heal: 2, category: 'food' });
 defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
@@ -1031,14 +1050,14 @@ defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special
 
 // Village Crops, Foods & Crafting Materials
 defItem(ITEM.WHEAT, 'Golden Wheat', { icon: 'wheat', color: '#ebd064', accent: '#a88428', plantBlock: B.CROP_WHEAT, category: 'food' });
-defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 1.8, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
+defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 2.5, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
 defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 1, saturation: 0.8, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
 defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 5, saturation: 3.5, heal: 4, category: 'food' });
 defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 1, saturation: 1.0, heal: 1, plantBlock: B.CROP_BEETROOT, category: 'food' });
 defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, saturation: 1.0, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
 defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 7, saturation: 4.5, heal: 5, category: 'food' });
 defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 6, saturation: 4.0, heal: 5, category: 'food' });
-defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 6.0, heal: 5, category: 'alchemy' });
+defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 7.0, heal: 5, category: 'alchemy' });
 defItem(ITEM.SUGAR, 'Cane Sugar', { icon: 'powder', color: '#f5f7fa', accent: '#c8d2de', category: 'alchemy' });
 defItem(ITEM.LEATHER, 'Cured Leather', { icon: 'leather', color: '#a86438', accent: '#6e3d1e', category: 'materials' });
 
@@ -2100,9 +2119,10 @@ export const SMELT_RECIPES = {
   [ITEM.GOLD_LEGGINGS]:   { out: ITEM.GOLD_NUGGET, count: 1, xp: 0.1, category: 'ore' },
   [ITEM.GOLD_BOOTS]:      { out: ITEM.GOLD_NUGGET, count: 1, xp: 0.1, category: 'ore' },
   // Food (Furnace + Smoker)
-  [ITEM.RAW_MEAT]:     { out: ITEM.STEAK,         count: 1, xp: 0.35, category: 'food' },
-  [ITEM.RAW_MUTTON]:   { out: ITEM.COOKED_MUTTON, count: 1, xp: 0.35, category: 'food' },
-  [ITEM.RAW_FISH]:     { out: ITEM.COOKED_FISH,   count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_MEAT]:     { out: ITEM.STEAK,           count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_PORKCHOP]: { out: ITEM.COOKED_PORKCHOP, count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_MUTTON]:   { out: ITEM.COOKED_MUTTON,   count: 1, xp: 0.35, category: 'food' },
+  [ITEM.RAW_FISH]:     { out: ITEM.COOKED_FISH,     count: 1, xp: 0.35, category: 'food' },
   [ITEM.POTATO]:       { out: ITEM.BAKED_POTATO,  count: 1, xp: 0.35, category: 'food' },
   [B.BAMBOO]:          { out: ITEM.DRIED_KELP,    count: 1, xp: 0.1,  category: 'food' },
   // Blocks, Charcoal & Wet Sponge (Furnace ONLY)
