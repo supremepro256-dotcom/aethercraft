@@ -152,7 +152,7 @@ export function getViewmodelSpec(itemId) {
   }
   return {
     category: 'FLAT_ITEM',
-    meshType: (def.special === 'xp_bottle' || def.potionEffect) ? 'potion'
+    meshType: (def.special === 'xp_bottle' || def.special === 'honey_bottle' || def.potionEffect) ? 'potion'
       : (itemId === ITEM.ENCHANTED_BOOK ? 'book' : 'flat'),
     scale: [1, 1, 1],
     offset: [0.56, -0.44, -0.98],
@@ -1111,9 +1111,21 @@ export class Renderer {
       guardian:        { name: 'Guardian',           hp: 30, hostile: true,  radius: 0.58, height: 0.95, color: [0.34, 0.62, 0.56] },
       elder_guardian:  { name: 'Elder Guardian',     hp: 80, hostile: true,  radius: 1.15, height: 1.95, color: [0.84, 0.82, 0.78] },
       boat:            { name: extra.hasChest ? 'Boat with Chest' : 'Wooden Boat', hp: 12, hostile: false, radius: 0.76, height: 0.62, color: [0.64, 0.44, 0.24] },
+      bee:             { name: 'Bee', hp: 10, hostile: Boolean(extra.angry), radius: 0.36, height: 0.56, color: [0.96, 0.78, 0.18] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
+    const beeDefaults = kind === 'bee' ? {
+      angry: Boolean(extra.angry),
+      angryTimer: extra.angry ? (extra.angryTimer ?? 45.0) : 0,
+      hasStung: false,
+      stungDeathTimer: 0,
+      wingPhase: Math.random() * 6.28,
+      buzzTimer: 0.4 + Math.random() * 2.2,
+      pollenTimer: 1.0 + Math.random() * 3.0,
+      homeX: extra.homeX ?? x,
+      homeZ: extra.homeZ ?? z,
+    } : {};
     const boatDefaults = kind === 'boat' ? {
       hasChest: Boolean(extra.hasChest),
       chestKey: extra.chestKey || null,
@@ -1244,6 +1256,7 @@ export class Renderer {
       slowTimer: 0,
       color: sp.color,
       ...boatDefaults,
+      ...beeDefaults,
       ...sheepDefaults,
       ...horseDefaults,
       ...villagerDefaults,
@@ -1714,8 +1727,12 @@ export class Renderer {
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
           if (!world.structures?.isInSafeHouseZone(bx + 0.5, col.height + 1, bz + 0.5, 1)) {
             const r = Math.random();
-            const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
-            this.entities.push(this._makeMob(kind, bx + 0.5, col.height + 1.0, bz + 0.5));
+            if (r < 0.12 && this.entities.filter((m) => m.kind === 'bee').length < 5) {
+              this.entities.push(this._makeMob('bee', bx + 0.5, col.height + 2.2, bz + 0.5));
+            } else {
+              const kind = r < 0.24 ? 'horse' : r < 0.42 ? 'deer' : r < 0.68 ? 'sheep' : r < 0.85 ? 'cow' : 'pig';
+              this.entities.push(this._makeMob(kind, bx + 0.5, col.height + 1.0, bz + 0.5));
+            }
           }
         }
       }
@@ -1801,7 +1818,7 @@ export class Renderer {
         if (e.angryTimer > 0) {
           e.angryTimer = Math.max(0, e.angryTimer - mdt);
           if (Math.random() < mdt * 7) {
-            this.spawnHitParticles(e.x, e.y + 1.95, e.z, [0.95, 0.22, 0.16], 1);
+            this.spawnHitParticles(e.x, e.y + (e.height || 1.9) * 0.95, e.z, [0.95, 0.22, 0.16], 1);
           }
         }
         if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - mdt);
@@ -1900,6 +1917,122 @@ export class Renderer {
           e.renderZ = e.z;
           e.renderYaw = e.yaw;
           e.visualY = e.y;
+          continue;
+        }
+
+        // Flying 3D Bee AI: calm flower pollination vs angry red-eyed swarm pursuit, sting + Poison + stinger loss!
+        if (e.kind === 'bee') {
+          if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
+          if (e.angryTimer > 0) e.angryTimer = Math.max(0, e.angryTimer - mdt);
+          e.wingPhase = (e.wingPhase || 0) + mdt * (e.angry ? 54.0 : 34.0);
+          e.buzzTimer = (e.buzzTimer || 1.2) - mdt;
+
+          // After stinging, bee loses stinger, calms down, and dies peacefully after 45–60s!
+          if (e.hasStung) {
+            e.angry = false;
+            e.hostile = false;
+            e.stungDeathTimer = (e.stungDeathTimer || 50) - mdt;
+            if (e.stungDeathTimer <= 0) {
+              this.spawnHitParticles(e.x, e.y + 0.3, e.z, [0.96, 0.84, 0.32], 8);
+              e.hp = 0;
+              this.entities.splice(i, 1);
+              continue;
+            }
+          }
+
+          if (e.angry && !e.hasStung) {
+            e.hostile = true;
+            if (e.angryTimer <= 0 && distPlayer > 24) {
+              e.angry = false;
+              e.hostile = false;
+            } else {
+              // True 3D flying pursuit directly toward player — climbs effortlessly over walls & 2-block pillars!
+              const tx = playerPos[0], ty = playerPos[1] - 0.38, tz = playerPos[2];
+              const dx = tx - e.x, dy = ty - e.y, dz = tz - e.z;
+              const d3 = Math.hypot(dx, dy, dz) || 0.001;
+              const chaseSpd = 6.2;
+              const ux = dx / d3, uy = dy / d3, uz = dz / d3;
+              const aheadBlocked = isSolid(Math.floor(e.x + ux * 0.65), Math.floor(e.y + 0.2), Math.floor(e.z + uz * 0.65));
+              const goalVx = ux * chaseSpd;
+              const goalVz = uz * chaseSpd;
+              const goalVy = aheadBlocked ? 5.6 : (uy * chaseSpd + Math.sin(e.wingPhase * 0.15 + e.phase) * 0.55);
+              e.vx = (e.vx || 0) + (goalVx - (e.vx || 0)) * Math.min(1, mdt * 8.0);
+              e.vy = (e.vy || 0) + (goalVy - (e.vy || 0)) * Math.min(1, mdt * 8.0);
+              e.vz = (e.vz || 0) + (goalVz - (e.vz || 0)) * Math.min(1, mdt * 8.0);
+              e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), mdt * 12);
+
+              if (e.buzzTimer <= 0 && distPlayer < 18) {
+                e.buzzTimer = 0.55 + Math.random() * 0.45;
+                player?.audio?.playBeeBuzz?.(true);
+              }
+
+              // Sting attack: 2 DMG Normal / 3 DMG Hard + Poison (10s Normal / 18s Hard) + stinger loss!
+              if (d3 < 1.38 && e.attackCooldown <= 0 && player && !player.creative) {
+                const isHard = player.difficulty === 'hard';
+                const stingDmg = Math.max(1, Math.round(2 * diffMult)); // 2 Normal, 3 Hard
+                const poisonSec = isHard ? 18.0 : 10.0;
+                player.takeDamage(stingDmg, 'mob', { x: e.x, y: e.y + 0.3, z: e.z }, e);
+                player.applyStatusEffect?.('poison', poisonSec);
+                player.audio?.playBeeSting?.();
+                this.spawnHitParticles(e.x, e.y + 0.3, e.z, [1.0, 0.35, 0.16], 10);
+                e.hasStung = true;
+                e.angry = false;
+                e.hostile = false;
+                e.angryTimer = 0;
+                e.stungDeathTimer = 45 + Math.random() * 15;
+                e.attackCooldown = 2.0;
+                e.vx = -ux * 3.0;
+                e.vy = 2.4;
+                e.vz = -uz * 3.0;
+              }
+            }
+          }
+
+          if (!e.angry) {
+            // Peaceful hovering & flower pollination
+            e.hostile = false;
+            e.walkTimer = (e.walkTimer || 2.0) - mdt;
+            if (e.walkTimer <= 0) {
+              e.walkTimer = 1.6 + Math.random() * 2.4;
+              const ang = Math.random() * Math.PI * 2;
+              e.targetYaw = ang;
+            }
+            e.yaw = lerpAngle(e.yaw, e.targetYaw ?? e.yaw, mdt * 3.5);
+            const col = world.sampler.sampleColumn(Math.floor(e.x), Math.floor(e.z));
+            const desiredY = Math.max(SEA_LEVEL + 1.4, col.height + 2.1) + Math.sin(e.wingPhase * 0.08 + e.phase) * 0.45;
+            e.vx = (e.vx || 0) + (Math.sin(e.yaw) * 1.9 - (e.vx || 0)) * Math.min(1, mdt * 4);
+            e.vz = (e.vz || 0) + (Math.cos(e.yaw) * 1.9 - (e.vz || 0)) * Math.min(1, mdt * 4);
+            e.vy = (e.vy || 0) + ((desiredY - e.y) * 2.4 - (e.vy || 0)) * Math.min(1, mdt * 4);
+            e.pollenTimer = (e.pollenTimer || 2.0) - mdt;
+            if (e.pollenTimer <= 0 && distPlayer < 22) {
+              e.pollenTimer = 1.4 + Math.random() * 2.2;
+              this.spawnHitParticles(e.x, e.y + 0.1, e.z, [0.98, 0.90, 0.34], 2);
+            }
+            if (e.buzzTimer <= 0 && distPlayer < 9) {
+              e.buzzTimer = 2.0 + Math.random() * 2.5;
+              player?.audio?.playBeeBuzz?.(false);
+            }
+          }
+
+          // 3D flying motion with solid-block avoidance
+          const bnx = e.x + (e.vx || 0) * mdt;
+          const bny = e.y + (e.vy || 0) * mdt;
+          const bnz = e.z + (e.vz || 0) * mdt;
+          if (!isSolid(Math.floor(bnx), Math.floor(e.y + 0.2), Math.floor(e.z))) e.x = bnx;
+          else e.vx = -(e.vx || 0) * 0.3;
+          if (!isSolid(Math.floor(e.x), Math.floor(e.y + 0.2), Math.floor(bnz))) e.z = bnz;
+          else e.vz = -(e.vz || 0) * 0.3;
+          if (!isSolid(Math.floor(e.x), Math.floor(bny + 0.1), Math.floor(e.z)) && bny > 2 && bny < CHUNK_HEIGHT - 2) {
+            e.y = bny;
+          } else {
+            e.vy = Math.max(0.8, -(e.vy || 0) * 0.3);
+          }
+          e.renderX = e.x;
+          e.renderY = e.y;
+          e.renderZ = e.z;
+          e.renderYaw = e.yaw;
+          e.visualY = e.y;
+          e.speedSmooth = Math.hypot(e.vx || 0, e.vz || 0);
           continue;
         }
 
@@ -4479,6 +4612,63 @@ export class Renderer {
           bPart(0, 0.58, -0.42, 0.68, 0.05, 0.56, chTrim);
           bPart(0, 0.54, -0.14, 0.12, 0.14, 0.06, goldLatch);
         }
+      } else if (e.kind === 'bee') {
+        // Chunky Voxel 3D Bee (~0.7 x 0.6 x 0.7): rich honey-gold & dark espresso stripes, wrap-around corner eyes (cyan calm vs glowing crimson angry + brows), top antennae, fluttering rimmed wings, 6 legs, stinger!
+        const isAngry = Boolean(e.angry && !e.hasStung);
+        const hover = Math.sin(time * (isAngry ? 16 : 7) + e.phase) * 0.045;
+        const by = 0.28 + hover;
+        const tiltF = isAngry ? -0.04 : 0.0; // Aggressive forward pitch when swarming!
+        const gold = tint([0.84, 0.56, 0.04]);
+        const goldHi = tint([0.92, 0.66, 0.08]);
+        const stripe = tint([0.14, 0.08, 0.03]);
+        const darkLeg = tint([0.09, 0.06, 0.04]);
+        const wingCol = tint([0.92, 0.96, 1.00]);
+        const wingTrim = tint([0.54, 0.62, 0.70]);
+        // Chunky striped voxel body (rich honey-gold front + 2 bold espresso bands + rounded rear)
+        part(verts, 0, by + tiltF, 0.20, 0.44, 0.40, 0.22, goldHi);
+        part(verts, 0, by, 0.03, 0.455, 0.415, 0.13, stripe);
+        part(verts, 0, by - tiltF * 0.4, -0.10, 0.44, 0.40, 0.13, gold);
+        part(verts, 0, by - tiltF * 0.8, -0.23, 0.455, 0.415, 0.13, stripe);
+        part(verts, 0, by - tiltF, -0.34, 0.40, 0.36, 0.11, gold);
+        // Authentic Minecraft Bee corner eyes (vertical rectangles wrapping outer head edges!)
+        if (isAngry) {
+          // Dark socket border + intense glowing crimson-red eyes + furrowed angry brows
+          part(verts, 0.185, by + 0.02 + tiltF, 0.295, 0.11, 0.15, 0.06, darkLeg);
+          part(verts, -0.185, by + 0.02 + tiltF, 0.295, 0.11, 0.15, 0.06, darkLeg);
+          part(verts, 0.185, by + 0.015 + tiltF, 0.312, 0.085, 0.115, 0.04, tint([0.90, 0.05, 0.03]));
+          part(verts, -0.185, by + 0.015 + tiltF, 0.312, 0.085, 0.115, 0.04, tint([0.90, 0.05, 0.03]));
+          part(emVerts, 0.185, by + 0.015 + tiltF, 0.324, 0.065, 0.085, 0.025, [1.0, 0.08, 0.04]);
+          part(emVerts, -0.185, by + 0.015 + tiltF, 0.324, 0.065, 0.085, 0.025, [1.0, 0.08, 0.04]);
+          // Angry slanted brow ridges
+          part(verts, 0.155, by + 0.105 + tiltF, 0.316, 0.13, 0.04, 0.03, stripe);
+          part(verts, -0.155, by + 0.105 + tiltF, 0.316, 0.13, 0.04, 0.03, stripe);
+        } else {
+          // Dark vertical corner eyes with bright cyan-blue glint on upper-outer pixel
+          part(verts, 0.185, by + 0.02, 0.295, 0.10, 0.145, 0.06, darkPupil);
+          part(verts, -0.185, by + 0.02, 0.295, 0.10, 0.145, 0.06, darkPupil);
+          part(verts, 0.195, by + 0.055, 0.318, 0.065, 0.065, 0.03, tint([0.10, 0.84, 0.98]));
+          part(verts, -0.195, by + 0.055, 0.318, 0.065, 0.065, 0.03, tint([0.10, 0.84, 0.98]));
+        }
+        // Two crisp dark antennae mounted on TOP edge of forehead (projecting forward & slightly up)
+        part(verts, 0.11, by + 0.215 + tiltF, 0.34, 0.035, 0.035, 0.14, darkLeg);
+        part(verts, -0.11, by + 0.215 + tiltF, 0.34, 0.035, 0.035, 0.14, darkLeg);
+        part(verts, 0.11, by + 0.235 + tiltF, 0.41, 0.035, 0.045, 0.04, darkLeg);
+        part(verts, -0.11, by + 0.235 + tiltF, 0.41, 0.035, 0.045, 0.04, darkLeg);
+        // Rear stinger nub (disappears once bee has stung!)
+        if (!e.hasStung) {
+          part(verts, 0, by - 0.02 - tiltF, -0.43, 0.055, 0.055, 0.12, darkLeg);
+        }
+        // 6 small legs tucked underneath body
+        for (const lz of [0.10, -0.05, -0.20]) {
+          part(verts, 0.13, by - 0.235, lz, 0.045, 0.10, 0.045, darkLeg);
+          part(verts, -0.13, by - 0.235, lz, 0.045, 0.10, 0.045, darkLeg);
+        }
+        // Two fast-fluttering translucent-look pale wings with crisp slate trim on top!
+        const flap = Math.sin(e.wingPhase || time * 38) * 0.14;
+        part(verts, 0.35, by + 0.245 + flap, -0.02, 0.36, 0.024, 0.28, wingTrim, 0.12);
+        part(verts, -0.35, by + 0.245 + flap, -0.02, 0.36, 0.024, 0.28, wingTrim, -0.12);
+        part(verts, 0.35, by + 0.252 + flap, -0.02, 0.31, 0.026, 0.23, wingCol, 0.12);
+        part(verts, -0.35, by + 0.252 + flap, -0.02, 0.31, 0.026, 0.23, wingCol, -0.12);
       } else {
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;

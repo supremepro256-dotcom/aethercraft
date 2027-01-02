@@ -120,6 +120,27 @@ export function generateLootForStructure(seed, wx, wy, wz, type) {
     return slots;
   }
 
+  if (type === 'village_barrel') {
+    // Light themed starter supplies inside Village / Fisherman Barrels (3–6 stacks)
+    const pool = [
+      () => addItem(ITEM.RAW_FISH, 2 + ((rand() * 4) | 0)),
+      () => addItem(ITEM.STRING, 2 + ((rand() * 4) | 0)),
+      () => addItem(ITEM.COAL, 2 + ((rand() * 5) | 0)),
+      () => addItem(ITEM.STICK, 4 + ((rand() * 6) | 0)),
+      () => addItem(ITEM.BREAD, 1 + ((rand() * 3) | 0)),
+      () => addItem(B.OAK_PLANKS, 4 + ((rand() * 6) | 0)),
+      () => addItem(ITEM.COOKED_FISH, 1 + ((rand() * 2) | 0)),
+      () => addItem(B.TORCH, 3 + ((rand() * 5) | 0)),
+    ];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = (rand() * (i + 1)) | 0;
+      const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+    }
+    const n = 3 + ((rand() * 4) | 0); // 3..6 light stacks
+    for (let i = 0; i < n; i++) pool[i]();
+    return slots;
+  }
+
   // Profession-Specific Village House Chest Loot (all 13 professions + rich 8–13 stack Survival staples!)
   if (typeof type === 'string' && type.startsWith('village:')) {
     const prof = type.slice(8);
@@ -1791,6 +1812,7 @@ export class StructureManager {
       const idx = (wy * CHUNK_SIZE + (wz - minZ)) * CHUNK_SIZE + (wx - minX);
       chunkBlocks[idx] = id;
       if (chunkMeta) chunkMeta[idx] = meta & 255;
+      if (id === B.BARREL && onChestPlaced) onChestPlaced(wx, wy, wz, 'village_barrel');
     };
 
     // Deep auto-filled solid foundations downward (up to 28 blocks) so buildings NEVER float on hillsides!

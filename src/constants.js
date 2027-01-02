@@ -180,8 +180,10 @@ export const B = {
   BEE_NEST: 215,
   PINK_PETALS: 216,
   CHAIN: 217,
-  // New Overhaul Blocks (free Uint8Array slots: 171 and 218..255, strictly disjoint from ITEM 128..170)
+  // New Overhaul Blocks (free Uint8Array slots: 171..179 and 218..255, strictly disjoint from ITEM 128..170)
   CARPET_WHITE: 171,
+  OAK_SLAB: 172,
+  BEEHIVE: 173,
   ANVIL: 218,
   ANVIL_CHIPPED: 219,
   ANVIL_DAMAGED: 220,
@@ -381,6 +383,8 @@ export const ITEM = {
   GOLD_NUGGET: 380,
   DRIED_KELP: 381,
   BOAT_CHEST: 382,
+  HONEYCOMB: 383,
+  HONEY_BOTTLE: 384,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -630,9 +634,13 @@ export const TEX = {
   BED_BLANKET_NEUTRAL: 237,
   BED_PILLOW: 238,
   BED_OAK_WOOD: 239,
+  BEEHIVE_FRONT: 240,
+  BEEHIVE_SIDE: 241,
+  BEEHIVE_TOP: 242,
+  BARREL_TOP_OPEN: 243,
 };
 
-export const NUM_TEXTURES = 240;
+export const NUM_TEXTURES = 244;
 
 // Render types
 export const RENDER = {
@@ -925,12 +933,14 @@ const registerBlocks = [
   defBlock(B.SMITHING_TABLE, 'Smithing Table', { texTop: TEX.SMITHING_TOP, texBottom: TEX.DARK_OAK_PLANKS, texSide: TEX.SMITHING_SIDE, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.COMPOSTER, 'Composter', { texTop: TEX.COMPOSTER_TOP, texBottom: TEX.OAK_PLANKS, texSide: TEX.COMPOSTER_SIDE, hardness: 0.6, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.FLETCHING_TABLE, 'Fletching Table', { texTop: TEX.FLETCHING_TOP, texBottom: TEX.BIRCH_PLANKS, texSide: TEX.FLETCHING_SIDE, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
-  defBlock(B.BARREL, 'Barrel', { texTop: TEX.BARREL_TOP, texBottom: TEX.BARREL_TOP, texSide: TEX.BARREL_SIDE, hardness: 2.5, tool: 'axe', interactive: true, mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.BARREL, 'Barrel', { texTop: TEX.BARREL_TOP, texBottom: TEX.BARREL_TOP, texSide: TEX.BARREL_SIDE, hardness: 2.5, tool: 'axe', directional: true, interactive: true, mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.CARTOGRAPHY_TABLE, 'Cartography Table', { texTop: TEX.CARTOGRAPHY_TOP, texBottom: TEX.DARK_OAK_PLANKS, texSide: TEX.CARTOGRAPHY_SIDE, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.STONECUTTER, 'Stonecutter', { texTop: TEX.STONECUTTER_TOP, texBottom: TEX.SMOOTH_STONE, texSide: TEX.STONECUTTER_SIDE, hardness: 3.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'utility' }),
   defBlock(B.LOOM, 'Loom', { texTop: TEX.LOOM_TOP, texBottom: TEX.OAK_PLANKS, texSide: TEX.LOOM_SIDE, texFront: TEX.LOOM_FRONT, hardness: 2.5, tool: 'axe', directional: true, mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.DARK_OAK_LOG, 'Dark Oak Log', { texTop: TEX.DARK_OAK_LOG_TOP, texSide: TEX.DARK_OAK_LOG_SIDE, texBottom: TEX.DARK_OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
   defBlock(B.DARK_OAK_PLANKS, 'Dark Oak Planks', { tex: TEX.DARK_OAK_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.OAK_SLAB, 'Oak Slab', { tex: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.PAD, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.BEEHIVE, 'Beehive', { texTop: TEX.BEEHIVE_TOP, texBottom: TEX.BEEHIVE_TOP, texSide: TEX.BEEHIVE_SIDE, texFront: TEX.BEEHIVE_FRONT, hardness: 0.6, tool: 'axe', directional: true, mat: MAT.WOOD, category: 'utility' }),
 ];
 
 for (const b of registerBlocks) {
@@ -992,20 +1002,22 @@ defItem(ITEM.LAPIS, 'Lapis Lazuli', { icon: 'gem', color: '#2a5be0', accent: '#1
 defItem(ITEM.EMERALD, 'Emerald', { icon: 'diamond', color: '#39e66f', accent: '#128a3d' });
 defItem(ITEM.STRING, 'Cobweb String', { icon: 'string', color: '#e6ebf0', accent: '#aeb8c2' });
 defItem(ITEM.BONE, 'Bone', { icon: 'bone', color: '#f2efe6', accent: '#beb8a8' });
-defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 2.4, heal: 2, category: 'food' });
-defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 5, saturation: 6.0, heal: 3, category: 'food' });
-defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, saturation: 1.8, heal: 1, category: 'food' });
-defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, saturation: 12.8, heal: 6, category: 'food' });
+defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 1.5, heal: 2, category: 'food' });
+defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 5, saturation: 3.0, heal: 3, category: 'food' });
+defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, saturation: 1.5, heal: 1, category: 'food' });
+defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, saturation: 6.0, heal: 6, category: 'food' });
 defItem(ITEM.RAW_MUTTON, 'Raw Mutton', { icon: 'meat', color: '#e06b6b', accent: '#f8d0d0', food: 2, saturation: 1.2, heal: 1, category: 'food' });
-defItem(ITEM.COOKED_MUTTON, 'Cooked Mutton', { icon: 'meat', color: '#9c542d', accent: '#d68952', food: 6, saturation: 9.6, heal: 4, category: 'food' });
-defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 2, saturation: 1.2, heal: 1, category: 'food' });
-defItem(ITEM.RAW_FISH, 'Raw Cod', { icon: 'fish', color: '#58b7d9', accent: '#c7a47c', food: 2, saturation: 0.4, heal: 1, category: 'food' });
-defItem(ITEM.COOKED_FISH, 'Cooked Cod', { icon: 'fish', color: '#c4894d', accent: '#f2c98a', food: 5, saturation: 6.0, heal: 4, category: 'food' });
-defItem(ITEM.COOKIE, 'Cookie', { icon: 'cookie', color: '#c88c4b', accent: '#4e2c14', food: 2, saturation: 0.4, heal: 1, category: 'food' });
-defItem(ITEM.DRIED_KELP, 'Dried Kelp', { icon: 'kelp', color: '#2e4a2b', accent: '#507846', food: 1, saturation: 0.6, eatTime: 0.8, heal: 0, category: 'food' });
-defItem(ITEM.ROTTEN_FLESH, 'Rotten Flesh', { icon: 'rotten_flesh', color: '#6b5e36', accent: '#4b6b2f', food: 4, saturation: 0.8, heal: 0, category: 'food' });
-defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 9.6, alwaysEdible: true, heal: 4, category: 'food' });
-defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 9.6, alwaysEdible: true, heal: 8, category: 'food' });
+defItem(ITEM.COOKED_MUTTON, 'Cooked Mutton', { icon: 'meat', color: '#9c542d', accent: '#d68952', food: 6, saturation: 4.5, heal: 4, category: 'food' });
+defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 2, saturation: 1.0, heal: 1, category: 'food' });
+defItem(ITEM.RAW_FISH, 'Raw Cod', { icon: 'fish', color: '#58b7d9', accent: '#c7a47c', food: 2, saturation: 1.0, heal: 1, category: 'food' });
+defItem(ITEM.COOKED_FISH, 'Cooked Cod', { icon: 'fish', color: '#c4894d', accent: '#f2c98a', food: 5, saturation: 3.5, heal: 4, category: 'food' });
+defItem(ITEM.COOKIE, 'Cookie', { icon: 'cookie', color: '#c88c4b', accent: '#4e2c14', food: 2, saturation: 1.0, heal: 1, category: 'food' });
+defItem(ITEM.DRIED_KELP, 'Dried Kelp', { icon: 'kelp', color: '#2e4a2b', accent: '#507846', food: 1, saturation: 0.8, eatTime: 0.8, heal: 0, category: 'food' });
+defItem(ITEM.ROTTEN_FLESH, 'Rotten Flesh', { icon: 'rotten_flesh', color: '#6b5e36', accent: '#4b6b2f', food: 4, saturation: 0.5, heal: 0, category: 'food' });
+defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 6.0, alwaysEdible: true, heal: 4, category: 'food' });
+defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 6.0, alwaysEdible: true, heal: 8, category: 'food' });
+defItem(ITEM.HONEYCOMB, 'Honeycomb', { icon: 'honeycomb', color: '#f5b82e', accent: '#c97a12', category: 'materials' });
+defItem(ITEM.HONEY_BOTTLE, 'Honey Bottle', { icon: 'honey_bottle', special: 'honey_bottle', stackSize: 16, color: '#f5a623', accent: '#ffd966', food: 6, saturation: 2.0, alwaysEdible: true, heal: 2, category: 'food' });
 defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
 defItem(ITEM.SLIMEBALL, 'Slimeball', { icon: 'slimeball', color: '#6be05a', accent: '#3da330' });
 defItem(ITEM.CLAY_BALL, 'Clay Ball', { icon: 'clay_ball', color: '#9ca8ba', accent: '#6d788a' });
@@ -1019,14 +1031,14 @@ defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special
 
 // Village Crops, Foods & Crafting Materials
 defItem(ITEM.WHEAT, 'Golden Wheat', { icon: 'wheat', color: '#ebd064', accent: '#a88428', plantBlock: B.CROP_WHEAT, category: 'food' });
-defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 3.6, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
-defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 1, saturation: 0.6, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
-defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 5, saturation: 6.0, heal: 4, category: 'food' });
-defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 1, saturation: 1.2, heal: 1, plantBlock: B.CROP_BEETROOT, category: 'food' });
-defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, saturation: 1.2, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
-defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 7, saturation: 8.4, heal: 5, category: 'food' });
-defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 6, saturation: 7.2, heal: 5, category: 'food' });
-defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 14.4, heal: 5, category: 'alchemy' });
+defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 1.8, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
+defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 1, saturation: 0.8, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
+defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 5, saturation: 3.5, heal: 4, category: 'food' });
+defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 1, saturation: 1.0, heal: 1, plantBlock: B.CROP_BEETROOT, category: 'food' });
+defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, saturation: 1.0, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
+defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 7, saturation: 4.5, heal: 5, category: 'food' });
+defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 6, saturation: 4.0, heal: 5, category: 'food' });
+defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 6.0, heal: 5, category: 'alchemy' });
 defItem(ITEM.SUGAR, 'Cane Sugar', { icon: 'powder', color: '#f5f7fa', accent: '#c8d2de', category: 'alchemy' });
 defItem(ITEM.LEATHER, 'Cured Leather', { icon: 'leather', color: '#a86438', accent: '#6e3d1e', category: 'materials' });
 
@@ -2247,10 +2259,11 @@ export function isFuel(id) {
   if (isLogBlock(id) || isPlankBlock(id) || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE ||
       id === B.BOOKSHELF || id === B.OAK_FENCE || id === B.TRAPDOOR || id === B.CHEST ||
       id === B.BARREL || id === B.LECTERN || id === B.COMPOSTER || id === B.FLETCHING_TABLE ||
-      id === B.CARTOGRAPHY_TABLE || id === B.LOOM || id === B.SMITHING_TABLE ||
+      id === B.CARTOGRAPHY_TABLE || id === B.LOOM || id === B.SMITHING_TABLE || id === B.BEEHIVE ||
       id === ITEM.BOW || id === ITEM.CROSSBOW || id === ITEM.FISHING_ROD) return 1.5;
   if (id === ITEM.WOOD_PICKAXE || id === ITEM.WOOD_AXE || id === ITEM.WOOD_SHOVEL ||
       id === ITEM.WOOD_SWORD || id === ITEM.WOOD_HOE) return 1.0;
+  if (id === B.OAK_SLAB) return 0.75;
   if (id === ITEM.STICK || id === B.SAPLING || id === B.CHERRY_SAPLING || id === B.DEAD_BUSH) return 0.5;
   if (id === B.BAMBOO) return 0.25;
   return 0;

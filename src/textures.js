@@ -2946,20 +2946,49 @@ function makeTile(layerId) {
       break;
     }
     case TEX.BARREL_TOP:
+    case TEX.BARREL_TOP_OPEN:
     case TEX.BARREL_SIDE: {
-      const isTop = layerId === TEX.BARREL_TOP;
+      const isTop = layerId === TEX.BARREL_TOP || layerId === TEX.BARREL_TOP_OPEN;
+      const isOpen = layerId === TEX.BARREL_TOP_OPEN;
       for (let gy = 0; gy < 16; gy++) {
         for (let gx = 0; gx < 16; gx++) {
           const n = thash(gx, gy, 2591 + layerId);
           const hoop = !isTop && (gy === 3 || gy === 12);
-          const lidHole = isTop && gx >= 4 && gx <= 5 && gy >= 4 && gy <= 5;
+          const lidHole = !isOpen && isTop && gx >= 4 && gx <= 5 && gy >= 4 && gy <= 5;
+          const openInterior = isOpen && gx >= 2 && gx <= 13 && gy >= 2 && gy <= 13;
           if (hoop) {
             set16(gx, gy, 74 + n * 12, 78 + n * 12, 86 + n * 12, 255, 0.82, 0.44, 0.72, 0, 0.9);
+          } else if (openInterior) {
+            const depthShade = (gx === 2 || gx === 13 || gy === 2 || gy === 13) ? 0.75 : 0.48;
+            set16(gx, gy, (62 + n * 10) * depthShade, (42 + n * 8) * depthShade, (24 + n * 5) * depthShade, 255, 0.2, 0.95, 0.02, 0, 0.55);
           } else if (lidHole) {
             set16(gx, gy, 42, 32, 22, 255, 0.25, 0.92, 0.04, 0, 0.6);
           } else {
             const stave = (isTop ? (gy % 4 === 0) : (gx % 3 === 0)) ? 0.84 : 1.0;
             set16(gx, gy, (134 + n * 22) * stave, (94 + n * 16) * stave, (54 + n * 10) * stave, 255, 0.66, 0.84, 0.05, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BEEHIVE_FRONT:
+    case TEX.BEEHIVE_SIDE:
+    case TEX.BEEHIVE_TOP: {
+      const isFront = layerId === TEX.BEEHIVE_FRONT;
+      const isTop = layerId === TEX.BEEHIVE_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2683 + layerId);
+          const groove = !isTop && (gy === 0 || gy === 5 || gy === 10 || gy === 15);
+          const slit = isFront && ((gy === 3 || gy === 8 || gy === 13) && gx >= 2 && gx <= 13);
+          const honeyDrip = isFront && (gy === 9 && (gx === 4 || gx === 10 || gx === 11));
+          if (honeyDrip) {
+            set16(gx, gy, 242, 178, 36, 255, 0.78, 0.36, 0.05, 0, 0.95);
+          } else if (slit) {
+            set16(gx, gy, 34 + n * 8, 24 + n * 6, 14 + n * 4, 255, 0.18, 0.94, 0.02, 0, 0.55);
+          } else {
+            const band = groove ? 0.74 : ((isTop && gy % 4 === 0) ? 0.86 : 1.0);
+            set16(gx, gy, (186 + n * 20) * band, (148 + n * 16) * band, (88 + n * 12) * band, 255, 0.70, 0.82, 0.04, 0, 0.95);
           }
         }
       }
@@ -4546,6 +4575,36 @@ export class TextureAtlas {
           ctx.moveTo(33, 23); ctx.lineTo(19, 11);
           ctx.stroke();
         }
+        break;
+      }
+      case 'honeycomb': {
+        ctx.fillStyle = '#c97a12';
+        ctx.fillRect(10, 12, 28, 24);
+        ctx.fillStyle = '#f5b82e';
+        ctx.fillRect(12, 10, 24, 28);
+        ctx.fillStyle = '#ffd966';
+        for (const [hx, hy] of [[15, 14], [24, 14], [19, 21], [28, 21], [15, 28], [24, 28]]) {
+          ctx.fillRect(hx, hy, 6, 5);
+        }
+        ctx.fillStyle = '#a85f0a';
+        for (const [hx, hy] of [[17, 16], [26, 16], [21, 23], [17, 30], [26, 30]]) {
+          ctx.fillRect(hx, hy, 2, 2);
+        }
+        break;
+      }
+      case 'honey_bottle': {
+        ctx.fillStyle = '#b9d9eb';
+        ctx.fillRect(19, 7, 10, 6);
+        ctx.fillStyle = '#8b5a2b';
+        ctx.fillRect(20, 5, 8, 4);
+        ctx.fillStyle = '#c8e6f5';
+        ctx.fillRect(13, 13, 22, 26);
+        ctx.fillStyle = '#e89014';
+        ctx.fillRect(15, 17, 18, 20);
+        ctx.fillStyle = '#ffd452';
+        ctx.fillRect(16, 18, 16, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(16, 20, 3, 12);
         break;
       }
       default: {

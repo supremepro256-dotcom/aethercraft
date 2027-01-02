@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="AETHERCRAFT" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b0e13" />
-  <meta name="aethercraft-build" content="2b3b385b" />
+  <meta name="aethercraft-build" content="af5759e8" />
   <title>AETHERCRAFT</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -2638,7 +2638,7 @@ html, body {
   <script>
 (() => {
 'use strict';
-window.__AETHERCRAFT_BUILD__ = '2b3b385b';
+window.__AETHERCRAFT_BUILD__ = 'af5759e8';
 
 // ---------------- constants.js ----------------
 // ============================================================================
@@ -2822,8 +2822,10 @@ const B = {
   BEE_NEST: 215,
   PINK_PETALS: 216,
   CHAIN: 217,
-  // New Overhaul Blocks (free Uint8Array slots: 171 and 218..255, strictly disjoint from ITEM 128..170)
+  // New Overhaul Blocks (free Uint8Array slots: 171..179 and 218..255, strictly disjoint from ITEM 128..170)
   CARPET_WHITE: 171,
+  OAK_SLAB: 172,
+  BEEHIVE: 173,
   ANVIL: 218,
   ANVIL_CHIPPED: 219,
   ANVIL_DAMAGED: 220,
@@ -3022,6 +3024,8 @@ const ITEM = {
   GOLD_NUGGET: 380,
   DRIED_KELP: 381,
   BOAT_CHEST: 382,
+  HONEYCOMB: 383,
+  HONEY_BOTTLE: 384,
 };
 
 // Texture Layer IDs in TEXTURE_2D_ARRAY
@@ -3271,8 +3275,12 @@ const TEX = {
   BED_BLANKET_NEUTRAL: 237,
   BED_PILLOW: 238,
   BED_OAK_WOOD: 239,
+  BEEHIVE_FRONT: 240,
+  BEEHIVE_SIDE: 241,
+  BEEHIVE_TOP: 242,
+  BARREL_TOP_OPEN: 243,
 };
-const NUM_TEXTURES = 240;
+const NUM_TEXTURES = 244;
 
 // Render types
 const RENDER = {
@@ -3564,12 +3572,14 @@ const registerBlocks = [
   defBlock(B.SMITHING_TABLE, 'Smithing Table', { texTop: TEX.SMITHING_TOP, texBottom: TEX.DARK_OAK_PLANKS, texSide: TEX.SMITHING_SIDE, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.COMPOSTER, 'Composter', { texTop: TEX.COMPOSTER_TOP, texBottom: TEX.OAK_PLANKS, texSide: TEX.COMPOSTER_SIDE, hardness: 0.6, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.FLETCHING_TABLE, 'Fletching Table', { texTop: TEX.FLETCHING_TOP, texBottom: TEX.BIRCH_PLANKS, texSide: TEX.FLETCHING_SIDE, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
-  defBlock(B.BARREL, 'Barrel', { texTop: TEX.BARREL_TOP, texBottom: TEX.BARREL_TOP, texSide: TEX.BARREL_SIDE, hardness: 2.5, tool: 'axe', interactive: true, mat: MAT.WOOD, category: 'utility' }),
+  defBlock(B.BARREL, 'Barrel', { texTop: TEX.BARREL_TOP, texBottom: TEX.BARREL_TOP, texSide: TEX.BARREL_SIDE, hardness: 2.5, tool: 'axe', directional: true, interactive: true, mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.CARTOGRAPHY_TABLE, 'Cartography Table', { texTop: TEX.CARTOGRAPHY_TOP, texBottom: TEX.DARK_OAK_PLANKS, texSide: TEX.CARTOGRAPHY_SIDE, hardness: 2.5, tool: 'axe', mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.STONECUTTER, 'Stonecutter', { texTop: TEX.STONECUTTER_TOP, texBottom: TEX.SMOOTH_STONE, texSide: TEX.STONECUTTER_SIDE, hardness: 3.5, tool: 'pickaxe', minTier: 1, mat: MAT.STONE, category: 'utility' }),
   defBlock(B.LOOM, 'Loom', { texTop: TEX.LOOM_TOP, texBottom: TEX.OAK_PLANKS, texSide: TEX.LOOM_SIDE, texFront: TEX.LOOM_FRONT, hardness: 2.5, tool: 'axe', directional: true, mat: MAT.WOOD, category: 'utility' }),
   defBlock(B.DARK_OAK_LOG, 'Dark Oak Log', { texTop: TEX.DARK_OAK_LOG_TOP, texSide: TEX.DARK_OAK_LOG_SIDE, texBottom: TEX.DARK_OAK_LOG_TOP, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'nature' }),
   defBlock(B.DARK_OAK_PLANKS, 'Dark Oak Planks', { tex: TEX.DARK_OAK_PLANKS, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.OAK_SLAB, 'Oak Slab', { tex: TEX.OAK_PLANKS, solid: true, opaque: false, render: RENDER.PAD, hardness: 2.0, tool: 'axe', mat: MAT.WOOD, category: 'blocks' }),
+  defBlock(B.BEEHIVE, 'Beehive', { texTop: TEX.BEEHIVE_TOP, texBottom: TEX.BEEHIVE_TOP, texSide: TEX.BEEHIVE_SIDE, texFront: TEX.BEEHIVE_FRONT, hardness: 0.6, tool: 'axe', directional: true, mat: MAT.WOOD, category: 'utility' }),
 ];
 
 for (const b of registerBlocks) {
@@ -3631,20 +3641,22 @@ defItem(ITEM.LAPIS, 'Lapis Lazuli', { icon: 'gem', color: '#2a5be0', accent: '#1
 defItem(ITEM.EMERALD, 'Emerald', { icon: 'diamond', color: '#39e66f', accent: '#128a3d' });
 defItem(ITEM.STRING, 'Cobweb String', { icon: 'string', color: '#e6ebf0', accent: '#aeb8c2' });
 defItem(ITEM.BONE, 'Bone', { icon: 'bone', color: '#f2efe6', accent: '#beb8a8' });
-defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 2.4, heal: 2, category: 'food' });
-defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 5, saturation: 6.0, heal: 3, category: 'food' });
-defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, saturation: 1.8, heal: 1, category: 'food' });
-defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, saturation: 12.8, heal: 6, category: 'food' });
+defItem(ITEM.APPLE, 'Apple', { icon: 'apple', color: '#df3f3a', accent: '#56a83a', food: 4, saturation: 1.5, heal: 2, category: 'food' });
+defItem(ITEM.BREAD, 'Bread', { icon: 'bread', color: '#d99a4e', accent: '#996024', food: 5, saturation: 3.0, heal: 3, category: 'food' });
+defItem(ITEM.RAW_MEAT, 'Raw Beef', { icon: 'meat', color: '#d45252', accent: '#f5b8b8', food: 3, saturation: 1.5, heal: 1, category: 'food' });
+defItem(ITEM.STEAK, 'Cooked Steak', { icon: 'meat', color: '#8f4722', accent: '#c97642', food: 8, saturation: 6.0, heal: 6, category: 'food' });
 defItem(ITEM.RAW_MUTTON, 'Raw Mutton', { icon: 'meat', color: '#e06b6b', accent: '#f8d0d0', food: 2, saturation: 1.2, heal: 1, category: 'food' });
-defItem(ITEM.COOKED_MUTTON, 'Cooked Mutton', { icon: 'meat', color: '#9c542d', accent: '#d68952', food: 6, saturation: 9.6, heal: 4, category: 'food' });
-defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 2, saturation: 1.2, heal: 1, category: 'food' });
-defItem(ITEM.RAW_FISH, 'Raw Cod', { icon: 'fish', color: '#58b7d9', accent: '#c7a47c', food: 2, saturation: 0.4, heal: 1, category: 'food' });
-defItem(ITEM.COOKED_FISH, 'Cooked Cod', { icon: 'fish', color: '#c4894d', accent: '#f2c98a', food: 5, saturation: 6.0, heal: 4, category: 'food' });
-defItem(ITEM.COOKIE, 'Cookie', { icon: 'cookie', color: '#c88c4b', accent: '#4e2c14', food: 2, saturation: 0.4, heal: 1, category: 'food' });
-defItem(ITEM.DRIED_KELP, 'Dried Kelp', { icon: 'kelp', color: '#2e4a2b', accent: '#507846', food: 1, saturation: 0.6, eatTime: 0.8, heal: 0, category: 'food' });
-defItem(ITEM.ROTTEN_FLESH, 'Rotten Flesh', { icon: 'rotten_flesh', color: '#6b5e36', accent: '#4b6b2f', food: 4, saturation: 0.8, heal: 0, category: 'food' });
-defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 9.6, alwaysEdible: true, heal: 4, category: 'food' });
-defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 9.6, alwaysEdible: true, heal: 8, category: 'food' });
+defItem(ITEM.COOKED_MUTTON, 'Cooked Mutton', { icon: 'meat', color: '#9c542d', accent: '#d68952', food: 6, saturation: 4.5, heal: 4, category: 'food' });
+defItem(ITEM.MELON_SLICE, 'Melon Slice', { icon: 'melon', color: '#eb4b55', accent: '#4ba843', food: 2, saturation: 1.0, heal: 1, category: 'food' });
+defItem(ITEM.RAW_FISH, 'Raw Cod', { icon: 'fish', color: '#58b7d9', accent: '#c7a47c', food: 2, saturation: 1.0, heal: 1, category: 'food' });
+defItem(ITEM.COOKED_FISH, 'Cooked Cod', { icon: 'fish', color: '#c4894d', accent: '#f2c98a', food: 5, saturation: 3.5, heal: 4, category: 'food' });
+defItem(ITEM.COOKIE, 'Cookie', { icon: 'cookie', color: '#c88c4b', accent: '#4e2c14', food: 2, saturation: 1.0, heal: 1, category: 'food' });
+defItem(ITEM.DRIED_KELP, 'Dried Kelp', { icon: 'kelp', color: '#2e4a2b', accent: '#507846', food: 1, saturation: 0.8, eatTime: 0.8, heal: 0, category: 'food' });
+defItem(ITEM.ROTTEN_FLESH, 'Rotten Flesh', { icon: 'rotten_flesh', color: '#6b5e36', accent: '#4b6b2f', food: 4, saturation: 0.5, heal: 0, category: 'food' });
+defItem(ITEM.GOLDEN_APPLE, 'Golden Apple', { icon: 'golden_apple', color: '#ffd942', accent: '#f59e0b', food: 4, saturation: 6.0, alwaysEdible: true, heal: 4, category: 'food' });
+defItem(ITEM.ENCHANTED_GOLDEN_APPLE, 'Enchanted Golden Apple', { icon: 'enchanted_golden_apple', color: '#ffe566', accent: '#c084fc', food: 4, saturation: 6.0, alwaysEdible: true, heal: 8, category: 'food' });
+defItem(ITEM.HONEYCOMB, 'Honeycomb', { icon: 'honeycomb', color: '#f5b82e', accent: '#c97a12', category: 'materials' });
+defItem(ITEM.HONEY_BOTTLE, 'Honey Bottle', { icon: 'honey_bottle', special: 'honey_bottle', stackSize: 16, color: '#f5a623', accent: '#ffd966', food: 6, saturation: 2.0, alwaysEdible: true, heal: 2, category: 'food' });
 defItem(ITEM.GUNPOWDER, 'Gunpowder', { icon: 'powder', color: '#6b7078', accent: '#3d4147' });
 defItem(ITEM.SLIMEBALL, 'Slimeball', { icon: 'slimeball', color: '#6be05a', accent: '#3da330' });
 defItem(ITEM.CLAY_BALL, 'Clay Ball', { icon: 'clay_ball', color: '#9ca8ba', accent: '#6d788a' });
@@ -3658,14 +3670,14 @@ defItem(ITEM.EXCAVATOR_CHARGE, 'Quarry Mining Charge', { icon: 'charge', special
 
 // Village Crops, Foods & Crafting Materials
 defItem(ITEM.WHEAT, 'Golden Wheat', { icon: 'wheat', color: '#ebd064', accent: '#a88428', plantBlock: B.CROP_WHEAT, category: 'food' });
-defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 3.6, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
-defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 1, saturation: 0.6, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
-defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 5, saturation: 6.0, heal: 4, category: 'food' });
-defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 1, saturation: 1.2, heal: 1, plantBlock: B.CROP_BEETROOT, category: 'food' });
-defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, saturation: 1.2, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
-defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 7, saturation: 8.4, heal: 5, category: 'food' });
-defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 6, saturation: 7.2, heal: 5, category: 'food' });
-defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 14.4, heal: 5, category: 'alchemy' });
+defItem(ITEM.CARROT, 'Carrot', { icon: 'carrot', color: '#f57c24', accent: '#46a83a', food: 3, saturation: 1.8, heal: 2, plantBlock: B.CROP_CARROT, category: 'food' });
+defItem(ITEM.POTATO, 'Potato', { icon: 'potato', color: '#d9b468', accent: '#8c6932', food: 1, saturation: 0.8, heal: 1, plantBlock: B.CROP_POTATO, category: 'food' });
+defItem(ITEM.BAKED_POTATO, 'Baked Potato', { icon: 'potato', color: '#c48636', accent: '#f5d98a', food: 5, saturation: 3.5, heal: 4, category: 'food' });
+defItem(ITEM.BEETROOT, 'Beetroot', { icon: 'beetroot', color: '#b82542', accent: '#4c9e38', food: 1, saturation: 1.0, heal: 1, plantBlock: B.CROP_BEETROOT, category: 'food' });
+defItem(ITEM.RICE, 'Harvest Rice', { icon: 'rice', color: '#f5f2e6', accent: '#8cb852', food: 2, saturation: 1.0, heal: 1, plantBlock: B.CROP_RICE, category: 'food' });
+defItem(ITEM.RICE_BOWL, 'Steamed Rice Bowl', { icon: 'bowl', color: '#f7f5ee', accent: '#945b2c', food: 7, saturation: 4.5, heal: 5, category: 'food' });
+defItem(ITEM.BEETROOT_SOUP, 'Beetroot Stew', { icon: 'bowl', color: '#c92e4b', accent: '#8a5228', food: 6, saturation: 4.0, heal: 5, category: 'food' });
+defItem(ITEM.GOLDEN_CARROT, 'Golden Carrot', { icon: 'carrot', color: '#ffd942', accent: '#c98817', food: 6, saturation: 6.0, heal: 5, category: 'alchemy' });
 defItem(ITEM.SUGAR, 'Cane Sugar', { icon: 'powder', color: '#f5f7fa', accent: '#c8d2de', category: 'alchemy' });
 defItem(ITEM.LEATHER, 'Cured Leather', { icon: 'leather', color: '#a86438', accent: '#6e3d1e', category: 'materials' });
 
@@ -4846,10 +4858,11 @@ function isFuel(id) {
   if (isLogBlock(id) || isPlankBlock(id) || id === B.OAK_STAIRS || id === B.CRAFTING_TABLE ||
       id === B.BOOKSHELF || id === B.OAK_FENCE || id === B.TRAPDOOR || id === B.CHEST ||
       id === B.BARREL || id === B.LECTERN || id === B.COMPOSTER || id === B.FLETCHING_TABLE ||
-      id === B.CARTOGRAPHY_TABLE || id === B.LOOM || id === B.SMITHING_TABLE ||
+      id === B.CARTOGRAPHY_TABLE || id === B.LOOM || id === B.SMITHING_TABLE || id === B.BEEHIVE ||
       id === ITEM.BOW || id === ITEM.CROSSBOW || id === ITEM.FISHING_ROD) return 1.5;
   if (id === ITEM.WOOD_PICKAXE || id === ITEM.WOOD_AXE || id === ITEM.WOOD_SHOVEL ||
       id === ITEM.WOOD_SWORD || id === ITEM.WOOD_HOE) return 1.0;
+  if (id === B.OAK_SLAB) return 0.75;
   if (id === ITEM.STICK || id === B.SAPLING || id === B.CHERRY_SAPLING || id === B.DEAD_BUSH) return 0.5;
   if (id === B.BAMBOO) return 0.25;
   return 0;
@@ -8680,20 +8693,49 @@ function makeTile(layerId) {
       break;
     }
     case TEX.BARREL_TOP:
+    case TEX.BARREL_TOP_OPEN:
     case TEX.BARREL_SIDE: {
-      const isTop = layerId === TEX.BARREL_TOP;
+      const isTop = layerId === TEX.BARREL_TOP || layerId === TEX.BARREL_TOP_OPEN;
+      const isOpen = layerId === TEX.BARREL_TOP_OPEN;
       for (let gy = 0; gy < 16; gy++) {
         for (let gx = 0; gx < 16; gx++) {
           const n = thash(gx, gy, 2591 + layerId);
           const hoop = !isTop && (gy === 3 || gy === 12);
-          const lidHole = isTop && gx >= 4 && gx <= 5 && gy >= 4 && gy <= 5;
+          const lidHole = !isOpen && isTop && gx >= 4 && gx <= 5 && gy >= 4 && gy <= 5;
+          const openInterior = isOpen && gx >= 2 && gx <= 13 && gy >= 2 && gy <= 13;
           if (hoop) {
             set16(gx, gy, 74 + n * 12, 78 + n * 12, 86 + n * 12, 255, 0.82, 0.44, 0.72, 0, 0.9);
+          } else if (openInterior) {
+            const depthShade = (gx === 2 || gx === 13 || gy === 2 || gy === 13) ? 0.75 : 0.48;
+            set16(gx, gy, (62 + n * 10) * depthShade, (42 + n * 8) * depthShade, (24 + n * 5) * depthShade, 255, 0.2, 0.95, 0.02, 0, 0.55);
           } else if (lidHole) {
             set16(gx, gy, 42, 32, 22, 255, 0.25, 0.92, 0.04, 0, 0.6);
           } else {
             const stave = (isTop ? (gy % 4 === 0) : (gx % 3 === 0)) ? 0.84 : 1.0;
             set16(gx, gy, (134 + n * 22) * stave, (94 + n * 16) * stave, (54 + n * 10) * stave, 255, 0.66, 0.84, 0.05, 0, 0.94);
+          }
+        }
+      }
+      break;
+    }
+    case TEX.BEEHIVE_FRONT:
+    case TEX.BEEHIVE_SIDE:
+    case TEX.BEEHIVE_TOP: {
+      const isFront = layerId === TEX.BEEHIVE_FRONT;
+      const isTop = layerId === TEX.BEEHIVE_TOP;
+      for (let gy = 0; gy < 16; gy++) {
+        for (let gx = 0; gx < 16; gx++) {
+          const n = thash(gx, gy, 2683 + layerId);
+          const groove = !isTop && (gy === 0 || gy === 5 || gy === 10 || gy === 15);
+          const slit = isFront && ((gy === 3 || gy === 8 || gy === 13) && gx >= 2 && gx <= 13);
+          const honeyDrip = isFront && (gy === 9 && (gx === 4 || gx === 10 || gx === 11));
+          if (honeyDrip) {
+            set16(gx, gy, 242, 178, 36, 255, 0.78, 0.36, 0.05, 0, 0.95);
+          } else if (slit) {
+            set16(gx, gy, 34 + n * 8, 24 + n * 6, 14 + n * 4, 255, 0.18, 0.94, 0.02, 0, 0.55);
+          } else {
+            const band = groove ? 0.74 : ((isTop && gy % 4 === 0) ? 0.86 : 1.0);
+            set16(gx, gy, (186 + n * 20) * band, (148 + n * 16) * band, (88 + n * 12) * band, 255, 0.70, 0.82, 0.04, 0, 0.95);
           }
         }
       }
@@ -10281,6 +10323,36 @@ class TextureAtlas {
         }
         break;
       }
+      case 'honeycomb': {
+        ctx.fillStyle = '#c97a12';
+        ctx.fillRect(10, 12, 28, 24);
+        ctx.fillStyle = '#f5b82e';
+        ctx.fillRect(12, 10, 24, 28);
+        ctx.fillStyle = '#ffd966';
+        for (const [hx, hy] of [[15, 14], [24, 14], [19, 21], [28, 21], [15, 28], [24, 28]]) {
+          ctx.fillRect(hx, hy, 6, 5);
+        }
+        ctx.fillStyle = '#a85f0a';
+        for (const [hx, hy] of [[17, 16], [26, 16], [21, 23], [17, 30], [26, 30]]) {
+          ctx.fillRect(hx, hy, 2, 2);
+        }
+        break;
+      }
+      case 'honey_bottle': {
+        ctx.fillStyle = '#b9d9eb';
+        ctx.fillRect(19, 7, 10, 6);
+        ctx.fillStyle = '#8b5a2b';
+        ctx.fillRect(20, 5, 8, 4);
+        ctx.fillStyle = '#c8e6f5';
+        ctx.fillRect(13, 13, 22, 26);
+        ctx.fillStyle = '#e89014';
+        ctx.fillRect(15, 17, 18, 20);
+        ctx.fillStyle = '#ffd452';
+        ctx.fillRect(16, 18, 16, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(16, 20, 3, 12);
+        break;
+      }
       default: {
         ctx.fillStyle = it.accent;
         ctx.beginPath(); ctx.arc(24, 24, 12, 0, Math.PI * 2); ctx.fill();
@@ -10898,6 +10970,27 @@ function generateLootForStructure(seed, wx, wy, wz, type) {
     addItem(B.TORCH, 8 + ((rand() * 8) | 0));
     addItem(ITEM.BREAD, 2 + ((rand() * 3) | 0));
     if (rand() > 0.55) addItem(ITEM.DIAMOND, 1 + ((rand() * 2) | 0));
+    return slots;
+  }
+
+  if (type === 'village_barrel') {
+    // Light themed starter supplies inside Village / Fisherman Barrels (3–6 stacks)
+    const pool = [
+      () => addItem(ITEM.RAW_FISH, 2 + ((rand() * 4) | 0)),
+      () => addItem(ITEM.STRING, 2 + ((rand() * 4) | 0)),
+      () => addItem(ITEM.COAL, 2 + ((rand() * 5) | 0)),
+      () => addItem(ITEM.STICK, 4 + ((rand() * 6) | 0)),
+      () => addItem(ITEM.BREAD, 1 + ((rand() * 3) | 0)),
+      () => addItem(B.OAK_PLANKS, 4 + ((rand() * 6) | 0)),
+      () => addItem(ITEM.COOKED_FISH, 1 + ((rand() * 2) | 0)),
+      () => addItem(B.TORCH, 3 + ((rand() * 5) | 0)),
+    ];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = (rand() * (i + 1)) | 0;
+      const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+    }
+    const n = 3 + ((rand() * 4) | 0); // 3..6 light stacks
+    for (let i = 0; i < n; i++) pool[i]();
     return slots;
   }
 
@@ -12571,6 +12664,7 @@ class StructureManager {
       const idx = (wy * CHUNK_SIZE + (wz - minZ)) * CHUNK_SIZE + (wx - minX);
       chunkBlocks[idx] = id;
       if (chunkMeta) chunkMeta[idx] = meta & 255;
+      if (id === B.BARREL && onChestPlaced) onChestPlaced(wx, wy, wz, 'village_barrel');
     };
 
     // Deep auto-filled solid foundations downward (up to 28 blocks) so buildings NEVER float on hillsides!
@@ -15209,9 +15303,10 @@ class World {
       else this.metaMods.delete(posKey);
     }
 
-    if (id === B.CHEST && !this.chests.has(posKey)) {
+    const isContainer = (b) => b === B.CHEST || b === B.BARREL;
+    if (isContainer(id) && !this.chests.has(posKey)) {
       this.chests.set(posKey, new Array(27).fill(null));
-    } else if (old === B.CHEST && id !== B.CHEST) {
+    } else if (isContainer(old) && !isContainer(id)) {
       this.chests.delete(posKey);
     }
     if (isSmeltingStationBlock(id)) {
@@ -18017,10 +18112,14 @@ class World {
           }
 
           if (def.render === RENDER.PAD) {
-            // Flat pad: Lily Pad floats slightly above water; Pressure Plates depress when active; Carpets & Pink Petals sit cleanly on floor!
+            // Flat pad: Oak Slab = solid 0.5-block half-slab; Lily Pad floats on water; Pressure Plates depress; Carpets sit on floor!
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
+            if (id === B.OAK_SLAB) {
+              pushBox(opaque, wx, y, wz, wx + 1, y + 0.5, wz + 1, def.texTop, sky, blk, 0, white);
+              continue;
+            }
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
             const isPlate = id === B.PRESSURE_PLATE || id === B.WOODEN_PRESSURE_PLATE;
@@ -18278,7 +18377,7 @@ class World {
             let layer = def.texSide;
             let vertTintArr = null;
             if (F.faceKey === 'top') {
-              layer = def.texTop;
+              layer = (id === B.BARREL && (ch.meta[bIdx(lx, y, lz)] & 4)) ? TEX.BARREL_TOP_OPEN : def.texTop;
               if (def.tintGrass) vertTintArr = vGrass;
             } else if (F.faceKey === 'bottom') {
               layer = def.texBottom;
@@ -19654,7 +19753,7 @@ function getViewmodelSpec(itemId) {
   }
   return {
     category: 'FLAT_ITEM',
-    meshType: (def.special === 'xp_bottle' || def.potionEffect) ? 'potion'
+    meshType: (def.special === 'xp_bottle' || def.special === 'honey_bottle' || def.potionEffect) ? 'potion'
       : (itemId === ITEM.ENCHANTED_BOOK ? 'book' : 'flat'),
     scale: [1, 1, 1],
     offset: [0.56, -0.44, -0.98],
@@ -20612,9 +20711,21 @@ class Renderer {
       guardian:        { name: 'Guardian',           hp: 30, hostile: true,  radius: 0.58, height: 0.95, color: [0.34, 0.62, 0.56] },
       elder_guardian:  { name: 'Elder Guardian',     hp: 80, hostile: true,  radius: 1.15, height: 1.95, color: [0.84, 0.82, 0.78] },
       boat:            { name: extra.hasChest ? 'Boat with Chest' : 'Wooden Boat', hp: 12, hostile: false, radius: 0.76, height: 0.62, color: [0.64, 0.44, 0.24] },
+      bee:             { name: 'Bee', hp: 10, hostile: Boolean(extra.angry), radius: 0.36, height: 0.56, color: [0.96, 0.78, 0.18] },
     };
     const sp = specs[kind] || specs.sheep;
     const initYaw = extra.yaw ?? (Math.random() * Math.PI * 2);
+    const beeDefaults = kind === 'bee' ? {
+      angry: Boolean(extra.angry),
+      angryTimer: extra.angry ? (extra.angryTimer ?? 45.0) : 0,
+      hasStung: false,
+      stungDeathTimer: 0,
+      wingPhase: Math.random() * 6.28,
+      buzzTimer: 0.4 + Math.random() * 2.2,
+      pollenTimer: 1.0 + Math.random() * 3.0,
+      homeX: extra.homeX ?? x,
+      homeZ: extra.homeZ ?? z,
+    } : {};
     const boatDefaults = kind === 'boat' ? {
       hasChest: Boolean(extra.hasChest),
       chestKey: extra.chestKey || null,
@@ -20745,6 +20856,7 @@ class Renderer {
       slowTimer: 0,
       color: sp.color,
       ...boatDefaults,
+      ...beeDefaults,
       ...sheepDefaults,
       ...horseDefaults,
       ...villagerDefaults,
@@ -21215,8 +21327,12 @@ class Renderer {
         } else if (!isSubmerged && col.height > SEA_LEVEL + 1 && col.biomeId !== BIOME.VOLCANIC && col.biomeId !== BIOME.DESERT) {
           if (!world.structures?.isInSafeHouseZone(bx + 0.5, col.height + 1, bz + 0.5, 1)) {
             const r = Math.random();
-            const kind = r < 0.20 ? 'horse' : r < 0.38 ? 'deer' : r < 0.66 ? 'sheep' : r < 0.84 ? 'cow' : 'pig';
-            this.entities.push(this._makeMob(kind, bx + 0.5, col.height + 1.0, bz + 0.5));
+            if (r < 0.12 && this.entities.filter((m) => m.kind === 'bee').length < 5) {
+              this.entities.push(this._makeMob('bee', bx + 0.5, col.height + 2.2, bz + 0.5));
+            } else {
+              const kind = r < 0.24 ? 'horse' : r < 0.42 ? 'deer' : r < 0.68 ? 'sheep' : r < 0.85 ? 'cow' : 'pig';
+              this.entities.push(this._makeMob(kind, bx + 0.5, col.height + 1.0, bz + 0.5));
+            }
           }
         }
       }
@@ -21302,7 +21418,7 @@ class Renderer {
         if (e.angryTimer > 0) {
           e.angryTimer = Math.max(0, e.angryTimer - mdt);
           if (Math.random() < mdt * 7) {
-            this.spawnHitParticles(e.x, e.y + 1.95, e.z, [0.95, 0.22, 0.16], 1);
+            this.spawnHitParticles(e.x, e.y + (e.height || 1.9) * 0.95, e.z, [0.95, 0.22, 0.16], 1);
           }
         }
         if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - mdt);
@@ -21401,6 +21517,122 @@ class Renderer {
           e.renderZ = e.z;
           e.renderYaw = e.yaw;
           e.visualY = e.y;
+          continue;
+        }
+
+        // Flying 3D Bee AI: calm flower pollination vs angry red-eyed swarm pursuit, sting + Poison + stinger loss!
+        if (e.kind === 'bee') {
+          if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - mdt);
+          if (e.angryTimer > 0) e.angryTimer = Math.max(0, e.angryTimer - mdt);
+          e.wingPhase = (e.wingPhase || 0) + mdt * (e.angry ? 54.0 : 34.0);
+          e.buzzTimer = (e.buzzTimer || 1.2) - mdt;
+
+          // After stinging, bee loses stinger, calms down, and dies peacefully after 45–60s!
+          if (e.hasStung) {
+            e.angry = false;
+            e.hostile = false;
+            e.stungDeathTimer = (e.stungDeathTimer || 50) - mdt;
+            if (e.stungDeathTimer <= 0) {
+              this.spawnHitParticles(e.x, e.y + 0.3, e.z, [0.96, 0.84, 0.32], 8);
+              e.hp = 0;
+              this.entities.splice(i, 1);
+              continue;
+            }
+          }
+
+          if (e.angry && !e.hasStung) {
+            e.hostile = true;
+            if (e.angryTimer <= 0 && distPlayer > 24) {
+              e.angry = false;
+              e.hostile = false;
+            } else {
+              // True 3D flying pursuit directly toward player — climbs effortlessly over walls & 2-block pillars!
+              const tx = playerPos[0], ty = playerPos[1] - 0.38, tz = playerPos[2];
+              const dx = tx - e.x, dy = ty - e.y, dz = tz - e.z;
+              const d3 = Math.hypot(dx, dy, dz) || 0.001;
+              const chaseSpd = 6.2;
+              const ux = dx / d3, uy = dy / d3, uz = dz / d3;
+              const aheadBlocked = isSolid(Math.floor(e.x + ux * 0.65), Math.floor(e.y + 0.2), Math.floor(e.z + uz * 0.65));
+              const goalVx = ux * chaseSpd;
+              const goalVz = uz * chaseSpd;
+              const goalVy = aheadBlocked ? 5.6 : (uy * chaseSpd + Math.sin(e.wingPhase * 0.15 + e.phase) * 0.55);
+              e.vx = (e.vx || 0) + (goalVx - (e.vx || 0)) * Math.min(1, mdt * 8.0);
+              e.vy = (e.vy || 0) + (goalVy - (e.vy || 0)) * Math.min(1, mdt * 8.0);
+              e.vz = (e.vz || 0) + (goalVz - (e.vz || 0)) * Math.min(1, mdt * 8.0);
+              e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), mdt * 12);
+
+              if (e.buzzTimer <= 0 && distPlayer < 18) {
+                e.buzzTimer = 0.55 + Math.random() * 0.45;
+                player?.audio?.playBeeBuzz?.(true);
+              }
+
+              // Sting attack: 2 DMG Normal / 3 DMG Hard + Poison (10s Normal / 18s Hard) + stinger loss!
+              if (d3 < 1.38 && e.attackCooldown <= 0 && player && !player.creative) {
+                const isHard = player.difficulty === 'hard';
+                const stingDmg = Math.max(1, Math.round(2 * diffMult)); // 2 Normal, 3 Hard
+                const poisonSec = isHard ? 18.0 : 10.0;
+                player.takeDamage(stingDmg, 'mob', { x: e.x, y: e.y + 0.3, z: e.z }, e);
+                player.applyStatusEffect?.('poison', poisonSec);
+                player.audio?.playBeeSting?.();
+                this.spawnHitParticles(e.x, e.y + 0.3, e.z, [1.0, 0.35, 0.16], 10);
+                e.hasStung = true;
+                e.angry = false;
+                e.hostile = false;
+                e.angryTimer = 0;
+                e.stungDeathTimer = 45 + Math.random() * 15;
+                e.attackCooldown = 2.0;
+                e.vx = -ux * 3.0;
+                e.vy = 2.4;
+                e.vz = -uz * 3.0;
+              }
+            }
+          }
+
+          if (!e.angry) {
+            // Peaceful hovering & flower pollination
+            e.hostile = false;
+            e.walkTimer = (e.walkTimer || 2.0) - mdt;
+            if (e.walkTimer <= 0) {
+              e.walkTimer = 1.6 + Math.random() * 2.4;
+              const ang = Math.random() * Math.PI * 2;
+              e.targetYaw = ang;
+            }
+            e.yaw = lerpAngle(e.yaw, e.targetYaw ?? e.yaw, mdt * 3.5);
+            const col = world.sampler.sampleColumn(Math.floor(e.x), Math.floor(e.z));
+            const desiredY = Math.max(SEA_LEVEL + 1.4, col.height + 2.1) + Math.sin(e.wingPhase * 0.08 + e.phase) * 0.45;
+            e.vx = (e.vx || 0) + (Math.sin(e.yaw) * 1.9 - (e.vx || 0)) * Math.min(1, mdt * 4);
+            e.vz = (e.vz || 0) + (Math.cos(e.yaw) * 1.9 - (e.vz || 0)) * Math.min(1, mdt * 4);
+            e.vy = (e.vy || 0) + ((desiredY - e.y) * 2.4 - (e.vy || 0)) * Math.min(1, mdt * 4);
+            e.pollenTimer = (e.pollenTimer || 2.0) - mdt;
+            if (e.pollenTimer <= 0 && distPlayer < 22) {
+              e.pollenTimer = 1.4 + Math.random() * 2.2;
+              this.spawnHitParticles(e.x, e.y + 0.1, e.z, [0.98, 0.90, 0.34], 2);
+            }
+            if (e.buzzTimer <= 0 && distPlayer < 9) {
+              e.buzzTimer = 2.0 + Math.random() * 2.5;
+              player?.audio?.playBeeBuzz?.(false);
+            }
+          }
+
+          // 3D flying motion with solid-block avoidance
+          const bnx = e.x + (e.vx || 0) * mdt;
+          const bny = e.y + (e.vy || 0) * mdt;
+          const bnz = e.z + (e.vz || 0) * mdt;
+          if (!isSolid(Math.floor(bnx), Math.floor(e.y + 0.2), Math.floor(e.z))) e.x = bnx;
+          else e.vx = -(e.vx || 0) * 0.3;
+          if (!isSolid(Math.floor(e.x), Math.floor(e.y + 0.2), Math.floor(bnz))) e.z = bnz;
+          else e.vz = -(e.vz || 0) * 0.3;
+          if (!isSolid(Math.floor(e.x), Math.floor(bny + 0.1), Math.floor(e.z)) && bny > 2 && bny < CHUNK_HEIGHT - 2) {
+            e.y = bny;
+          } else {
+            e.vy = Math.max(0.8, -(e.vy || 0) * 0.3);
+          }
+          e.renderX = e.x;
+          e.renderY = e.y;
+          e.renderZ = e.z;
+          e.renderYaw = e.yaw;
+          e.visualY = e.y;
+          e.speedSmooth = Math.hypot(e.vx || 0, e.vz || 0);
           continue;
         }
 
@@ -23980,6 +24212,63 @@ class Renderer {
           bPart(0, 0.58, -0.42, 0.68, 0.05, 0.56, chTrim);
           bPart(0, 0.54, -0.14, 0.12, 0.14, 0.06, goldLatch);
         }
+      } else if (e.kind === 'bee') {
+        // Chunky Voxel 3D Bee (~0.7 x 0.6 x 0.7): rich honey-gold & dark espresso stripes, wrap-around corner eyes (cyan calm vs glowing crimson angry + brows), top antennae, fluttering rimmed wings, 6 legs, stinger!
+        const isAngry = Boolean(e.angry && !e.hasStung);
+        const hover = Math.sin(time * (isAngry ? 16 : 7) + e.phase) * 0.045;
+        const by = 0.28 + hover;
+        const tiltF = isAngry ? -0.04 : 0.0; // Aggressive forward pitch when swarming!
+        const gold = tint([0.84, 0.56, 0.04]);
+        const goldHi = tint([0.92, 0.66, 0.08]);
+        const stripe = tint([0.14, 0.08, 0.03]);
+        const darkLeg = tint([0.09, 0.06, 0.04]);
+        const wingCol = tint([0.92, 0.96, 1.00]);
+        const wingTrim = tint([0.54, 0.62, 0.70]);
+        // Chunky striped voxel body (rich honey-gold front + 2 bold espresso bands + rounded rear)
+        part(verts, 0, by + tiltF, 0.20, 0.44, 0.40, 0.22, goldHi);
+        part(verts, 0, by, 0.03, 0.455, 0.415, 0.13, stripe);
+        part(verts, 0, by - tiltF * 0.4, -0.10, 0.44, 0.40, 0.13, gold);
+        part(verts, 0, by - tiltF * 0.8, -0.23, 0.455, 0.415, 0.13, stripe);
+        part(verts, 0, by - tiltF, -0.34, 0.40, 0.36, 0.11, gold);
+        // Authentic Minecraft Bee corner eyes (vertical rectangles wrapping outer head edges!)
+        if (isAngry) {
+          // Dark socket border + intense glowing crimson-red eyes + furrowed angry brows
+          part(verts, 0.185, by + 0.02 + tiltF, 0.295, 0.11, 0.15, 0.06, darkLeg);
+          part(verts, -0.185, by + 0.02 + tiltF, 0.295, 0.11, 0.15, 0.06, darkLeg);
+          part(verts, 0.185, by + 0.015 + tiltF, 0.312, 0.085, 0.115, 0.04, tint([0.90, 0.05, 0.03]));
+          part(verts, -0.185, by + 0.015 + tiltF, 0.312, 0.085, 0.115, 0.04, tint([0.90, 0.05, 0.03]));
+          part(emVerts, 0.185, by + 0.015 + tiltF, 0.324, 0.065, 0.085, 0.025, [1.0, 0.08, 0.04]);
+          part(emVerts, -0.185, by + 0.015 + tiltF, 0.324, 0.065, 0.085, 0.025, [1.0, 0.08, 0.04]);
+          // Angry slanted brow ridges
+          part(verts, 0.155, by + 0.105 + tiltF, 0.316, 0.13, 0.04, 0.03, stripe);
+          part(verts, -0.155, by + 0.105 + tiltF, 0.316, 0.13, 0.04, 0.03, stripe);
+        } else {
+          // Dark vertical corner eyes with bright cyan-blue glint on upper-outer pixel
+          part(verts, 0.185, by + 0.02, 0.295, 0.10, 0.145, 0.06, darkPupil);
+          part(verts, -0.185, by + 0.02, 0.295, 0.10, 0.145, 0.06, darkPupil);
+          part(verts, 0.195, by + 0.055, 0.318, 0.065, 0.065, 0.03, tint([0.10, 0.84, 0.98]));
+          part(verts, -0.195, by + 0.055, 0.318, 0.065, 0.065, 0.03, tint([0.10, 0.84, 0.98]));
+        }
+        // Two crisp dark antennae mounted on TOP edge of forehead (projecting forward & slightly up)
+        part(verts, 0.11, by + 0.215 + tiltF, 0.34, 0.035, 0.035, 0.14, darkLeg);
+        part(verts, -0.11, by + 0.215 + tiltF, 0.34, 0.035, 0.035, 0.14, darkLeg);
+        part(verts, 0.11, by + 0.235 + tiltF, 0.41, 0.035, 0.045, 0.04, darkLeg);
+        part(verts, -0.11, by + 0.235 + tiltF, 0.41, 0.035, 0.045, 0.04, darkLeg);
+        // Rear stinger nub (disappears once bee has stung!)
+        if (!e.hasStung) {
+          part(verts, 0, by - 0.02 - tiltF, -0.43, 0.055, 0.055, 0.12, darkLeg);
+        }
+        // 6 small legs tucked underneath body
+        for (const lz of [0.10, -0.05, -0.20]) {
+          part(verts, 0.13, by - 0.235, lz, 0.045, 0.10, 0.045, darkLeg);
+          part(verts, -0.13, by - 0.235, lz, 0.045, 0.10, 0.045, darkLeg);
+        }
+        // Two fast-fluttering translucent-look pale wings with crisp slate trim on top!
+        const flap = Math.sin(e.wingPhase || time * 38) * 0.14;
+        part(verts, 0.35, by + 0.245 + flap, -0.02, 0.36, 0.024, 0.28, wingTrim, 0.12);
+        part(verts, -0.35, by + 0.245 + flap, -0.02, 0.36, 0.024, 0.28, wingTrim, -0.12);
+        part(verts, 0.35, by + 0.252 + flap, -0.02, 0.31, 0.026, 0.23, wingCol, 0.12);
+        part(verts, -0.35, by + 0.252 + flap, -0.02, 0.31, 0.026, 0.23, wingCol, -0.12);
       } else {
         const legSwing = Math.sin(e.phase) * 0.18 * strideAmt;
         const liftA = Math.max(0, Math.sin(e.phase)) * 0.05 * strideAmt;
@@ -25866,7 +26155,9 @@ const RECIPES = [
   { name: 'Smithing Table', category: 'essentials', gridSize: 3, pattern: [[ITEM.IRON_INGOT, ITEM.IRON_INGOT], [TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.SMITHING_TABLE, count: 1 } },
   { name: 'Composter', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.COMPOSTER, count: 1 } },
   { name: 'Fletching Table', category: 'essentials', gridSize: 3, pattern: [[ITEM.FLINT, ITEM.FLINT], [TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.FLETCHING_TABLE, count: 1 } },
-  { name: 'Barrel', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, ITEM.STICK, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, ITEM.STICK, TAG_ANY_PLANKS]], out: { id: B.BARREL, count: 1 } },
+  { name: 'Oak Slab', category: 'blocks', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.OAK_SLAB, count: 6 } },
+  { name: 'Barrel', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, B.OAK_SLAB, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, null, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, B.OAK_SLAB, TAG_ANY_PLANKS]], out: { id: B.BARREL, count: 1 } },
+  { name: 'Beehive', category: 'essentials', gridSize: 3, pattern: [[TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS], [ITEM.HONEYCOMB, ITEM.HONEYCOMB, ITEM.HONEYCOMB], [TAG_ANY_PLANKS, TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.BEEHIVE, count: 1 } },
   { name: 'Cartography Table', category: 'essentials', gridSize: 3, pattern: [[ITEM.PAPER, ITEM.PAPER], [TAG_ANY_PLANKS, TAG_ANY_PLANKS], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.CARTOGRAPHY_TABLE, count: 1 } },
   { name: 'Stonecutter', category: 'essentials', gridSize: 3, pattern: [[null, ITEM.IRON_INGOT, null], [B.STONE, B.STONE, B.STONE]], out: { id: B.STONECUTTER, count: 1 } },
   { name: 'Loom', category: 'essentials', gridSize: 2, pattern: [[ITEM.STRING, ITEM.STRING], [TAG_ANY_PLANKS, TAG_ANY_PLANKS]], out: { id: B.LOOM, count: 1 } },
@@ -27170,6 +27461,36 @@ class SoundEngine {
     this._playNoise({ dur: 0.24, freq: 760, pitchEnd: 1750, q: 1.0, gain: 0.22 });
   }
 
+  playBarrelOpen() {
+    this._playTone({ freq: 145, freqEnd: 240, dur: 0.14, type: 'triangle', gain: 0.16, attack: 0.01 });
+    this._playNoise({ dur: 0.11, freq: 620, pitchEnd: 380, q: 1.4, gain: 0.13 });
+  }
+
+  playBarrelClose() {
+    this._playTone({ freq: 215, freqEnd: 118, dur: 0.13, type: 'triangle', gain: 0.17, attack: 0.008 });
+    this._playNoise({ dur: 0.09, freq: 440, pitchEnd: 220, q: 1.6, gain: 0.15 });
+  }
+
+  playBeeBuzz(angry = false) {
+    const f = angry ? (245 + Math.random() * 55) : (165 + Math.random() * 25);
+    this._playTone({
+      freq: f,
+      freqEnd: angry ? f * 1.18 : f * 0.94,
+      dur: angry ? 0.28 : 0.18,
+      type: 'sawtooth',
+      gain: angry ? 0.14 : 0.055,
+      attack: 0.02,
+    });
+    if (angry) {
+      this._playTone({ freq: f * 1.48, freqEnd: f * 1.22, dur: 0.24, type: 'triangle', gain: 0.09, attack: 0.015 });
+    }
+  }
+
+  playBeeSting() {
+    this._playTone({ freq: 980, freqEnd: 340, dur: 0.11, type: 'sawtooth', gain: 0.19, attack: 0.003 });
+    this._playNoise({ dur: 0.09, freq: 2400, pitchEnd: 800, q: 1.8, gain: 0.16 });
+  }
+
   playSound(name, pitch = 1.0) {
     switch (name) {
       case 'pickup': return this.playPickup();
@@ -27201,6 +27522,11 @@ class SoundEngine {
       case 'pistonMove':
       case 'piston': return this.playPistonMove(pitch);
       case 'splash': return this.playSplash();
+      case 'barrel_open': return this.playBarrelOpen();
+      case 'barrel_close': return this.playBarrelClose();
+      case 'bee_buzz': return this.playBeeBuzz(false);
+      case 'bee_angry': return this.playBeeBuzz(true);
+      case 'bee_sting': return this.playBeeSting();
       case 'door': return this.playDoor();
       case 'explosion': return this.playExplosion();
       default: return;
@@ -27267,7 +27593,7 @@ const EFFECT_META = {
 };
 
 const UNDEAD_KINDS = new Set(['zombie', 'zombie_villager', 'baby_zombie', 'drowned', 'skeleton']);
-const ARTHROPOD_KINDS = new Set(['spider', 'cave_spider']);
+const ARTHROPOD_KINDS = new Set(['spider', 'cave_spider', 'bee']);
 const AQUATIC_KINDS = new Set(['guardian', 'elder_guardian', 'fish', 'drowned']);
 class Player {
   constructor(world, inventory, audio, renderer) {
@@ -27316,7 +27642,7 @@ class Player {
     this.absorption = 0;
     this.hunger = 20;
     this.maxHunger = 20;
-    this.saturation = 3.0;
+    this.saturation = 0.0;
     this.exhaustion = 0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
@@ -27412,6 +27738,19 @@ class Player {
 
   getDifficultyConfig() {
     return getDifficultyConfig(this.difficulty);
+  }
+
+  _drainHunger(amount) {
+    if (this.creative || amount <= 0) return;
+    if (this.saturation > 0) {
+      const absorb = Math.min(this.saturation, amount);
+      this.saturation = Math.max(0, this.saturation - absorb);
+      amount -= absorb;
+    }
+    if (amount > 0) {
+      this.hunger = Math.max(0, this.hunger - amount);
+      if (this.hunger <= 6.0001) this.sprinting = false;
+    }
   }
 
   cycleCameraMode() {
@@ -27854,7 +28193,7 @@ class Player {
               this.world.setBlock(bx, by, bz, B.AIR, true);
               const chainFuse = 0.5 + Math.random() * 1.0;
               this.primedTnt.push({ x: bx, y: by, z: bz, vx: (Math.random() - 0.5) * 1.2, vy: 3.6, vz: (Math.random() - 0.5) * 1.2, fuse: chainFuse, maxFuse: chainFuse });
-            } else if (bid === B.CHEST) {
+            } else if (bid === B.CHEST || bid === B.BARREL) {
               const key = `${bx},${by},${bz}`;
               const chestSlots = this.world.chests.get(key);
               if (chestSlots) {
@@ -27864,7 +28203,7 @@ class Player {
                 this.world.chests.delete(key);
               }
               this.world.setBlock(bx, by, bz, B.AIR, true);
-              this.world.spawnDroppedItem(bx + 0.5, by + 0.4, bz + 0.5, { id: B.CHEST, count: 1 });
+              this.world.spawnDroppedItem(bx + 0.5, by + 0.4, bz + 0.5, { id: bid, count: 1 });
             } else if (isBedBlock(bid)) {
               const res = this.world.breakLinkedBed(bx, by, bz);
               if (res) this.world.spawnDroppedItem(bx + 0.5, by + 0.4, bz + 0.5, { id: res.dropItemId, count: 1 });
@@ -28235,6 +28574,61 @@ class Player {
   }
 
   // Apply damage to a mob (melee, arrow, trident, sweep, blast, or environmental DoT) with physical drops, Looting, Fire Aspect & Villager reputation!
+  _hasLitCampfireBelow(x, y, z) {
+    for (let dy = 1; dy <= 5; dy++) {
+      const cy = y - dy;
+      if (cy < 1) break;
+      const b = this.world.getBlock(x, cy, z);
+      if (b === B.CAMPFIRE && this.world.getMeta(x, cy, z) === 0) return true;
+      if (b !== B.AIR && b !== B.TALL_GRASS && b !== B.CARPET_RED && b !== B.CARPET_WHITE) {
+        if (BLOCKS[b]?.opaque) return false;
+      }
+    }
+    return false;
+  }
+
+  _angerNearbyBees(cx, cy, cz, radius = 16) {
+    const ents = this.renderer?.entities || [];
+    let angered = 0;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!e || e.kind !== 'bee' || e.hp <= 0 || e.hasStung) continue;
+      if (Math.hypot(e.x - cx, e.z - cz) <= radius) {
+        e.angry = true;
+        e.hostile = true;
+        e.angryTimer = 45.0;
+        angered++;
+      }
+    }
+    if (angered > 0) this.audio?.playBeeBuzz?.(true);
+    return angered;
+  }
+
+  _spawnAngryBeeSwarm(bx, by, bz, count = 3) {
+    if (!this.renderer) return [];
+    const spawned = [];
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.6;
+      const ox = Math.cos(ang) * 0.55;
+      const oz = Math.sin(ang) * 0.55;
+      const oy = 0.25 + Math.random() * 0.5;
+      const bee = this.renderer._makeMob('bee', bx + 0.5 + ox, by + oy, bz + 0.5 + oz, {
+        angry: true,
+        hostile: true,
+        angryTimer: 45.0,
+      });
+      bee.vx = ox * 4.5;
+      bee.vy = 2.0 + Math.random() * 1.2;
+      bee.vz = oz * 4.5;
+      this.renderer.entities.push(bee);
+      spawned.push(bee);
+    }
+    this._angerNearbyBees(bx + 0.5, by + 0.5, bz + 0.5, 16);
+    this.audio?.playBeeBuzz?.(true);
+    this.renderer.spawnHitParticles?.(bx + 0.5, by + 0.5, bz + 0.5, [0.98, 0.80, 0.16], 18);
+    return spawned;
+  }
+
   _damageMob(entity, dmg, isCrit = false, knockX = 0, knockZ = 0, lootingLvl = 0, opts = {}) {
     if (!entity || entity.hp <= 0) return;
     const isEnv = Boolean(opts.environmental);
@@ -28262,13 +28656,18 @@ class Player {
       this.renderer?.spawnHitParticles?.(entity.x, entity.y + 1.65, entity.z, [0.95, 0.22, 0.18], 10);
     }
 
+    // Hitting a Bee immediately angers it AND alerts all nearby Bees within 16 blocks to swarm!
+    if (entity.kind === 'bee' && !isEnv) {
+      this._angerNearbyBees(entity.x, entity.y, entity.z, 16);
+    }
+
     if (!isEnv && (knockX !== 0 || knockZ !== 0)) {
       const kl = Math.hypot(knockX, knockZ) || 1;
       const kbForce = 7.4 + (opts.knockBonus || 0);
       entity.vx = (knockX / kl) * kbForce;
       entity.vz = (knockZ / kl) * kbForce;
       entity.vy = (entity.kind === 'fish' || entity.kind === 'bird' || entity.kind === 'vex' ||
-        entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
+        entity.kind === 'bee' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
     }
 
     const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
@@ -28373,6 +28772,8 @@ class Player {
         if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
       } else if (entity.kind === 'vex') {
         // Vexes drop 0 items, 3 XP
+      } else if (entity.kind === 'bee') {
+        // Bees drop 0 items, 1-3 XP
       } else if (entity.kind === 'elder_guardian') {
         // GUARANTEED 100% Wet Sponge drop!
         drops.push({ id: B.WET_SPONGE, count: 1 });
@@ -28394,6 +28795,7 @@ class Player {
         if (entity.kind === 'baby_zombie') xpAmt = 12;
         else if (entity.kind === 'evoker' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') xpAmt = 10;
         else if (entity.kind === 'vex') xpAmt = 3;
+        else if (entity.kind === 'bee') xpAmt = 1 + Math.floor(Math.random() * 3);
         else if (entity.kind === 'witch') xpAmt = 7;
         else if (entity.kind === 'villager') xpAmt = 0;
         else if (entity.hostile) xpAmt = 5;
@@ -28507,7 +28909,7 @@ class Player {
     const slowSec = (baneLvl > 0 && ARTHROPOD_KINDS.has(entity.kind)) ? (1.0 + Math.random() * (0.5 * baneLvl)) : 0;
 
     this.audio?.playAttack?.();
-    if (!this.creative) this.exhaustion += 0.10;
+    if (!this.creative) this._drainHunger(0.08);
     this._damageMob(entity, dmg, isCrit, entity.x - this.x, entity.z - this.z, lootingLvl, {
       knockBonus: knockLvl * 3.0,
       fireSeconds: fireAspectLvl > 0 ? fireAspectLvl * 4.0 : 0,
@@ -28884,11 +29286,12 @@ class Player {
     if (hit && !this.crouching) {
       const id = hit.id;
       if (id === B.CRAFTING_TABLE || id === B.ENCHANT_TABLE || isAnvilBlock(id) ||
-          isSmeltingStationBlock(id) || id === B.CHEST || id === B.BREWING_STAND ||
+          isSmeltingStationBlock(id) || id === B.CHEST || id === B.BARREL || id === B.BREWING_STAND ||
           id === B.CAULDRON || isBedBlock(id) || isDoorBlock(id) ||
           id === B.LEVER || id === B.STONE_BUTTON || id === B.WOODEN_BUTTON ||
           id === B.REDSTONE_REPEATER || id === B.REDSTONE_REPEATER_ON ||
-          id === B.NOTE_BLOCK || id === B.JUKEBOX || id === B.TRAPDOOR || id === B.TNT) {
+          id === B.NOTE_BLOCK || id === B.JUKEBOX || id === B.TRAPDOOR || id === B.TNT ||
+          ((id === B.BEE_NEST || id === B.BEEHIVE) && (heldDef?.toolType === 'shears' || held?.id === ITEM.GLASS_BOTTLE))) {
         return true;
       }
     }
@@ -28899,7 +29302,7 @@ class Player {
     if (!stack || !stack.id) return false;
     const def = getDef(stack.id);
     if (!def) return false;
-    if (def.special === 'milk_bucket' || def.potionEffect) return true;
+    if (def.special === 'milk_bucket' || def.potionEffect || def.alwaysEdible) return true;
     if (stack.id === ITEM.GOLDEN_APPLE || stack.id === ITEM.ENCHANTED_GOLDEN_APPLE) return true;
     if ((def.food || 0) > 0) {
       return this.creative || this.hunger < this.maxHunger;
@@ -28925,7 +29328,7 @@ class Player {
     const stack = hand === 'offhand' ? this.inv.offhand : this.inv.getHeld();
     if (!this._canConsumeStack(stack)) return false;
     const def = getDef(stack.id);
-    const isDrink = Boolean(def.potionEffect || def.special === 'milk_bucket');
+    const isDrink = Boolean(def.potionEffect || def.special === 'milk_bucket' || def.special === 'honey_bottle');
     const duration = stack.id === ITEM.DRIED_KELP ? 0.8 : 1.6;
     this.eating = {
       hand,
@@ -29005,12 +29408,30 @@ class Player {
         return;
       }
 
-      // Standard & Golden foods
+      // Standard, Golden & Honey Bottle foods/drinks
       const foodGain = def.food || 2;
-      const satGain = def.saturation != null ? def.saturation : foodGain * 0.6;
+      const satGain = def.saturation != null ? def.saturation : Math.min(2.0, foodGain * 0.4);
       this.hunger = Math.min(this.maxHunger, this.hunger + foodGain);
-      this.saturation = Math.min(this.hunger, this.saturation + satGain);
+      this.saturation = Math.min(6.0, Math.min(this.hunger, this.saturation + satGain));
       this.hungerPulseTimer = 0.65;
+
+      if (e.itemId === ITEM.HONEY_BOTTLE) {
+        if (this.effects.poison) delete this.effects.poison;
+        if (!this.creative) {
+          if (hand === 'offhand') {
+            this.inv.offhand.count -= 1;
+            if (this.inv.offhand.count <= 0) this.inv.offhand = null;
+          } else {
+            this.inv.consumeHeld(1);
+          }
+          const rem = this.inv.addStackWithRemainder({ id: ITEM.GLASS_BOTTLE, count: 1 });
+          if (rem.remaining > 0) this.world.spawnDroppedItem(this.x, this.y + 0.5, this.z, { id: ITEM.GLASS_BOTTLE, count: 1 });
+        }
+        this.audio?.playDrinkSip?.();
+        if (this.onInventoryChanged) this.onInventoryChanged();
+        if (this.onToast) this.onToast('Drank Honey Bottle! (+6 Hunger & Poison cured)');
+        return;
+      }
 
       if (e.itemId === ITEM.GOLDEN_APPLE) {
         this.applyStatusEffect('regeneration', 5);
@@ -29022,7 +29443,7 @@ class Player {
         this.applyStatusEffect('fire_resistance', 300);
         if (this.onToast) this.onToast('Ate Enchanted Golden Apple!');
       } else if (e.itemId === ITEM.ROTTEN_FLESH && Math.random() < 0.8) {
-        this.exhaustion += 3.5;
+        this._drainHunger(0.9);
       }
 
       if (!this.creative) {
@@ -30124,7 +30545,7 @@ class Player {
 
     // Authentic Minecraft sprint gate: disabled at hunger <= 6 (3 shanks), eating, drawing, blocking, crouching, or cobwebs!
     const busyDrawing = Boolean(this.bowDrawing || this.crossbowDrawing || this.tridentDrawing || this.eating);
-    const canSprintHunger = this.creative || this.hunger > 6;
+    const canSprintHunger = this.creative || this.hunger > 6.0001;
     const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) &&
       moveF > 0.25 && !wantCrouch && !wantBlock && !busyDrawing && !inCobweb && canSprintHunger;
     this.sprinting = wantSprint;
@@ -30352,7 +30773,7 @@ class Player {
       if (wantJump && this.onGround) {
         this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (!this.creative && !mounted) this.exhaustion += this.sprinting ? 0.20 : 0.06;
+        if (!this.creative && !mounted) this._drainHunger(0.05);
       }
     }
 
@@ -30686,20 +31107,18 @@ class Player {
         this.fireDmgTimer = 0;
       }
 
-      // Authentic Hidden Saturation -> Hunger Drain -> Natural Regeneration (>= 18) -> Starvation (== 0)
-      // Rowing a Boat or riding a Horse consumes ZERO hunger/exhaustion!
+      // Calibrated Snappy Survival Hunger Drain:
+      // Sprint = 14/60 (0.2333/s -> 20.0 to 6.0 walk-lock in EXACTLY 60s!)
+      // Walk   = 14/180 (0.0778/s = strictly 1/3 of Sprint -> 20->6 in 180s, 6->0 in 77s, 20->0 in 257s!)
+      // Swim   = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
       const inVehicle = Boolean(this.ridingEntity);
-      const moveEx = inVehicle ? 0
-        : (this.sprinting && horizSpeed > 2.5 ? (horizSpeed * 0.09 * clampedDt)
-        : (this.inWater && horizSpeed > 0.4 ? (horizSpeed * 0.04 * clampedDt)
-        : (horizSpeed > 0.4 ? (horizSpeed * 0.018 * clampedDt) : (0.008 * clampedDt))));
-      this.exhaustion += moveEx;
-      if (this.exhaustion >= 4.0) {
-        this.exhaustion -= 4.0;
-        if (this.saturation > 0) {
-          this.saturation = Math.max(0, this.saturation - 1.0);
-        } else if (this.hunger > 0) {
-          this.hunger = Math.max(0, this.hunger - 1);
+      if (!inVehicle && !this.flying) {
+        if (this.sprinting && horizSpeed > 1.5) {
+          this._drainHunger((14 / 60) * clampedDt);
+        } else if (this.inWater && horizSpeed > 0.35) {
+          this._drainHunger(0.10 * clampedDt);
+        } else if (horizSpeed > 0.35) {
+          this._drainHunger((14 / 180) * clampedDt);
         }
       }
 
@@ -30709,7 +31128,7 @@ class Player {
         if (this.regenTimer >= 3.5) {
           this.regenTimer = 0;
           this.health = Math.min(this.maxHealth, this.health + 1);
-          this.exhaustion += 2.0;
+          this._drainHunger(0.5);
         }
       } else {
         this.regenTimer = 0;
@@ -30896,8 +31315,8 @@ class Player {
         }
       }
 
-      // Extract Chest contents physically when mined!
-      if (hit.id === B.CHEST) {
+      // Extract Chest & Barrel 27-slot contents physically when mined!
+      if (hit.id === B.CHEST || hit.id === B.BARREL) {
         const cKey = `${hit.x},${hit.y},${hit.z}`;
         const cSlots = this.world.chests.get(cKey);
         if (cSlots) {
@@ -30944,9 +31363,30 @@ class Player {
         const hasSilk = getEnchantLevel(held, 'silk_touch') > 0;
         const fortuneLvl = hasSilk ? 0 : getEnchantLevel(held, 'fortune');
         const isShears = tool && tool.toolType === 'shears';
-        this.exhaustion += 0.05;
+        this._drainHunger(0.04);
 
-        if (hit.id === B.GLASS) {
+        if (hit.id === B.BEE_NEST) {
+          if (hasSilk) {
+            spawnDrop(B.BEE_NEST, 1, { beesStored: 3 });
+            if (this.onToast) this.onToast('Harvested intact Bee Nest with Silk Touch (bees stayed calm inside)!');
+          } else {
+            // Natural Bee Nest broken WITHOUT Silk Touch: ZERO block drop + 2-3 angry Bees burst out swarming!
+            const swarmN = 2 + (Math.random() < 0.5 ? 1 : 0);
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, swarmN);
+            if (this.onToast) this.onToast(`Bee Nest shattered! ${swarmN} angry Bees swarmed out! (Use Silk Touch to harvest intact)`);
+          }
+        } else if (hit.id === B.BEEHIVE) {
+          if (hasSilk) {
+            spawnDrop(B.BEEHIVE, 1, { beesStored: 3 });
+            if (this.onToast) this.onToast('Harvested intact Beehive with Silk Touch!');
+          } else {
+            // Crafted Beehive broken WITHOUT Silk Touch: drops empty Beehive + releases 2-3 angry Bees!
+            spawnDrop(B.BEEHIVE, 1);
+            const swarmN = 2 + (Math.random() < 0.5 ? 1 : 0);
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, swarmN);
+            if (this.onToast) this.onToast(`Beehive broken! ${swarmN} angry Bees swarmed out!`);
+          }
+        } else if (hit.id === B.GLASS) {
           if (hasSilk) spawnDrop(B.GLASS, 1);
           else if (this.onToast) this.onToast('Glass shattered! Enchant a tool with Silk Touch to harvest intact Glass.');
         } else if (isLeafBlock(hit.id)) {
@@ -31286,6 +31726,55 @@ class Player {
       if (hit.id === B.CHEST) {
         onOpenChest(`${hit.x},${hit.y},${hit.z}`);
         return;
+      }
+      if (hit.id === B.BARREL) {
+        // Authentic Minecraft Barrel advantage: opens smoothly even with a solid block directly on top!
+        const curMeta = this.world.getMeta(hit.x, hit.y, hit.z);
+        if ((curMeta & 4) === 0) this.world.setMeta(hit.x, hit.y, hit.z, curMeta | 4, true);
+        this.audio?.playBarrelOpen?.();
+        this.triggerSwing();
+        onOpenChest(`${hit.x},${hit.y},${hit.z}`);
+        return;
+      }
+      if (hit.id === B.BEE_NEST || hit.id === B.BEEHIVE) {
+        const calmed = this._hasLitCampfireBelow(hit.x, hit.y, hit.z);
+        if (heldDef?.toolType === 'shears') {
+          this.world.spawnDroppedItem(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, { id: ITEM.HONEYCOMB, count: 3 }, { pickupDelay: 0.35 });
+          if (!this.creative) this._wearTool('main', 1);
+          this.shearsSnipTimer = 0.28;
+          this.triggerSwing();
+          this.audio?.playShearsSnip?.();
+          this.renderer?.spawnHitParticles?.(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [0.98, 0.78, 0.18], 14);
+          if (!calmed && !this.creative) {
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, 2);
+            if (onToast) onToast('Sheared 3× Honeycomb — Bees are angry! (Place a lit Campfire underneath to calm them)');
+          } else if (onToast) {
+            onToast('Campfire smoke kept the Bees calm — harvested 3× Honeycomb!');
+          }
+          return;
+        }
+        if (held?.id === ITEM.GLASS_BOTTLE) {
+          if (!this.creative) {
+            if (held.count <= 1) {
+              this.inv.slots[this.inv.selected] = { id: ITEM.HONEY_BOTTLE, count: 1 };
+            } else {
+              held.count -= 1;
+              const rem = this.inv.addStackWithRemainder({ id: ITEM.HONEY_BOTTLE, count: 1 });
+              if (rem.remaining > 0) this.world.spawnDroppedItem(this.x, this.y + 0.5, this.z, { id: ITEM.HONEY_BOTTLE, count: 1 });
+            }
+          }
+          this.triggerSwing();
+          this.audio?.playDrinkSip?.();
+          this.renderer?.spawnHitParticles?.(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [0.96, 0.68, 0.14], 12);
+          if (this.onInventoryChanged) this.onInventoryChanged();
+          if (!calmed && !this.creative) {
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, 2);
+            if (onToast) onToast('Collected Honey Bottle — Bees are angry! (Use a lit Campfire below to stay safe)');
+          } else if (onToast) {
+            onToast('Campfire smoke kept the Bees calm — filled Honey Bottle!');
+          }
+          return;
+        }
       }
       if ((hit.id === B.BREWING_STAND || hit.id === B.CAULDRON) && onOpenBrewing) {
         onOpenBrewing(true);
@@ -31977,7 +32466,7 @@ class Player {
       }
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
-      this.saturation = 3.0;
+      this.saturation = 0.0;
       this.exhaustion = 0;
       this.oxygen = this.maxOxygen;
 
@@ -32019,7 +32508,7 @@ class Player {
     this.pitch = d.pitch ?? this.pitch;
     this.health = d.health ?? 20;
     this.hunger = d.hunger ?? 20;
-    this.saturation = d.saturation ?? 5.0;
+    this.saturation = d.saturation ?? 0.0;
     this.absorption = d.absorption ?? 0;
     this.xpLevel = Math.max(0, Math.min(MAX_XP_LEVEL, d.xpLevel | 0));
     this.xpProgress = Math.max(0, d.xpProgress || 0);
@@ -33270,6 +33759,11 @@ class UIManager {
         else if (hit.id === B.BLAST_FURNACE || hit.id === B.BLAST_FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Blast Furnace (Ores 2×)`;
         else if (hit.id === B.SMOKER || hit.id === B.SMOKER_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Food Smoker (Food 2×)`;
         else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
+        else if (hit.id === B.BARREL) promptHtml = `<span class="key-cap">${capUse}</span>Open Storage Barrel`;
+        else if (hit.id === B.BEE_NEST || hit.id === B.BEEHIVE) {
+          if (heldDef?.toolType === 'shears') promptHtml = `<span class="key-cap">${capUse}</span>Shear Honeycomb`;
+          else if (held?.id === ITEM.GLASS_BOTTLE) promptHtml = `<span class="key-cap">${capUse}</span>Bottle Honey`;
+        }
         else if (hit.id === B.BREWING_STAND) promptHtml = `<span class="key-cap">${capUse}</span>Open Witchwood Brewing Stand`;
         else if (hit.id === B.CAULDRON) promptHtml = `<span class="key-cap">${capUse}</span>Brew Potions at Witch's Cauldron`;
         else if (isBedBlock(hit.id)) promptHtml = `<span class="key-cap">${capUse}</span>Sleep Until Dawn & Set Respawn`;
@@ -33553,6 +34047,14 @@ class UIManager {
     this.anvilRename = '';
     this.anvilKey = null;
     this.enchantTableKey = null;
+    if (this.activeModal === 'chest' && this.openContainerKey && this.openContainerKey.includes(',')) {
+      const [bx, by, bz] = this.openContainerKey.split(',').map(Number);
+      if (this.game.world?.getBlock(bx, by, bz) === B.BARREL) {
+        const curMeta = this.game.world.getMeta(bx, by, bz);
+        if (curMeta & 4) this.game.world.setMeta(bx, by, bz, curMeta & ~4, true);
+        this.game.audio?.playBarrelClose?.();
+      }
+    }
     this.activeModal = null;
     this.openContainerKey = null;
     this.elModalBg.classList.add('hidden');
@@ -34090,14 +34592,27 @@ class UIManager {
     if (ic) ic.classList.toggle('lit', isLit);
   }
 
-  // ---- 3. STORAGE / TREASURE CHEST MODAL ----
+  // ---- 3. STORAGE CHEST / BARREL / BOAT WITH CHEST MODAL (27-Slot Container) ----
   _renderChestModal() {
-    let slots = this.game.world.chests.get(this.openContainerKey);
+    const key = this.openContainerKey;
+    let slots = this.game.world.chests.get(key);
     if (!slots) {
       slots = new Array(27).fill(null);
-      this.game.world.chests.set(this.openContainerKey, slots);
+      this.game.world.chests.set(key, slots);
     }
     const inv = this.game.inventory;
+
+    let isBarrel = false;
+    let isBoatChest = false;
+    if (typeof key === 'string' && key.startsWith('boat_chest_')) {
+      isBoatChest = true;
+    } else if (typeof key === 'string' && key.includes(',')) {
+      const [bx, by, bz] = key.split(',').map(Number);
+      if (this.game.world?.getBlock(bx, by, bz) === B.BARREL) isBarrel = true;
+    }
+    const title = isBarrel ? 'Barrel' : (isBoatChest ? 'Boat with Chest' : 'Treasure & Storage Chest');
+    const subLabel = isBarrel ? 'Barrel Contents (27 Slots · Shift+Click Quick Transfer)'
+      : (isBoatChest ? 'Boat Chest Contents (27 Slots · Shift+Click Quick Transfer)' : 'Chest Contents (Shift+Click Quick Transfer)');
 
     let chestHtml = '';
     for (let i = 0; i < 27; i++) chestHtml += this._slotHTML(slots[i], '', `data-cslot="${i}"`);
@@ -34107,17 +34622,47 @@ class UIManager {
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>Treasure & Storage Chest</h2>
+        <h2>${title}</h2>
         <div style="display:flex;gap:8px;">
           <button class="btn-secondary" id="btn-loot-all">Take All</button>
           <button class="modal-close" id="btn-close-modal">Close</button>
         </div>
       </div>
-      <div class="field-label" style="margin:0;">Chest Contents</div>
+      <div class="field-label" style="margin:0;">${subLabel}</div>
       <div class="inv-grid">${chestHtml}</div>
       <div class="field-label" style="margin:6px 0 0 0;">Your Inventory</div>
       <div class="inv-grid">${invHtml}</div>
     `;
+
+    const quickTransferTo = (srcArr, idx, dstArr) => {
+      const st = srcArr[idx];
+      if (!st) return false;
+      const def = getDef(st.id);
+      const maxStack = def?.stackSize || 64;
+      const canMerge = (a, b) => a && b && a.id === b.id && !a.enchants && !b.enchants && !a.customName && !b.customName && a.durability == null && b.durability == null && a.dur == null && b.dur == null && !a.charged && !b.charged;
+      // 1. Fill matching partial stacks first
+      if (maxStack > 1) {
+        for (let j = 0; j < dstArr.length && st.count > 0; j++) {
+          if (canMerge(dstArr[j], st) && dstArr[j].count < maxStack) {
+            const add = Math.min(maxStack - dstArr[j].count, st.count);
+            dstArr[j].count += add;
+            st.count -= add;
+          }
+        }
+      }
+      // 2. Fill empty slots
+      for (let j = 0; j < dstArr.length && st.count > 0; j++) {
+        if (!dstArr[j]) {
+          dstArr[j] = { ...st };
+          st.count = 0;
+        }
+      }
+      if (st.count <= 0) srcArr[idx] = null;
+      this.game.audio?.playPickup?.();
+      this.refreshHotbar();
+      this.renderModal();
+      return true;
+    };
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
     this.elModal.querySelector('#btn-loot-all').addEventListener('click', () => {
@@ -34130,12 +34675,18 @@ class UIManager {
     });
     this.elModal.querySelectorAll('[data-cslot]').forEach((el) => {
       const idx = parseInt(el.dataset.cslot, 10);
-      el.addEventListener('click', () => this._handleSlotClick(slots, idx, false));
+      el.addEventListener('click', (e) => {
+        if (e.shiftKey && !this.cursorItem) quickTransferTo(slots, idx, inv.slots);
+        else this._handleSlotClick(slots, idx, false);
+      });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(slots, idx, true); });
     });
     this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
       const idx = parseInt(el.dataset.inv, 10);
-      el.addEventListener('click', () => this._handleSlotClick(inv.slots, idx, false));
+      el.addEventListener('click', (e) => {
+        if (e.shiftKey && !this.cursorItem) quickTransferTo(inv.slots, idx, slots);
+        else this._handleSlotClick(inv.slots, idx, false);
+      });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(inv.slots, idx, true); });
     });
   }

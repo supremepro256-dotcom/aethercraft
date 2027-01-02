@@ -372,6 +372,36 @@ export class SoundEngine {
     this._playNoise({ dur: 0.24, freq: 760, pitchEnd: 1750, q: 1.0, gain: 0.22 });
   }
 
+  playBarrelOpen() {
+    this._playTone({ freq: 145, freqEnd: 240, dur: 0.14, type: 'triangle', gain: 0.16, attack: 0.01 });
+    this._playNoise({ dur: 0.11, freq: 620, pitchEnd: 380, q: 1.4, gain: 0.13 });
+  }
+
+  playBarrelClose() {
+    this._playTone({ freq: 215, freqEnd: 118, dur: 0.13, type: 'triangle', gain: 0.17, attack: 0.008 });
+    this._playNoise({ dur: 0.09, freq: 440, pitchEnd: 220, q: 1.6, gain: 0.15 });
+  }
+
+  playBeeBuzz(angry = false) {
+    const f = angry ? (245 + Math.random() * 55) : (165 + Math.random() * 25);
+    this._playTone({
+      freq: f,
+      freqEnd: angry ? f * 1.18 : f * 0.94,
+      dur: angry ? 0.28 : 0.18,
+      type: 'sawtooth',
+      gain: angry ? 0.14 : 0.055,
+      attack: 0.02,
+    });
+    if (angry) {
+      this._playTone({ freq: f * 1.48, freqEnd: f * 1.22, dur: 0.24, type: 'triangle', gain: 0.09, attack: 0.015 });
+    }
+  }
+
+  playBeeSting() {
+    this._playTone({ freq: 980, freqEnd: 340, dur: 0.11, type: 'sawtooth', gain: 0.19, attack: 0.003 });
+    this._playNoise({ dur: 0.09, freq: 2400, pitchEnd: 800, q: 1.8, gain: 0.16 });
+  }
+
   playSound(name, pitch = 1.0) {
     switch (name) {
       case 'pickup': return this.playPickup();
@@ -403,6 +433,11 @@ export class SoundEngine {
       case 'pistonMove':
       case 'piston': return this.playPistonMove(pitch);
       case 'splash': return this.playSplash();
+      case 'barrel_open': return this.playBarrelOpen();
+      case 'barrel_close': return this.playBarrelClose();
+      case 'bee_buzz': return this.playBeeBuzz(false);
+      case 'bee_angry': return this.playBeeBuzz(true);
+      case 'bee_sting': return this.playBeeSting();
       case 'door': return this.playDoor();
       case 'explosion': return this.playExplosion();
       default: return;

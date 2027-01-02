@@ -255,9 +255,10 @@ export class World {
       else this.metaMods.delete(posKey);
     }
 
-    if (id === B.CHEST && !this.chests.has(posKey)) {
+    const isContainer = (b) => b === B.CHEST || b === B.BARREL;
+    if (isContainer(id) && !this.chests.has(posKey)) {
       this.chests.set(posKey, new Array(27).fill(null));
-    } else if (old === B.CHEST && id !== B.CHEST) {
+    } else if (isContainer(old) && !isContainer(id)) {
       this.chests.delete(posKey);
     }
     if (isSmeltingStationBlock(id)) {
@@ -3063,10 +3064,14 @@ export class World {
           }
 
           if (def.render === RENDER.PAD) {
-            // Flat pad: Lily Pad floats slightly above water; Pressure Plates depress when active; Carpets & Pink Petals sit cleanly on floor!
+            // Flat pad: Oak Slab = solid 0.5-block half-slab; Lily Pad floats on water; Pressure Plates depress; Carpets sit on floor!
             const lp = getL(wx, y, wz);
             const sky = (lp >> 4) / 15;
             const blk = (lp & 15) / 15;
+            if (id === B.OAK_SLAB) {
+              pushBox(opaque, wx, y, wz, wx + 1, y + 0.5, wz + 1, def.texTop, sky, blk, 0, white);
+              continue;
+            }
             const uvs = [[0, 0], [0, 1], [1, 1], [1, 0]];
             const ones = [0.96, 0.96, 0.96, 0.96], sk = [sky, sky, sky, sky], bl = [blk, blk, blk, blk];
             const isPlate = id === B.PRESSURE_PLATE || id === B.WOODEN_PRESSURE_PLATE;
@@ -3324,7 +3329,7 @@ export class World {
             let layer = def.texSide;
             let vertTintArr = null;
             if (F.faceKey === 'top') {
-              layer = def.texTop;
+              layer = (id === B.BARREL && (ch.meta[bIdx(lx, y, lz)] & 4)) ? TEX.BARREL_TOP_OPEN : def.texTop;
               if (def.tintGrass) vertTintArr = vGrass;
             } else if (F.faceKey === 'bottom') {
               layer = def.texBottom;

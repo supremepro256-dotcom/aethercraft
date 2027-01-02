@@ -46,7 +46,7 @@ const EFFECT_META = {
 };
 
 const UNDEAD_KINDS = new Set(['zombie', 'zombie_villager', 'baby_zombie', 'drowned', 'skeleton']);
-const ARTHROPOD_KINDS = new Set(['spider', 'cave_spider']);
+const ARTHROPOD_KINDS = new Set(['spider', 'cave_spider', 'bee']);
 const AQUATIC_KINDS = new Set(['guardian', 'elder_guardian', 'fish', 'drowned']);
 
 export class Player {
@@ -96,7 +96,7 @@ export class Player {
     this.absorption = 0;
     this.hunger = 20;
     this.maxHunger = 20;
-    this.saturation = 3.0;
+    this.saturation = 0.0;
     this.exhaustion = 0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
@@ -192,6 +192,19 @@ export class Player {
 
   getDifficultyConfig() {
     return getDifficultyConfig(this.difficulty);
+  }
+
+  _drainHunger(amount) {
+    if (this.creative || amount <= 0) return;
+    if (this.saturation > 0) {
+      const absorb = Math.min(this.saturation, amount);
+      this.saturation = Math.max(0, this.saturation - absorb);
+      amount -= absorb;
+    }
+    if (amount > 0) {
+      this.hunger = Math.max(0, this.hunger - amount);
+      if (this.hunger <= 6.0001) this.sprinting = false;
+    }
   }
 
   cycleCameraMode() {
@@ -634,7 +647,7 @@ export class Player {
               this.world.setBlock(bx, by, bz, B.AIR, true);
               const chainFuse = 0.5 + Math.random() * 1.0;
               this.primedTnt.push({ x: bx, y: by, z: bz, vx: (Math.random() - 0.5) * 1.2, vy: 3.6, vz: (Math.random() - 0.5) * 1.2, fuse: chainFuse, maxFuse: chainFuse });
-            } else if (bid === B.CHEST) {
+            } else if (bid === B.CHEST || bid === B.BARREL) {
               const key = `${bx},${by},${bz}`;
               const chestSlots = this.world.chests.get(key);
               if (chestSlots) {
@@ -644,7 +657,7 @@ export class Player {
                 this.world.chests.delete(key);
               }
               this.world.setBlock(bx, by, bz, B.AIR, true);
-              this.world.spawnDroppedItem(bx + 0.5, by + 0.4, bz + 0.5, { id: B.CHEST, count: 1 });
+              this.world.spawnDroppedItem(bx + 0.5, by + 0.4, bz + 0.5, { id: bid, count: 1 });
             } else if (isBedBlock(bid)) {
               const res = this.world.breakLinkedBed(bx, by, bz);
               if (res) this.world.spawnDroppedItem(bx + 0.5, by + 0.4, bz + 0.5, { id: res.dropItemId, count: 1 });
@@ -1015,6 +1028,61 @@ export class Player {
   }
 
   // Apply damage to a mob (melee, arrow, trident, sweep, blast, or environmental DoT) with physical drops, Looting, Fire Aspect & Villager reputation!
+  _hasLitCampfireBelow(x, y, z) {
+    for (let dy = 1; dy <= 5; dy++) {
+      const cy = y - dy;
+      if (cy < 1) break;
+      const b = this.world.getBlock(x, cy, z);
+      if (b === B.CAMPFIRE && this.world.getMeta(x, cy, z) === 0) return true;
+      if (b !== B.AIR && b !== B.TALL_GRASS && b !== B.CARPET_RED && b !== B.CARPET_WHITE) {
+        if (BLOCKS[b]?.opaque) return false;
+      }
+    }
+    return false;
+  }
+
+  _angerNearbyBees(cx, cy, cz, radius = 16) {
+    const ents = this.renderer?.entities || [];
+    let angered = 0;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (!e || e.kind !== 'bee' || e.hp <= 0 || e.hasStung) continue;
+      if (Math.hypot(e.x - cx, e.z - cz) <= radius) {
+        e.angry = true;
+        e.hostile = true;
+        e.angryTimer = 45.0;
+        angered++;
+      }
+    }
+    if (angered > 0) this.audio?.playBeeBuzz?.(true);
+    return angered;
+  }
+
+  _spawnAngryBeeSwarm(bx, by, bz, count = 3) {
+    if (!this.renderer) return [];
+    const spawned = [];
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.6;
+      const ox = Math.cos(ang) * 0.55;
+      const oz = Math.sin(ang) * 0.55;
+      const oy = 0.25 + Math.random() * 0.5;
+      const bee = this.renderer._makeMob('bee', bx + 0.5 + ox, by + oy, bz + 0.5 + oz, {
+        angry: true,
+        hostile: true,
+        angryTimer: 45.0,
+      });
+      bee.vx = ox * 4.5;
+      bee.vy = 2.0 + Math.random() * 1.2;
+      bee.vz = oz * 4.5;
+      this.renderer.entities.push(bee);
+      spawned.push(bee);
+    }
+    this._angerNearbyBees(bx + 0.5, by + 0.5, bz + 0.5, 16);
+    this.audio?.playBeeBuzz?.(true);
+    this.renderer.spawnHitParticles?.(bx + 0.5, by + 0.5, bz + 0.5, [0.98, 0.80, 0.16], 18);
+    return spawned;
+  }
+
   _damageMob(entity, dmg, isCrit = false, knockX = 0, knockZ = 0, lootingLvl = 0, opts = {}) {
     if (!entity || entity.hp <= 0) return;
     const isEnv = Boolean(opts.environmental);
@@ -1042,13 +1110,18 @@ export class Player {
       this.renderer?.spawnHitParticles?.(entity.x, entity.y + 1.65, entity.z, [0.95, 0.22, 0.18], 10);
     }
 
+    // Hitting a Bee immediately angers it AND alerts all nearby Bees within 16 blocks to swarm!
+    if (entity.kind === 'bee' && !isEnv) {
+      this._angerNearbyBees(entity.x, entity.y, entity.z, 16);
+    }
+
     if (!isEnv && (knockX !== 0 || knockZ !== 0)) {
       const kl = Math.hypot(knockX, knockZ) || 1;
       const kbForce = 7.4 + (opts.knockBonus || 0);
       entity.vx = (knockX / kl) * kbForce;
       entity.vz = (knockZ / kl) * kbForce;
       entity.vy = (entity.kind === 'fish' || entity.kind === 'bird' || entity.kind === 'vex' ||
-        entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
+        entity.kind === 'bee' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') ? 1.8 : 4.8;
     }
 
     const hitY = entity.y + (entity.kind === 'fish' || entity.kind === 'bird' ? 0.0 : (entity.height || 1.1) * 0.55);
@@ -1153,6 +1226,8 @@ export class Player {
         if (wasPlayerKill && Math.random() < 0.65 + rareAdd * 4) drops.push({ id: ITEM.EMERALD, count: 1 + bonus() });
       } else if (entity.kind === 'vex') {
         // Vexes drop 0 items, 3 XP
+      } else if (entity.kind === 'bee') {
+        // Bees drop 0 items, 1-3 XP
       } else if (entity.kind === 'elder_guardian') {
         // GUARANTEED 100% Wet Sponge drop!
         drops.push({ id: B.WET_SPONGE, count: 1 });
@@ -1174,6 +1249,7 @@ export class Player {
         if (entity.kind === 'baby_zombie') xpAmt = 12;
         else if (entity.kind === 'evoker' || entity.kind === 'guardian' || entity.kind === 'elder_guardian') xpAmt = 10;
         else if (entity.kind === 'vex') xpAmt = 3;
+        else if (entity.kind === 'bee') xpAmt = 1 + Math.floor(Math.random() * 3);
         else if (entity.kind === 'witch') xpAmt = 7;
         else if (entity.kind === 'villager') xpAmt = 0;
         else if (entity.hostile) xpAmt = 5;
@@ -1287,7 +1363,7 @@ export class Player {
     const slowSec = (baneLvl > 0 && ARTHROPOD_KINDS.has(entity.kind)) ? (1.0 + Math.random() * (0.5 * baneLvl)) : 0;
 
     this.audio?.playAttack?.();
-    if (!this.creative) this.exhaustion += 0.10;
+    if (!this.creative) this._drainHunger(0.08);
     this._damageMob(entity, dmg, isCrit, entity.x - this.x, entity.z - this.z, lootingLvl, {
       knockBonus: knockLvl * 3.0,
       fireSeconds: fireAspectLvl > 0 ? fireAspectLvl * 4.0 : 0,
@@ -1664,11 +1740,12 @@ export class Player {
     if (hit && !this.crouching) {
       const id = hit.id;
       if (id === B.CRAFTING_TABLE || id === B.ENCHANT_TABLE || isAnvilBlock(id) ||
-          isSmeltingStationBlock(id) || id === B.CHEST || id === B.BREWING_STAND ||
+          isSmeltingStationBlock(id) || id === B.CHEST || id === B.BARREL || id === B.BREWING_STAND ||
           id === B.CAULDRON || isBedBlock(id) || isDoorBlock(id) ||
           id === B.LEVER || id === B.STONE_BUTTON || id === B.WOODEN_BUTTON ||
           id === B.REDSTONE_REPEATER || id === B.REDSTONE_REPEATER_ON ||
-          id === B.NOTE_BLOCK || id === B.JUKEBOX || id === B.TRAPDOOR || id === B.TNT) {
+          id === B.NOTE_BLOCK || id === B.JUKEBOX || id === B.TRAPDOOR || id === B.TNT ||
+          ((id === B.BEE_NEST || id === B.BEEHIVE) && (heldDef?.toolType === 'shears' || held?.id === ITEM.GLASS_BOTTLE))) {
         return true;
       }
     }
@@ -1679,7 +1756,7 @@ export class Player {
     if (!stack || !stack.id) return false;
     const def = getDef(stack.id);
     if (!def) return false;
-    if (def.special === 'milk_bucket' || def.potionEffect) return true;
+    if (def.special === 'milk_bucket' || def.potionEffect || def.alwaysEdible) return true;
     if (stack.id === ITEM.GOLDEN_APPLE || stack.id === ITEM.ENCHANTED_GOLDEN_APPLE) return true;
     if ((def.food || 0) > 0) {
       return this.creative || this.hunger < this.maxHunger;
@@ -1705,7 +1782,7 @@ export class Player {
     const stack = hand === 'offhand' ? this.inv.offhand : this.inv.getHeld();
     if (!this._canConsumeStack(stack)) return false;
     const def = getDef(stack.id);
-    const isDrink = Boolean(def.potionEffect || def.special === 'milk_bucket');
+    const isDrink = Boolean(def.potionEffect || def.special === 'milk_bucket' || def.special === 'honey_bottle');
     const duration = stack.id === ITEM.DRIED_KELP ? 0.8 : 1.6;
     this.eating = {
       hand,
@@ -1785,12 +1862,30 @@ export class Player {
         return;
       }
 
-      // Standard & Golden foods
+      // Standard, Golden & Honey Bottle foods/drinks
       const foodGain = def.food || 2;
-      const satGain = def.saturation != null ? def.saturation : foodGain * 0.6;
+      const satGain = def.saturation != null ? def.saturation : Math.min(2.0, foodGain * 0.4);
       this.hunger = Math.min(this.maxHunger, this.hunger + foodGain);
-      this.saturation = Math.min(this.hunger, this.saturation + satGain);
+      this.saturation = Math.min(6.0, Math.min(this.hunger, this.saturation + satGain));
       this.hungerPulseTimer = 0.65;
+
+      if (e.itemId === ITEM.HONEY_BOTTLE) {
+        if (this.effects.poison) delete this.effects.poison;
+        if (!this.creative) {
+          if (hand === 'offhand') {
+            this.inv.offhand.count -= 1;
+            if (this.inv.offhand.count <= 0) this.inv.offhand = null;
+          } else {
+            this.inv.consumeHeld(1);
+          }
+          const rem = this.inv.addStackWithRemainder({ id: ITEM.GLASS_BOTTLE, count: 1 });
+          if (rem.remaining > 0) this.world.spawnDroppedItem(this.x, this.y + 0.5, this.z, { id: ITEM.GLASS_BOTTLE, count: 1 });
+        }
+        this.audio?.playDrinkSip?.();
+        if (this.onInventoryChanged) this.onInventoryChanged();
+        if (this.onToast) this.onToast('Drank Honey Bottle! (+6 Hunger & Poison cured)');
+        return;
+      }
 
       if (e.itemId === ITEM.GOLDEN_APPLE) {
         this.applyStatusEffect('regeneration', 5);
@@ -1802,7 +1897,7 @@ export class Player {
         this.applyStatusEffect('fire_resistance', 300);
         if (this.onToast) this.onToast('Ate Enchanted Golden Apple!');
       } else if (e.itemId === ITEM.ROTTEN_FLESH && Math.random() < 0.8) {
-        this.exhaustion += 3.5;
+        this._drainHunger(0.9);
       }
 
       if (!this.creative) {
@@ -2904,7 +2999,7 @@ export class Player {
 
     // Authentic Minecraft sprint gate: disabled at hunger <= 6 (3 shanks), eating, drawing, blocking, crouching, or cobwebs!
     const busyDrawing = Boolean(this.bowDrawing || this.crossbowDrawing || this.tridentDrawing || this.eating);
-    const canSprintHunger = this.creative || this.hunger > 6;
+    const canSprintHunger = this.creative || this.hunger > 6.0001;
     const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) &&
       moveF > 0.25 && !wantCrouch && !wantBlock && !busyDrawing && !inCobweb && canSprintHunger;
     this.sprinting = wantSprint;
@@ -3132,7 +3227,7 @@ export class Player {
       if (wantJump && this.onGround) {
         this.vy = mounted ? 11.4 : (this.hasEffect('jump') ? 11.6 : 8.9);
         this.onGround = false;
-        if (!this.creative && !mounted) this.exhaustion += this.sprinting ? 0.20 : 0.06;
+        if (!this.creative && !mounted) this._drainHunger(0.05);
       }
     }
 
@@ -3466,20 +3561,18 @@ export class Player {
         this.fireDmgTimer = 0;
       }
 
-      // Authentic Hidden Saturation -> Hunger Drain -> Natural Regeneration (>= 18) -> Starvation (== 0)
-      // Rowing a Boat or riding a Horse consumes ZERO hunger/exhaustion!
+      // Calibrated Snappy Survival Hunger Drain:
+      // Sprint = 14/60 (0.2333/s -> 20.0 to 6.0 walk-lock in EXACTLY 60s!)
+      // Walk   = 14/180 (0.0778/s = strictly 1/3 of Sprint -> 20->6 in 180s, 6->0 in 77s, 20->0 in 257s!)
+      // Swim   = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
       const inVehicle = Boolean(this.ridingEntity);
-      const moveEx = inVehicle ? 0
-        : (this.sprinting && horizSpeed > 2.5 ? (horizSpeed * 0.09 * clampedDt)
-        : (this.inWater && horizSpeed > 0.4 ? (horizSpeed * 0.04 * clampedDt)
-        : (horizSpeed > 0.4 ? (horizSpeed * 0.018 * clampedDt) : (0.008 * clampedDt))));
-      this.exhaustion += moveEx;
-      if (this.exhaustion >= 4.0) {
-        this.exhaustion -= 4.0;
-        if (this.saturation > 0) {
-          this.saturation = Math.max(0, this.saturation - 1.0);
-        } else if (this.hunger > 0) {
-          this.hunger = Math.max(0, this.hunger - 1);
+      if (!inVehicle && !this.flying) {
+        if (this.sprinting && horizSpeed > 1.5) {
+          this._drainHunger((14 / 60) * clampedDt);
+        } else if (this.inWater && horizSpeed > 0.35) {
+          this._drainHunger(0.10 * clampedDt);
+        } else if (horizSpeed > 0.35) {
+          this._drainHunger((14 / 180) * clampedDt);
         }
       }
 
@@ -3489,7 +3582,7 @@ export class Player {
         if (this.regenTimer >= 3.5) {
           this.regenTimer = 0;
           this.health = Math.min(this.maxHealth, this.health + 1);
-          this.exhaustion += 2.0;
+          this._drainHunger(0.5);
         }
       } else {
         this.regenTimer = 0;
@@ -3676,8 +3769,8 @@ export class Player {
         }
       }
 
-      // Extract Chest contents physically when mined!
-      if (hit.id === B.CHEST) {
+      // Extract Chest & Barrel 27-slot contents physically when mined!
+      if (hit.id === B.CHEST || hit.id === B.BARREL) {
         const cKey = `${hit.x},${hit.y},${hit.z}`;
         const cSlots = this.world.chests.get(cKey);
         if (cSlots) {
@@ -3724,9 +3817,30 @@ export class Player {
         const hasSilk = getEnchantLevel(held, 'silk_touch') > 0;
         const fortuneLvl = hasSilk ? 0 : getEnchantLevel(held, 'fortune');
         const isShears = tool && tool.toolType === 'shears';
-        this.exhaustion += 0.05;
+        this._drainHunger(0.04);
 
-        if (hit.id === B.GLASS) {
+        if (hit.id === B.BEE_NEST) {
+          if (hasSilk) {
+            spawnDrop(B.BEE_NEST, 1, { beesStored: 3 });
+            if (this.onToast) this.onToast('Harvested intact Bee Nest with Silk Touch (bees stayed calm inside)!');
+          } else {
+            // Natural Bee Nest broken WITHOUT Silk Touch: ZERO block drop + 2-3 angry Bees burst out swarming!
+            const swarmN = 2 + (Math.random() < 0.5 ? 1 : 0);
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, swarmN);
+            if (this.onToast) this.onToast(`Bee Nest shattered! ${swarmN} angry Bees swarmed out! (Use Silk Touch to harvest intact)`);
+          }
+        } else if (hit.id === B.BEEHIVE) {
+          if (hasSilk) {
+            spawnDrop(B.BEEHIVE, 1, { beesStored: 3 });
+            if (this.onToast) this.onToast('Harvested intact Beehive with Silk Touch!');
+          } else {
+            // Crafted Beehive broken WITHOUT Silk Touch: drops empty Beehive + releases 2-3 angry Bees!
+            spawnDrop(B.BEEHIVE, 1);
+            const swarmN = 2 + (Math.random() < 0.5 ? 1 : 0);
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, swarmN);
+            if (this.onToast) this.onToast(`Beehive broken! ${swarmN} angry Bees swarmed out!`);
+          }
+        } else if (hit.id === B.GLASS) {
           if (hasSilk) spawnDrop(B.GLASS, 1);
           else if (this.onToast) this.onToast('Glass shattered! Enchant a tool with Silk Touch to harvest intact Glass.');
         } else if (isLeafBlock(hit.id)) {
@@ -4066,6 +4180,55 @@ export class Player {
       if (hit.id === B.CHEST) {
         onOpenChest(`${hit.x},${hit.y},${hit.z}`);
         return;
+      }
+      if (hit.id === B.BARREL) {
+        // Authentic Minecraft Barrel advantage: opens smoothly even with a solid block directly on top!
+        const curMeta = this.world.getMeta(hit.x, hit.y, hit.z);
+        if ((curMeta & 4) === 0) this.world.setMeta(hit.x, hit.y, hit.z, curMeta | 4, true);
+        this.audio?.playBarrelOpen?.();
+        this.triggerSwing();
+        onOpenChest(`${hit.x},${hit.y},${hit.z}`);
+        return;
+      }
+      if (hit.id === B.BEE_NEST || hit.id === B.BEEHIVE) {
+        const calmed = this._hasLitCampfireBelow(hit.x, hit.y, hit.z);
+        if (heldDef?.toolType === 'shears') {
+          this.world.spawnDroppedItem(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, { id: ITEM.HONEYCOMB, count: 3 }, { pickupDelay: 0.35 });
+          if (!this.creative) this._wearTool('main', 1);
+          this.shearsSnipTimer = 0.28;
+          this.triggerSwing();
+          this.audio?.playShearsSnip?.();
+          this.renderer?.spawnHitParticles?.(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [0.98, 0.78, 0.18], 14);
+          if (!calmed && !this.creative) {
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, 2);
+            if (onToast) onToast('Sheared 3× Honeycomb — Bees are angry! (Place a lit Campfire underneath to calm them)');
+          } else if (onToast) {
+            onToast('Campfire smoke kept the Bees calm — harvested 3× Honeycomb!');
+          }
+          return;
+        }
+        if (held?.id === ITEM.GLASS_BOTTLE) {
+          if (!this.creative) {
+            if (held.count <= 1) {
+              this.inv.slots[this.inv.selected] = { id: ITEM.HONEY_BOTTLE, count: 1 };
+            } else {
+              held.count -= 1;
+              const rem = this.inv.addStackWithRemainder({ id: ITEM.HONEY_BOTTLE, count: 1 });
+              if (rem.remaining > 0) this.world.spawnDroppedItem(this.x, this.y + 0.5, this.z, { id: ITEM.HONEY_BOTTLE, count: 1 });
+            }
+          }
+          this.triggerSwing();
+          this.audio?.playDrinkSip?.();
+          this.renderer?.spawnHitParticles?.(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [0.96, 0.68, 0.14], 12);
+          if (this.onInventoryChanged) this.onInventoryChanged();
+          if (!calmed && !this.creative) {
+            this._spawnAngryBeeSwarm(hit.x, hit.y, hit.z, 2);
+            if (onToast) onToast('Collected Honey Bottle — Bees are angry! (Use a lit Campfire below to stay safe)');
+          } else if (onToast) {
+            onToast('Campfire smoke kept the Bees calm — filled Honey Bottle!');
+          }
+          return;
+        }
       }
       if ((hit.id === B.BREWING_STAND || hit.id === B.CAULDRON) && onOpenBrewing) {
         onOpenBrewing(true);
@@ -4757,7 +4920,7 @@ export class Player {
       }
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
-      this.saturation = 3.0;
+      this.saturation = 0.0;
       this.exhaustion = 0;
       this.oxygen = this.maxOxygen;
 
@@ -4799,7 +4962,7 @@ export class Player {
     this.pitch = d.pitch ?? this.pitch;
     this.health = d.health ?? 20;
     this.hunger = d.hunger ?? 20;
-    this.saturation = d.saturation ?? 5.0;
+    this.saturation = d.saturation ?? 0.0;
     this.absorption = d.absorption ?? 0;
     this.xpLevel = Math.max(0, Math.min(MAX_XP_LEVEL, d.xpLevel | 0));
     this.xpProgress = Math.max(0, d.xpProgress || 0);

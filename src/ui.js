@@ -1254,6 +1254,11 @@ export class UIManager {
         else if (hit.id === B.BLAST_FURNACE || hit.id === B.BLAST_FURNACE_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Blast Furnace (Ores 2×)`;
         else if (hit.id === B.SMOKER || hit.id === B.SMOKER_LIT) promptHtml = `<span class="key-cap">${capUse}</span>Open Food Smoker (Food 2×)`;
         else if (hit.id === B.CHEST) promptHtml = `<span class="key-cap">${capUse}</span>Open Treasure Chest`;
+        else if (hit.id === B.BARREL) promptHtml = `<span class="key-cap">${capUse}</span>Open Storage Barrel`;
+        else if (hit.id === B.BEE_NEST || hit.id === B.BEEHIVE) {
+          if (heldDef?.toolType === 'shears') promptHtml = `<span class="key-cap">${capUse}</span>Shear Honeycomb`;
+          else if (held?.id === ITEM.GLASS_BOTTLE) promptHtml = `<span class="key-cap">${capUse}</span>Bottle Honey`;
+        }
         else if (hit.id === B.BREWING_STAND) promptHtml = `<span class="key-cap">${capUse}</span>Open Witchwood Brewing Stand`;
         else if (hit.id === B.CAULDRON) promptHtml = `<span class="key-cap">${capUse}</span>Brew Potions at Witch's Cauldron`;
         else if (isBedBlock(hit.id)) promptHtml = `<span class="key-cap">${capUse}</span>Sleep Until Dawn & Set Respawn`;
@@ -1537,6 +1542,14 @@ export class UIManager {
     this.anvilRename = '';
     this.anvilKey = null;
     this.enchantTableKey = null;
+    if (this.activeModal === 'chest' && this.openContainerKey && this.openContainerKey.includes(',')) {
+      const [bx, by, bz] = this.openContainerKey.split(',').map(Number);
+      if (this.game.world?.getBlock(bx, by, bz) === B.BARREL) {
+        const curMeta = this.game.world.getMeta(bx, by, bz);
+        if (curMeta & 4) this.game.world.setMeta(bx, by, bz, curMeta & ~4, true);
+        this.game.audio?.playBarrelClose?.();
+      }
+    }
     this.activeModal = null;
     this.openContainerKey = null;
     this.elModalBg.classList.add('hidden');
@@ -2074,14 +2087,27 @@ export class UIManager {
     if (ic) ic.classList.toggle('lit', isLit);
   }
 
-  // ---- 3. STORAGE / TREASURE CHEST MODAL ----
+  // ---- 3. STORAGE CHEST / BARREL / BOAT WITH CHEST MODAL (27-Slot Container) ----
   _renderChestModal() {
-    let slots = this.game.world.chests.get(this.openContainerKey);
+    const key = this.openContainerKey;
+    let slots = this.game.world.chests.get(key);
     if (!slots) {
       slots = new Array(27).fill(null);
-      this.game.world.chests.set(this.openContainerKey, slots);
+      this.game.world.chests.set(key, slots);
     }
     const inv = this.game.inventory;
+
+    let isBarrel = false;
+    let isBoatChest = false;
+    if (typeof key === 'string' && key.startsWith('boat_chest_')) {
+      isBoatChest = true;
+    } else if (typeof key === 'string' && key.includes(',')) {
+      const [bx, by, bz] = key.split(',').map(Number);
+      if (this.game.world?.getBlock(bx, by, bz) === B.BARREL) isBarrel = true;
+    }
+    const title = isBarrel ? 'Barrel' : (isBoatChest ? 'Boat with Chest' : 'Treasure & Storage Chest');
+    const subLabel = isBarrel ? 'Barrel Contents (27 Slots · Shift+Click Quick Transfer)'
+      : (isBoatChest ? 'Boat Chest Contents (27 Slots · Shift+Click Quick Transfer)' : 'Chest Contents (Shift+Click Quick Transfer)');
 
     let chestHtml = '';
     for (let i = 0; i < 27; i++) chestHtml += this._slotHTML(slots[i], '', `data-cslot="${i}"`);
@@ -2091,17 +2117,47 @@ export class UIManager {
 
     this.elModal.innerHTML = `
       <div class="modal-header">
-        <h2>Treasure & Storage Chest</h2>
+        <h2>${title}</h2>
         <div style="display:flex;gap:8px;">
           <button class="btn-secondary" id="btn-loot-all">Take All</button>
           <button class="modal-close" id="btn-close-modal">Close</button>
         </div>
       </div>
-      <div class="field-label" style="margin:0;">Chest Contents</div>
+      <div class="field-label" style="margin:0;">${subLabel}</div>
       <div class="inv-grid">${chestHtml}</div>
       <div class="field-label" style="margin:6px 0 0 0;">Your Inventory</div>
       <div class="inv-grid">${invHtml}</div>
     `;
+
+    const quickTransferTo = (srcArr, idx, dstArr) => {
+      const st = srcArr[idx];
+      if (!st) return false;
+      const def = getDef(st.id);
+      const maxStack = def?.stackSize || 64;
+      const canMerge = (a, b) => a && b && a.id === b.id && !a.enchants && !b.enchants && !a.customName && !b.customName && a.durability == null && b.durability == null && a.dur == null && b.dur == null && !a.charged && !b.charged;
+      // 1. Fill matching partial stacks first
+      if (maxStack > 1) {
+        for (let j = 0; j < dstArr.length && st.count > 0; j++) {
+          if (canMerge(dstArr[j], st) && dstArr[j].count < maxStack) {
+            const add = Math.min(maxStack - dstArr[j].count, st.count);
+            dstArr[j].count += add;
+            st.count -= add;
+          }
+        }
+      }
+      // 2. Fill empty slots
+      for (let j = 0; j < dstArr.length && st.count > 0; j++) {
+        if (!dstArr[j]) {
+          dstArr[j] = { ...st };
+          st.count = 0;
+        }
+      }
+      if (st.count <= 0) srcArr[idx] = null;
+      this.game.audio?.playPickup?.();
+      this.refreshHotbar();
+      this.renderModal();
+      return true;
+    };
 
     this.elModal.querySelector('#btn-close-modal').addEventListener('click', () => this.closeModal());
     this.elModal.querySelector('#btn-loot-all').addEventListener('click', () => {
@@ -2114,12 +2170,18 @@ export class UIManager {
     });
     this.elModal.querySelectorAll('[data-cslot]').forEach((el) => {
       const idx = parseInt(el.dataset.cslot, 10);
-      el.addEventListener('click', () => this._handleSlotClick(slots, idx, false));
+      el.addEventListener('click', (e) => {
+        if (e.shiftKey && !this.cursorItem) quickTransferTo(slots, idx, inv.slots);
+        else this._handleSlotClick(slots, idx, false);
+      });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(slots, idx, true); });
     });
     this.elModal.querySelectorAll('[data-inv]').forEach((el) => {
       const idx = parseInt(el.dataset.inv, 10);
-      el.addEventListener('click', () => this._handleSlotClick(inv.slots, idx, false));
+      el.addEventListener('click', (e) => {
+        if (e.shiftKey && !this.cursorItem) quickTransferTo(inv.slots, idx, slots);
+        else this._handleSlotClick(inv.slots, idx, false);
+      });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._handleSlotClick(inv.slots, idx, true); });
     });
   }
