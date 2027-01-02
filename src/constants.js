@@ -389,16 +389,14 @@ export const ITEM = {
   COOKED_PORKCHOP: 386,
 };
 
-// Hunger & Saturation Configuration (Option A drain rates, 20% sprint lockout, discrete 1-pt / 5% steps)
+// Hunger & Saturation Configuration (Option A continuous smooth drain, 30% / 6.0 sprint lockout, hidden saturation)
 export const HUNGER_CONFIG = {
   maxHunger: 20,
   maxSaturation: 8.0,
-  sprintLockThreshold: 4.0,     // 20% (2 segments): sprint locked & low-hunger pulse at <= 4
-  notchEmphasisThreshold: 6.0,  // Emphasize the 20% sprint-lock divider tick when hunger <= 6
+  sprintLockThreshold: 6.0,     // 30% (6/20): sprint locked & Stage-1 low-hunger amber/yellow pulse at <= 6.0
   regenMinHunger: 18,           // Natural HP regen at hunger >= 18
-  stepSize: 1.0,                // Discrete 1-point (5%) visible hunger step
-  drainSprint: 14 / 60,         // ~0.2333/s -> 1 pt per ~4.29s, 20->4 in ~68.6s
-  drainWalk: 14 / 180,          // ~0.0778/s (strictly 1/3 sprint) -> 1 pt per ~12.86s, 20->4 in ~205.7s, 4->0 in ~51.4s, 20->0 in ~257.1s
+  drainSprint: 14 / 60,         // ~0.2333/s -> 20->6 in 60.0s
+  drainWalk: 14 / 180,          // ~0.0778/s (strictly 1/3 sprint) -> 20->6 in 180.0s, 6->0 in ~77.1s, 20->0 in ~257.1s
   drainSwim: 0.10,              // 0.10/s swimming exertion
   drainJump: 0.05,              // Jump exertion cost on top of movement
   drainIdle: 0.0,               // Standing still / rowing boat / riding horse

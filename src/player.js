@@ -260,7 +260,6 @@ export class Player {
     this.hunger = HUNGER_CONFIG.maxHunger;
     this.maxHunger = HUNGER_CONFIG.maxHunger;
     this.saturation = 0.0;
-    this.hungerDrainAcc = 0.0;
     this.exhaustion = 0.0;
     this.starveTimer = 0;
     this.hungerPulseTimer = 0;
@@ -367,16 +366,9 @@ export class Player {
       amount -= absorb;
     }
     if (amount > 0 && this.hunger > 0) {
-      const step = HUNGER_CONFIG.stepSize || 1.0;
-      this.hungerDrainAcc = (this.hungerDrainAcc || 0) + amount;
-      if (this.hungerDrainAcc >= step - 1e-9) {
-        const steps = Math.floor((this.hungerDrainAcc + 1e-9) / step);
-        this.hungerDrainAcc = Math.max(0, this.hungerDrainAcc - steps * step);
-        this.hunger = Math.max(0, this.hunger - steps * step);
-        if (this.hunger <= 0) this.hungerDrainAcc = 0;
-        if (this.hunger <= HUNGER_CONFIG.sprintLockThreshold + 1e-4) this.sprinting = false;
-      }
-      this.exhaustion = this.hungerDrainAcc;
+      this.hunger = Math.max(0, this.hunger - amount);
+      if (this.hunger < 1e-6) this.hunger = 0;
+      if (this.hunger <= HUNGER_CONFIG.sprintLockThreshold + 1e-4) this.sprinting = false;
     }
   }
 
@@ -1955,10 +1947,8 @@ export class Player {
       // Standard, Golden & Honey Bottle foods/drinks
       const foodGain = def.food || 2;
       const satGain = def.saturation != null ? def.saturation : Math.min(2.0, foodGain * 0.4);
-      this.hunger = Math.min(this.maxHunger, Math.floor(this.hunger + 1e-6) + foodGain);
+      this.hunger = Math.min(this.maxHunger, this.hunger + foodGain);
       this.saturation = Math.min(HUNGER_CONFIG.maxSaturation, Math.min(this.hunger, this.saturation + satGain));
-      this.hungerDrainAcc = 0;
-      this.exhaustion = 0;
       this.hungerPulseTimer = 0.65;
 
       if (e.itemId === ITEM.HONEY_BOTTLE) {
@@ -3089,7 +3079,7 @@ export class Player {
     const wantBlock = !uiOpen && Boolean(activeShield) && !this.eating && (wantCrouch || Boolean(input.blocking));
     this.shieldBlocking = wantBlock;
 
-    // Sprint gate: disabled at hunger <= 4 (20% / 2 segments), eating, drawing, blocking, crouching, or cobwebs!
+    // Sprint gate: disabled at hunger <= 6.0 (30%), eating, drawing, blocking, crouching, or cobwebs!
     const busyDrawing = Boolean(this.bowDrawing || this.crossbowDrawing || this.tridentDrawing || this.eating);
     const canSprintHunger = this.creative || this.hunger > HUNGER_CONFIG.sprintLockThreshold + 1e-4;
     const wantSprint = !uiOpen && !mounted && (Boolean(input.sprintActive) || Boolean(input.keys.ControlLeft) || (input.joyY > 0.86)) &&
@@ -3653,10 +3643,10 @@ export class Player {
         this.fireDmgTimer = 0;
       }
 
-      // Option A Survival Hunger Drain (discrete 1-pt / 5% steps, 20% / 4.0 sprint lockout):
-      // Sprint = 14/60 (~0.2333/s -> 1 pt per ~4.29s, 20->4 lockout in ~68.6s)
-      // Walk   = 14/180 (~0.0778/s, strictly 1/3 Sprint -> 1 pt per ~12.86s, 20->4 in ~205.7s, 4->0 in ~51.4s, 20->0 in ~257.1s)
-      // Sprint 20->4 + Walk 4->0 combined = 120.0s flat! Swim = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
+      // Option A Smooth Continuous Survival Hunger Drain (30% / 6.0 sprint lockout, hidden saturation):
+      // Sprint = 14/60 (~0.2333/s -> 20->6 lockout in 60.0s)
+      // Walk   = 14/180 (~0.0778/s, strictly 1/3 Sprint -> 20->6 in 180.0s, 6->0 in ~77.1s, 20->0 in ~257.1s)
+      // Sprint 20->6 + Walk 6->0 combined = ~137.1s! Swim = 0.10/s · Idle = 0.0/s · Boat/Horse = 0.0/s!
       const inVehicle = Boolean(this.ridingEntity);
       if (!inVehicle && !this.flying) {
         if (this.sprinting && horizSpeed > 1.5) {
@@ -5013,7 +5003,6 @@ export class Player {
       this.health = this.maxHealth;
       this.hunger = this.maxHunger;
       this.saturation = 0.0;
-      this.hungerDrainAcc = 0.0;
       this.exhaustion = 0.0;
       this.oxygen = this.maxOxygen;
 
@@ -5036,7 +5025,6 @@ export class Player {
       yaw: this.yaw, pitch: this.pitch,
       health: this.health, hunger: this.hunger,
       saturation: this.saturation,
-      hungerDrainAcc: this.hungerDrainAcc || 0,
       absorption: this.absorption,
       xpLevel: this.xpLevel, xpProgress: this.xpProgress,
       respawnPoint: this.respawnPoint,
@@ -5055,13 +5043,9 @@ export class Player {
     this.yaw = d.yaw ?? this.yaw;
     this.pitch = d.pitch ?? this.pitch;
     this.health = d.health ?? 20;
-    const rawHunger = Math.max(0, Math.min(this.maxHunger, d.hunger ?? HUNGER_CONFIG.maxHunger));
-    const ceilHunger = Math.ceil(rawHunger - 1e-6);
-    this.hunger = Math.max(0, Math.min(this.maxHunger, ceilHunger));
-    const legacyDebt = Math.max(0, ceilHunger - rawHunger);
-    this.hungerDrainAcc = Math.max(0, Math.min(0.9999, d.hungerDrainAcc ?? legacyDebt));
-    this.exhaustion = this.hungerDrainAcc;
+    this.hunger = Math.max(0, Math.min(this.maxHunger, d.hunger ?? HUNGER_CONFIG.maxHunger));
     this.saturation = Math.max(0, Math.min(this.hunger, d.saturation ?? 0.0));
+    this.exhaustion = 0;
     this.absorption = d.absorption ?? 0;
     this.xpLevel = Math.max(0, Math.min(MAX_XP_LEVEL, d.xpLevel | 0));
     this.xpProgress = Math.max(0, d.xpProgress || 0);

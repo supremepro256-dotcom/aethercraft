@@ -2016,104 +2016,68 @@ html, body {
   z-index: 2;
   transition: width 0.16s ease;
 }
-@keyframes hungerShake {
-  0%, 100% { transform: translate(0, 0); }
-  25% { transform: translate(-2px, 1px); }
-  50% { transform: translate(2px, -1px); }
-  75% { transform: translate(-1px, -1px); }
+@keyframes hungerFillWarn {
+  0%, 100% {
+    background-color: #e5a03c;
+    box-shadow: 0 0 0 rgba(254, 240, 138, 0);
+  }
+  50% {
+    background-color: #fef08a;
+    box-shadow: 0 0 10px rgba(253, 224, 71, 0.95);
+  }
 }
-@keyframes hungerPulse {
+@keyframes hungerLabelWarn {
+  0%, 100% {
+    color: #efb752;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.90), 0 0 2px rgba(0, 0, 0, 0.75);
+  }
+  50% {
+    color: #fef08a;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 10px rgba(253, 224, 71, 0.95);
+  }
+}
+@keyframes hungerStarveBorder {
+  0%, 100% {
+    border-color: rgba(239, 68, 68, 0.62);
+    box-shadow: 0 0 4px rgba(239, 68, 68, 0.42), inset 0 0 3px rgba(239, 68, 68, 0.22);
+  }
+  50% {
+    border-color: #ff4d4d;
+    box-shadow: 0 0 12px rgba(255, 64, 64, 0.95), 0 0 0 1px rgba(255, 96, 96, 0.65), inset 0 0 5px rgba(239, 68, 68, 0.45);
+  }
+}
+@keyframes hungerEatPulse {
   0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.45) drop-shadow(0 0 8px rgba(251, 191, 36, 0.7)); }
-}
-@keyframes hungerEatBounce {
-  0% { transform: scaleY(1); filter: brightness(1); }
-  38% { transform: scaleY(1.16); filter: brightness(1.38) drop-shadow(0 0 8px rgba(255, 216, 77, 0.78)); }
-  100% { transform: scaleY(1); filter: brightness(1); }
-}
-@keyframes satBorderPulse {
-  0% { box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60); }
-  45% { box-shadow: 0 0 0 1px rgba(120, 62, 6, 0.95), 0 0 12px rgba(255, 224, 96, 0.95), inset 0 0 0 1px rgba(154, 82, 10, 0.75); }
-  100% { box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60); }
-}
-#food-track .food-bar-outer {
-  position: relative;
-  overflow: visible;
-}
-#food-track .food-bar-clip {
-  position: absolute;
-  inset: 0;
-  border-radius: 3px;
-  overflow: hidden;
+  50% { filter: brightness(1.32) drop-shadow(0 0 6px rgba(251, 191, 36, 0.65)); }
 }
 #food-track .bar-fill.food {
-  border-radius: 2px;
-  transition: none;
+  transition: width 0.08s linear;
 }
-#food-track .food-dividers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2;
-}
-#food-track .food-tick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: rgba(10, 14, 22, 0.22);
-  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.08);
-  pointer-events: none;
-}
-#food-track.near-lock .food-tick-lock {
-  width: 2px;
-  margin-left: -0.5px;
-  background: rgba(255, 206, 86, 0.88);
-  box-shadow: 0 0 4px rgba(245, 158, 11, 0.82);
-}
-#food-track.low-hunger .food-tick-lock,
-#food-track.starving .food-tick-lock {
-  width: 2px;
-  margin-left: -0.5px;
-  background: rgba(255, 118, 84, 0.94);
-  box-shadow: 0 0 5px rgba(239, 68, 68, 0.85);
-}
-#food-track .food-sat-border {
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: -1px;
-  max-width: calc(100% + 2px);
-  border-radius: 4px;
-  border: 1.5px solid #ffd84d;
-  background: transparent;
-  box-shadow: 0 0 0 1px rgba(108, 54, 4, 0.90), 0 0 6px rgba(255, 216, 77, 0.62), inset 0 0 0 1px rgba(128, 66, 6, 0.60);
-  pointer-events: none;
-  z-index: 4;
-  display: none;
-  opacity: 0;
-  transition: none;
-}
-#food-track .food-sat-border.active {
-  display: block;
+#food-track .hunger-label {
+  color: #efb752;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.90), 0 0 2px rgba(0, 0, 0, 0.75);
   opacity: 1;
-  min-width: 4px;
 }
-#food-track.starving {
-  animation: hungerShake 0.28s infinite;
+/* Stage 1 (0 < hunger <= 6.0 / 30%): smooth amber-orange <-> bright glowing lemon-yellow pulse (opacity always 1, never red) */
+#food-track.low-hunger .bar-fill.food {
+  background: #e5a03c;
+  animation: hungerFillWarn 1.0s ease-in-out infinite;
 }
+#food-track.low-hunger .hunger-label {
+  opacity: 1;
+  animation: hungerLabelWarn 1.0s ease-in-out infinite;
+}
+/* Stage 2 (hunger <= 0, starving/empty): pulsing red glowing outline around empty track while keeping HUNGER label crisp */
 #food-track.starving .bar-outer {
-  border-color: rgba(239, 68, 68, 0.85);
-  box-shadow: 0 0 10px rgba(239, 68, 68, 0.45);
+  animation: hungerStarveBorder 0.85s ease-in-out infinite;
 }
-#food-track.low-hunger {
-  animation: hungerPulse 0.95s infinite;
+#food-track.starving .hunger-label {
+  color: #fca5a5;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.94), 0 0 6px rgba(239, 68, 68, 0.65);
+  opacity: 1;
 }
-#food-track.ate-pulse .food-bar-outer {
-  animation: hungerEatBounce 0.34s ease-out 1;
-}
-#food-track.ate-pulse .food-sat-border.active {
-  animation: satBorderPulse 0.42s ease-out 1;
+#food-track.ate-pulse .bar-outer {
+  animation: hungerEatPulse 0.35s ease-out 1;
 }
 
 #bow-charge-wrap.crossbow #bow-charge-fill {
